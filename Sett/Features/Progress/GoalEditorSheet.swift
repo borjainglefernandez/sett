@@ -171,13 +171,18 @@ struct GoalEditorSheet: View {
             .settCard()
         case .volumeTarget:
             HStack {
-                Text("Volume target")
+                // "Target" (not "Volume target") — the selected card above already
+                // names it, and the short label leaves the wide value room so a big
+                // number like "500,000 lb" never clips to "20,000…".
+                Text("Target")
                     .foregroundStyle(SettColor.bone)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 12)
                 ChamberStepControl(text: "\(volumeTargetDisplay.formatted()) \(unit.symbol)",
                                    onDecrement: { volumeTargetDisplay = max(1_000, volumeTargetDisplay - 1_000) },
                                    onIncrement: { volumeTargetDisplay = min(500_000, volumeTargetDisplay + 1_000) },
                                    onTapValue: { isTypingVolume = true })
+                    .fixedSize(horizontal: true, vertical: false)   // value keeps full width
             }
             .settCard()
         case .prTarget:
@@ -204,7 +209,8 @@ struct GoalEditorSheet: View {
                 HStack {
                     Text("Target 1RM")
                         .foregroundStyle(SettColor.bone)
-                    Spacer()
+                        .lineLimit(1)
+                    Spacer(minLength: 12)
                     ChamberStepControl(text: services.settings.displayWeight(prTargetGrams),
                                        onDecrement: {
                                            prTargetGrams = max(services.settings.incrementGrams,
@@ -212,6 +218,7 @@ struct GoalEditorSheet: View {
                                        },
                                        onIncrement: { prTargetGrams += services.settings.incrementGrams },
                                        onTapValue: { isTypingTarget = true })
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 if let id = selectedExerciseID {
                     let best = currentBestE1RM(for: id)

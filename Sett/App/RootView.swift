@@ -219,6 +219,10 @@ struct DebugSurfaceHost: View {
             }
         case "goalprtarget":
             GoalEditorSheet(initialKind: .prTarget)
+        case "goalvolume":
+            GoalEditorSheet(initialKind: .volumeTarget)
+        case "goalfrequency":
+            GoalEditorSheet(initialKind: .frequency)
         case "gympicker":
             GymPickerSheet(currentID: nil) { _ in }
         case "routineeditor":
