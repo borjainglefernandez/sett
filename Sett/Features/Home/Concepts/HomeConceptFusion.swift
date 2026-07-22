@@ -29,6 +29,7 @@ struct HomeConceptFusionView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.activeSettCharacter) private var activeCharacter
 
     @Query private var finishedWorkouts: [Workout]
     @Query private var routines: [Routine]
@@ -180,21 +181,31 @@ struct HomeConceptFusionView: View {
         let form = UserForm.form(forPL: pl)
         return FusionTile(label: "POWER", index: 0, booted: booted, animated: animatedBoot) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(plShown.formatted())
-                    .font(.system(size: 48, weight: .heavy, design: .rounded).italic())
-                    .monospacedDigit()
-                    .foregroundStyle(Aura.gold)
-                    .contentTransition(.numericText(value: Double(plShown)))
-                    // Hard dark outline, then the static gold bloom (never animated).
-                    .shadow(color: SettColor.etch, radius: 0, x: 1, y: 1)
-                    .shadow(color: SettColor.etch, radius: 0, x: -1, y: 1)
-                    .auraGlow(SettColor.saiyanGold, radius: 6)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                Text(form.title)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .kerning(1.5)
-                    .foregroundStyle(SettColor.heroCyan)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(plShown.formatted())
+                            .font(.system(size: 48, weight: .heavy, design: .rounded).italic())
+                            .monospacedDigit()
+                            .foregroundStyle(Aura.gold)
+                            .contentTransition(.numericText(value: Double(plShown)))
+                            // Hard dark outline, then the static gold bloom (never animated).
+                            .shadow(color: SettColor.etch, radius: 0, x: 1, y: 1)
+                            .shadow(color: SettColor.etch, radius: 0, x: -1, y: 1)
+                            .auraGlow(SettColor.saiyanGold, radius: 6)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        Text(form.title)
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .kerning(1.5)
+                            .foregroundStyle(SettColor.heroCyan)
+                    }
+                    Spacer(minLength: 0)
+                    // The user's own warrior watches over the number — a small identity
+                    // cue on Home, the same avatar the Power tab leads with (form-ringed).
+                    CharacterAvatarView(character: activeCharacter,
+                                        tier: services.progression.userFormTier, size: 34)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 4)
                 Text(powerStatusLine(pl: pl))
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -988,10 +999,10 @@ struct HomeConceptFusionView: View {
         let form = UserForm.form(forPL: pl)
         let next = UserForm.form(forPL: form.nextPL)
         return HStack(alignment: .center, spacing: 12) {
-            FusionGateShape()
-                .stroke(SettColor.saiyanGold.opacity(0.7),
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .frame(width: 18, height: 22)
+            // The gate now wears the next rank's own emblem — the distant gold sigil you
+            // climb toward — instead of an abstract arch. Dimmed until it's reached.
+            FormEmblemView(form: next, size: 30)
+                .opacity(0.85)
                 .auraGlow(SettColor.saiyanGold.opacity(0.5), radius: 5)
                 .frame(width: Self.railColumnWidth)
                 .anchorPreference(key: FusionStopKey.self, value: .center) { [.gate: $0] }
@@ -1415,24 +1426,6 @@ private struct FusionRailSegment: Shape {
         var path = Path()
         path.move(to: from)
         path.addLine(to: to)
-        return path
-    }
-}
-
-/// The distant gold gate: two posts under an arch with a keystone tick — quad
-/// curves only, so the arch renders identically in SwiftUI's flipped space.
-private struct FusionGateShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let springY = rect.minY + rect.height * 0.42
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: springY))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: springY),
-                          control: CGPoint(x: rect.midX, y: rect.minY - rect.height * 0.28))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        // Keystone tick at the crown.
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY + 3))
         return path
     }
 }

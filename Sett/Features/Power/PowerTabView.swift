@@ -154,6 +154,13 @@ struct PowerTabView: View {
             .task {
                 withAnimation(.snappy) { progression.recompute(context: modelContext) }
                 recomputeRadar()
+                #if DEBUG
+                if let raw = ProcessInfo.processInfo.environment["SETT_DEBUG_POWERSECTION"],
+                   let section = PowerSection(rawValue: raw) {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    scrollTarget = section
+                }
+                #endif
             }
             // onAppear fires on EVERY tab selection (unlike .task, which runs once while
             // TabView keeps the tab mounted) — so the odometer + gauge replay each time
@@ -1034,69 +1041,106 @@ private struct RivalCard: View {
         .accessibilityLabel("Emperor Vexeth, \(formEpithet). Power level \(rivalPL), form \(rivalForm) of 3, \(gapLine).")
     }
 
-    /// (rival − you) per trailing week, capped at 8 — the single series the
-    /// trendline plots.
-    private var gapPoints: [(weekStart: Date, gap: Int)] {
-        raceLines.suffix(8).map { (weekStart: $0.weekStart, gap: $0.rival - $0.you) }
+    /// The last ≤8 weekly (you, rival) points the dual trendline plots.
+    private var racePoints: [(weekStart: Date, you: Int, rival: Int)] {
+        Array(raceLines.suffix(8))
     }
 
-    /// The GAP trendline: ONE bone line — (Vexeth's PL minus yours) per trailing
-    /// week — against a dashed crimson baseline at 0 ("HIM"). His scripted growth
-    /// no longer flat-lines the chart: the story is YOUR closing distance — a
-    /// falling line means you're closing in, dipping below the baseline means you
-    /// passed him. The line stays bone throughout (calm); crimson is the baseline
-    /// alone. Hidden until there are at least two weekly points — no empty frame.
+    /// TWO trajectories over the trailing weeks — YOUR power level (cyan) against
+    /// VEXETH's (crimson, with a faint menace fill). Reading the two slopes tells the
+    /// whole story at a glance: he IS climbing (his line rises on his scripted growth,
+    /// or flat if he's stalled), you're closing when the lines converge, and the
+    /// vertical gap at the right edge is exactly the "N PL AHEAD" line above. This
+    /// replaces the old single abstract gap-line, which couldn't show either climb.
+    /// Hidden until there are two weekly points — no empty frame.
     @ViewBuilder
     private var raceSparkline: some View {
-        let gaps = gapPoints
-        if gaps.count >= 2 {
-            // Y-domain padded past the extremes (0 always included so the baseline
-            // shows) — the line never kisses the frame.
-            let lo = min(gaps.map(\.gap).min() ?? 0, 0)
-            let hi = max(gaps.map(\.gap).max() ?? 0, 0)
-            let pad = max(1, Int((Double(hi - lo) * 0.18).rounded(.up)))
-            VStack(alignment: .leading, spacing: 3) {
+        let rows = racePoints
+        if rows.count >= 2 {
+            let values = rows.flatMap { [$0.you, $0.rival] }
+            let lo = values.min() ?? 0
+            let hi = values.max() ?? 0
+            let pad = max(1, Int((Double(hi - lo) * 0.15).rounded(.up)))
+            VStack(alignment: .leading, spacing: 6) {
                 Chart {
-                    RuleMark(y: .value("Gap", 0))
-                        .foregroundStyle(SettColor.villainCrimson.opacity(0.65))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        .annotation(position: .top, alignment: .trailing, spacing: 1,
-                                    overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                            Text("HIM")
-                                .font(.system(size: 7, weight: .bold, design: .monospaced))
-                                .kerning(1)
-                                .foregroundStyle(SettColor.villainCrimson.opacity(0.8))
-                        }
-                    ForEach(gaps, id: \.weekStart) { point in
-                        LineMark(x: .value("Week", point.weekStart),
-                                 y: .value("Gap", point.gap))
-                            .foregroundStyle(SettColor.bone)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    // Vexeth's menace fill under his line — he has visual mass.
+                    ForEach(rows, id: \.weekStart) { row in
+                        AreaMark(x: .value("Week", row.weekStart),
+                                 y: .value("PL", row.rival),
+                                 series: .value("Who", "VEXETH"))
+                            .foregroundStyle(LinearGradient(
+                                colors: [SettColor.villainCrimson.opacity(0.22),
+                                         SettColor.villainCrimson.opacity(0.02)],
+                                startPoint: .top, endPoint: .bottom))
+                            .interpolationMethod(.catmullRom)
+                    }
+                    ForEach(rows, id: \.weekStart) { row in
+                        LineMark(x: .value("Week", row.weekStart),
+                                 y: .value("PL", row.rival),
+                                 series: .value("Who", "VEXETH"))
+                            .foregroundStyle(SettColor.villainCrimson)
+                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .interpolationMethod(.catmullRom)
+                    }
+                    // Your line rides on top in ki-cyan — the hero trajectory.
+                    ForEach(rows, id: \.weekStart) { row in
+                        LineMark(x: .value("Week", row.weekStart),
+                                 y: .value("PL", row.you),
+                                 series: .value("Who", "YOU"))
+                            .foregroundStyle(SettColor.heroCyan)
+                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .interpolationMethod(.catmullRom)
+                    }
+                    // Current standing — a dot on each line's latest week.
+                    if let last = rows.last {
+                        PointMark(x: .value("Week", last.weekStart), y: .value("PL", last.rival))
+                            .foregroundStyle(SettColor.villainCrimson)
+                            .symbolSize(50)
+                        PointMark(x: .value("Week", last.weekStart), y: .value("PL", last.you))
+                            .foregroundStyle(SettColor.heroCyan)
+                            .symbolSize(50)
                     }
                 }
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
                 .chartLegend(.hidden)
                 .chartYScale(domain: (lo - pad) ... (hi + pad))
-                .frame(height: 44)
-                Text("GAP · \(gaps.count) WK")
-                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                    .kerning(1)
-                    .monospacedDigit()
-                    .foregroundStyle(SettColor.iron)
+                .frame(height: 60)
+                HStack(spacing: 14) {
+                    raceKey(SettColor.heroCyan, "YOU")
+                    raceKey(SettColor.villainCrimson, "VEXETH")
+                    Spacer(minLength: 0)
+                    Text("\(rows.count) WK")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .kerning(1)
+                        .monospacedDigit()
+                        .foregroundStyle(SettColor.iron)
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(raceAccessibilityLabel)
         }
     }
 
+    /// A tiny legend swatch — a coloured dot + a mono label.
+    private func raceKey(_ color: Color, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(label)
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .kerning(1)
+                .foregroundStyle(SettColor.ash)
+        }
+    }
+
     private var raceAccessibilityLabel: String {
-        let gaps = gapPoints
-        guard let first = gaps.first, let last = gaps.last else { return "" }
-        let trend = last.gap < first.gap ? "closing" : last.gap > first.gap ? "widening" : "holding"
-        var line = "Gap to Vexeth over \(gaps.count) weeks: \(trend)"
-        if last.gap <= 0 { line += ", you are ahead" }
-        return line + "."
+        let rows = racePoints
+        guard let first = rows.first, let last = rows.last else { return "" }
+        let youTrend = last.you > first.you ? "climbing" : last.you < first.you ? "dipping" : "flat"
+        let himTrend = last.rival > first.rival ? "climbing" : last.rival < first.rival ? "falling" : "flat"
+        let gap = last.rival - last.you
+        let standing = gap > 0 ? "\(gap) power level behind him" : "\(abs(gap)) ahead of him"
+        return "Race over \(rows.count) weeks. Your power is \(youTrend); Vexeth's is \(himTrend). You are \(standing)."
     }
 
     private func fireBurnIn() {
