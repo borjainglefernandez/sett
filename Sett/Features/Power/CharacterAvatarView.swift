@@ -280,6 +280,78 @@ struct CharacterSignatureBadge: View {
     }
 }
 
+/// A single monochrome patron emblem — the same signature glyph as
+/// `CharacterSignatureBadge`, but drawn ENTIRELY in one passed-in tint (no
+/// background disc, no second hue) so it can be etched faint into the scouter
+/// glass in the instrument's OWN colour. Large + low-opacity, it reads as
+/// atmosphere, not UI — the scouter's shape, ramp, and feel stay untouched.
+struct ScouterPatronStamp: View {
+    let motif: CharacterIconMotif
+    let tint: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let side = min(size.width, size.height)
+            let unit = side / 12
+            let origin = CGPoint(x: (size.width - side) / 2, y: (size.height - side) / 2)
+            let bounds = CGRect(origin: origin, size: CGSize(width: side, height: side))
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: origin.x + x * unit, y: origin.y + y * unit)
+            }
+            func pixel(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 1, _ h: CGFloat = 1, _ opacity: Double = 1) {
+                context.fill(Path(CGRect(x: origin.x + x * unit, y: origin.y + y * unit,
+                                         width: w * unit, height: h * unit)),
+                             with: .color(tint.opacity(opacity)))
+            }
+            switch motif {
+            case .ember:
+                var flame = Path()
+                flame.move(to: point(6, 2)); flame.addLine(to: point(8.5, 6))
+                flame.addLine(to: point(6.5, 10)); flame.addLine(to: point(3.5, 8))
+                flame.addLine(to: point(5, 5.5)); flame.closeSubpath()
+                context.fill(flame, with: .color(tint))
+                pixel(5.5, 6.5, 1.5, 2.5, 0.5)
+            case .endlessWell:
+                context.stroke(Path(ellipseIn: bounds.insetBy(dx: unit * 3.2, dy: unit * 3.2)),
+                               with: .color(tint), lineWidth: max(1, unit))
+                pixel(5, 1.5, 2, 2, 0.7); pixel(8.5, 5, 2, 2, 0.7)
+                pixel(5, 8.5, 2, 2, 0.7); pixel(1.5, 5, 2, 2, 0.7)
+            case .mountain:
+                var mountain = Path()
+                mountain.move(to: point(2, 9)); mountain.addLine(to: point(5.5, 3))
+                mountain.addLine(to: point(7, 6)); mountain.addLine(to: point(8.5, 4.5))
+                mountain.addLine(to: point(10, 9)); mountain.closeSubpath()
+                context.fill(mountain, with: .color(tint))
+                pixel(5, 5, 1, 1, 0.6)
+            case .shield:
+                var shield = Path()
+                shield.move(to: point(3, 3)); shield.addLine(to: point(9, 3))
+                shield.addLine(to: point(8.3, 8)); shield.addLine(to: point(6, 10))
+                shield.addLine(to: point(3.7, 8)); shield.closeSubpath()
+                context.fill(shield, with: .color(tint))
+                pixel(5.5, 4.5, 1, 3, 0.6)
+            case .scar:
+                for offset in 0..<3 {
+                    pixel(CGFloat(2 + offset * 3), CGFloat(8 - offset * 3), 3, 1, offset == 1 ? 0.7 : 1)
+                }
+            case .data:
+                pixel(2.5, 2.5, 2, 2); pixel(7.5, 2.5, 2, 2, 0.7)
+                pixel(2.5, 7.5, 2, 2, 0.7); pixel(7.5, 7.5, 2, 2, 0.6)
+                pixel(5.5, 4, 1, 4); pixel(4, 5.5, 4, 1)
+            case .momentum:
+                var upper = Path()
+                upper.move(to: point(2, 4)); upper.addLine(to: point(6, 2))
+                upper.addLine(to: point(10, 4)); upper.addLine(to: point(6, 5.5)); upper.closeSubpath()
+                context.fill(upper, with: .color(tint))
+                let lower = upper.applying(CGAffineTransform(translationX: 0, y: unit * 3))
+                context.fill(lower, with: .color(tint.opacity(0.6)))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 enum VexethArtwork {
     static func assetName(for form: Int) -> String {
         switch min(max(form, 1), 3) {

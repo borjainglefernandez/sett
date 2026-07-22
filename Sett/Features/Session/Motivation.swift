@@ -1,4 +1,5 @@
 import Foundation
+import SettCore
 
 extension UUID {
     /// A deterministic seed from the UUID's bytes — STABLE across process launches,
@@ -96,6 +97,56 @@ enum MotivationQuotes {
         "Every held rep in a deficit is armor you keep when the tanks refill.",
     ]
 
+    /// Your chosen patron's own between-set push, in their voice. Only the default
+    /// `.push` context routes through the patron — the situational pools (lowSleep,
+    /// offDay, comeback, cutting) stay purpose-written, because "scale down and sleep"
+    /// shouldn't change tone just because you follow a different voice. A patron
+    /// without a bank (or none selected) falls back to the house `push` pool.
+    static let pushByPatron: [CharacterKey: [String]] = [
+        .vego: [   // the Ember Prince — proud, competitive, terse
+            "AGAIN. The old number is beneath you now.",
+            "Pride is the rep no one clapped for. Take it.",
+            "You set the standard. Now outclass it.",
+            "A prince doesn't plateau. CLIMB.",
+        ],
+        .gosi: [   // the Bottomless — cheerful, endless, hungry for more
+            "MORE. There's always more in the well.",
+            "Ha! Loved that one. Give me another.",
+            "You're only just warm. Keep going!",
+            "The well never runs dry — and neither do you.",
+        ],
+        .barok: [  // the Mountain — stoic, heavy, immovable
+            "Move the weight. Nothing else matters.",
+            "Stone doesn't rush. Set. Lift. Repeat.",
+            "Heavy is honest. Pick it up.",
+            "The mountain was built one stone at a time.",
+        ],
+        .nyra: [   // streaks & discipline — steady, warm, relentless
+            "Show up. That's already the win. Now one more.",
+            "Keep the flame lit. One rep feeds it.",
+            "Consistency is the superpower. Prove it again.",
+            "The streak is watching. Don't blink.",
+        ],
+        .torren: [ // goals & precision — tactical, exact
+            "On target. Reset. Next rep.",
+            "You called the shot. Now land it.",
+            "Precision beats ferocity. Dial it in.",
+            "Every rep is a checkpoint. Clear it.",
+        ],
+        .luma: [   // recovery & data — calm, clinical, caring
+            "Readings are green. Proceed.",
+            "Form's clean, output's steady. Continue.",
+            "Measured effort, measured gains. Go.",
+            "The body's answering well. Ask again.",
+        ],
+        .zyn: [    // momentum & hidden power — sly, underdog
+            "Feel that? That's momentum. Don't stop.",
+            "They underestimate you. Keep proving it.",
+            "The kid's got another gear. Find it.",
+            "Quiet power, loud results. Go.",
+        ],
+    ]
+
     private static func pool(for context: MotivationContext) -> [String] {
         switch context {
         case .push: push
@@ -111,5 +162,14 @@ enum MotivationQuotes {
         let pool = pool(for: context)
         guard !pool.isEmpty else { return "KEEP PUSHING." }
         return pool[((seed % pool.count) + pool.count) % pool.count]
+    }
+
+    /// Patron-voiced pick: the default `.push` speaks in the active patron's voice;
+    /// every other (situational) context keeps its purpose-written pool.
+    static func line(for context: MotivationContext, patron: CharacterKey, seed: Int) -> String {
+        if context == .push, let pool = pushByPatron[patron], !pool.isEmpty {
+            return pool[((seed % pool.count) + pool.count) % pool.count]
+        }
+        return line(for: context, seed: seed)
     }
 }

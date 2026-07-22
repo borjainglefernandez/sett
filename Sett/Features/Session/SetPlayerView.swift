@@ -25,6 +25,7 @@ struct SetPlayerView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(AppServices.self) private var services
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.activeSettCharacter) private var activeCharacter
     /// Injected by ActiveWorkoutView (`.environment(combatText)`); optional so the
     /// pane still renders outside an active-session context (previews).
     @Environment(CombatTextEmitter.self) private var combatText: CombatTextEmitter?
@@ -318,6 +319,15 @@ struct SetPlayerView: View {
             KiConvergence(tier: isCommitted ? .base : liveTier,
                           burstToken: burstToken, seed: convergeSeed)
                 .frame(width: 344, height: 236)
+            // Your patron's emblem, etched faint into the glass in the CURRENT scouter
+            // tint (no new colour) — large + low-opacity, so it reads as atmosphere
+            // under the numerals, not a control. The scanner's shape/ramp/feel are
+            // untouched; this is the "slight tweak" skin.
+            ScouterPatronStamp(motif: activeCharacter.iconTheme.motif,
+                               tint: (isCommitted ? AuraTier.base : liveTier).color)
+                .frame(width: 128, height: 128)
+                .opacity(0.09)
+                .allowsHitTesting(false)
             VStack(spacing: 0) {
                 fieldRow(text: WeightFormat.compact(grams: displayedWeightGrams,
                                                     unit: services.settings.unit),
@@ -900,7 +910,8 @@ struct SetPlayerView: View {
 
         let loggedSetCount = session.activeWorkout?.orderedExercises
             .reduce(0) { $0 + $1.orderedSets.count } ?? 0
-        let message = ScannerMessages.line(for: outcome, phase: phase, loggedSetCount: loggedSetCount)
+        let message = ScannerMessages.line(for: outcome, phase: phase, loggedSetCount: loggedSetCount,
+                                           patron: activeCharacter)
         session.lastReadback = LoggedReadback(weightGrams: weightGrams, reps: reps,
                                               readback: readback, outcome: outcome,
                                               message: message, phase: phase)

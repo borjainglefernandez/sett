@@ -27,6 +27,7 @@ struct ActiveWorkoutView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(AppServices.self) private var services
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.activeSettCharacter) private var activeCharacter
 
     init(startsInOverview: Bool = false) {
         self.startsInOverview = startsInOverview
@@ -747,6 +748,7 @@ struct ActiveWorkoutView: View {
         // to the identical line every session — deterministic within a session (no
         // .random, recompute-safe) but walks the pool session to session.
         let quote = MotivationQuotes.line(for: session.motivationContext(),
+                                          patron: activeCharacter,
                                           seed: finished.orderIndex &+ finished.exerciseID.stableSeed
                                               &+ (session.activeWorkout?.id.stableSeed ?? 0))
         let isFinal = target.exerciseIndex >= exercises.count

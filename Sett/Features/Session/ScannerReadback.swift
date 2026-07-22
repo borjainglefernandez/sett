@@ -139,7 +139,25 @@ enum ScannerMessages {
         "The ceiling still stands. Regroup and re-fire.",
     ]
 
-    static func line(for outcome: LogOutcome, phase: TrainingPhase, loggedSetCount: Int) -> String {
+    /// The peak moment gets a patron: when you set a PR, YOUR chosen voice reacts, in
+    /// character. Every other outcome keeps the neutral Scanner voice above — the peak
+    /// is where a personal voice lands hardest without drowning the instrument.
+    private static let personalBestByPatron: [CharacterKey: [String]] = [
+        .vego:   ["A NEW CEILING. …Hmph. Acceptable.", "Your highest yet. Don't gloat."],
+        .gosi:   ["NEW PEAK — haha, again, again!", "A record! The well roars."],
+        .barok:  ["A new high. The mountain nods.", "Peak output. Stone approves."],
+        .nyra:   ["New ceiling — the streak forged it.", "Your best yet. Consistency paid out."],
+        .torren: ["Target exceeded. A clean record.", "New peak — exactly as called."],
+        .luma:   ["Peak reading, and the body answered fully.", "New best, fully recovered. Own it."],
+        .zyn:    ["NEW PEAK. Told you there was more.", "A record — the hidden gear engaged."],
+    ]
+
+    static func line(for outcome: LogOutcome, phase: TrainingPhase, loggedSetCount: Int,
+                     patron: CharacterKey? = nil) -> String {
+        // A PR speaks in your patron's voice; everything else stays the Scanner's.
+        if outcome == .personalBest, let patron, let pool = personalBestByPatron[patron], !pool.isEmpty {
+            return pool[((loggedSetCount % pool.count) + pool.count) % pool.count]
+        }
         let pool = (outcome == .heldUnderFire && phase != .cutting)
             ? heldUnderFireMaintain
             : (pools[outcome] ?? ["RECORDED. RECOVER."])
