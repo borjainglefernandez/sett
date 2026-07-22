@@ -44,6 +44,6 @@ enum HomeConcept: String, CaseIterable, Identifiable {
         }
         #endif
         let raw = UserDefaults.standard.string(forKey: storageKey) ?? ""
-        return HomeConcept(rawValue: raw) ?? .classic
+        return HomeConcept(rawValue: raw) ?? .fusion
     }
 }

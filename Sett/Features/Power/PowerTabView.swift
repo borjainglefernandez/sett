@@ -375,10 +375,13 @@ struct PowerTabView: View {
                 let form = UserForm.form(forPL: progression.snapshotPowerLevel)
                 let nextForm = UserForm.form(forPL: form.nextPL)
                 VStack(spacing: 3) {
-                    Text(form.title)
-                        .font(.system(.subheadline, design: .monospaced).weight(.heavy).smallCaps())
-                        .kerning(2)
-                        .foregroundStyle(SettColor.heroCyan)
+                    HStack(spacing: 8) {
+                        FormEmblemView(form: form, size: 30)
+                        Text(form.title)
+                            .font(.system(.subheadline, design: .monospaced).weight(.heavy).smallCaps())
+                            .kerning(2)
+                            .foregroundStyle(SettColor.heroCyan)
+                    }
                     // e.g. "NEXT · RADIANT 9,000" — the destination in Eyebrow voice.
                     Eyebrow("NEXT · \(nextForm.title) \(nextForm.floorPL.formatted())")
                     // Ki Gauge, pure fill viz — form-tinted to match the frame (cyan → gold
@@ -567,10 +570,9 @@ struct PowerTabView: View {
         award.earnedAt > Date.now.addingTimeInterval(-48 * 3600)
     }
 
-    /// Earned medallion slot: rank reads from the frame material — engraved
-    /// gold, or prismatic for legendary. The medal itself stays bone.
+    /// Earned medallion slot: rank reads from the shared badge rarity ladder.
     private func previewMedallion(_ award: BadgeAward) -> some View {
-        let legendary = progression.config?.badge(award.badgeKey)?.rarity == .legendary
+        let rarity = progression.config?.badge(award.badgeKey)?.rarity ?? .bronze
         return VStack(spacing: 6) {
             ZStack {
                 if isFresh(award) {
@@ -581,9 +583,9 @@ struct PowerTabView: View {
                 }
                 Circle()
                     .fill(SettColor.card)
-                Image(systemName: "medal.fill")
-                    .font(.title3)
-                    .foregroundStyle(SettColor.bone)
+                BadgeSigilView(key: award.badgeKey, size: 44)
+                Circle()
+                    .strokeBorder(rarity.badgeRingStyle, lineWidth: 1.5)
             }
             .frame(width: 52, height: 52)
             Text(badgeName(award.badgeKey))
@@ -596,7 +598,7 @@ struct PowerTabView: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 6)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SettColor.cardNested))
-        .frameMaterial(legendary ? .prismatic : .gold)
+        .frameMaterial(rarity.badgeFrameMaterial)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(badgeName(award.badgeKey)) badge, earned")
     }

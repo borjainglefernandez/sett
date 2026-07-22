@@ -945,7 +945,38 @@ public struct AnimatedKiGauge: View {
     }
 }
 
-// MARK: - (15) LevelUpBanner — the persistent ascension beat
+// MARK: - (15) Form emblem + LevelUpBanner — the persistent ascension beat
+
+/// Commissioned emblem for the user's current Form. The named ladder owns five
+/// assets; every endless-ladder Zenith rank (II, III, …) keeps the Zenith mark.
+public struct FormEmblemView: View {
+    public let form: UserForm
+    public let size: CGFloat
+
+    public init(form: UserForm, size: CGFloat) {
+        self.form = form
+        self.size = size
+    }
+
+    public var body: some View {
+        Image(assetName)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityLabel("\(form.title) form emblem")
+    }
+
+    private var assetName: String {
+        switch form.index {
+        case ...0: "Form_base"
+        case 1: "Form_kindled"
+        case 2: "Form_ascendant"
+        case 3: "Form_radiant"
+        default: "Form_zenith"
+        }
+    }
+}
 
 /// The persistent "FORM ASCENDED" banner, shown on Home and the Power tab the first
 /// time the user opens after crossing a Form threshold — so a level-up that happened
@@ -974,7 +1005,7 @@ public struct LevelUpBanner: View {
                 // nav destination, a repeating shadow animation runs away and pins a CPU
                 // core (SwiftUI keeps advancing an off-screen animation). The one-shot
                 // burst + materialize entrance already give it life on arrival.
-                SettSigil(size: 30, color: SettColor.saiyanGold)
+                FormEmblemView(form: form, size: 38)
                     .auraGlow(SettColor.saiyanGold, radius: 10)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("FORM ASCENDED")

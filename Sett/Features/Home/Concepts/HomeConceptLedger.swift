@@ -470,6 +470,11 @@ struct HomeConceptLedgerView: View {
         case .storm: TimeChamber.scouterSteel
         case .aurora: TimeChamber.teal
         case .sanctuary: Color(dynamicLight: 0xC79A4B, dark: 0xC79A4B)
+        case .abyss: Color(dynamicLight: 0x177B9B, dark: 0x177B9B)
+        case .frostforge: TimeChamber.iceBlue
+        case .verdant: Color(dynamicLight: 0x3B9B69, dark: 0x3B9B69)
+        case .barrens: Color(dynamicLight: 0xAD6F32, dark: 0xAD6F32)
+        case .obsidian: Color(dynamicLight: 0x65539B, dark: 0x65539B)
         }
     }
 }

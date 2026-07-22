@@ -241,7 +241,9 @@ struct CreateExerciseSheet: View {
     }
 
     @State private var name = ""
-    @State private var muscle: Muscle = .chest
+    // A fresh custom lift starts on the commissioned forge/Other emblem; choosing a
+    // known muscle immediately swaps the live preview to that region's warrior art.
+    @State private var muscle: Muscle = .other
     @State private var equipment: Equipment = .dumbbell
     /// True once Save inserts the row — suppresses the duplicate warning that would
     /// otherwise flash for a frame when the @Query re-fetches and sees the new record.

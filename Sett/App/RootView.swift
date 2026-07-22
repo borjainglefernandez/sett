@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import SettCore
 
 struct RootView: View {
@@ -17,16 +18,16 @@ struct RootView: View {
         @Bindable var session = session
         TabView(selection: $selectedTab) {
             HomeTabView()
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tabItem { tabLabel("Home", tab: .home, asset: "Tab_home", systemFallback: "house.fill") }
                 .tag(Tab.home)
             TrainTabView()
-                .tabItem { Label("Train", systemImage: "dumbbell.fill") }
+                .tabItem { tabLabel("Train", tab: .train, asset: "Tab_train", systemFallback: "dumbbell.fill") }
                 .tag(Tab.train)
             ProgressTabView()
-                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tabItem { tabLabel("Progress", tab: .progress, asset: "Tab_progress", systemFallback: "chart.line.uptrend.xyaxis") }
                 .tag(Tab.progress)
             PowerTabView()
-                .tabItem { Label("Power", systemImage: "bolt.fill") }
+                .tabItem { tabLabel("Power", tab: .power, asset: "Tab_power", systemFallback: "bolt.fill") }
                 .tag(Tab.power)
         }
         .fullScreenCover(isPresented: $session.isPresentingWorkout) {
@@ -82,6 +83,24 @@ struct RootView: View {
         // and muscle art stays in sync in tabs, sheets, the active workout, and QA
         // surfaces—not just the immediate TabView descendants.
         .environment(\.activeSettCharacter, activeIconCharacter)
+    }
+
+    private func tabLabel(_ title: LocalizedStringKey, tab: Tab,
+                          asset: String, systemFallback: String) -> some View {
+        // The commissioned Tab_* glyphs are wired ahead of their art. Until the
+        // template PNGs land, fall back to the SF symbol so the bar never shows a
+        // blank slot — the same "never render an empty icon" rule the exercise and
+        // badge art follow. Drops in automatically once the asset exists.
+        let variant = "\(asset)_\(selectedTab == tab ? "fill" : "outline")"
+        return Label {
+            Text(title)
+        } icon: {
+            if UIImage(named: variant) != nil {
+                Image(variant).renderingMode(.template)
+            } else {
+                Image(systemName: systemFallback)
+            }
+        }
     }
 
     private var activeIconCharacter: CharacterKey {

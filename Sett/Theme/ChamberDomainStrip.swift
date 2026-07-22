@@ -15,7 +15,7 @@ struct ChamberDomainStrip: View {
                 if allowsDefault {
                     thumb(raw: nil, title: "Default", asset: nil, selected: selection == nil)
                 }
-                ForEach(ChamberBackground.allCases) { background in
+                ForEach(ChamberBackground.available) { background in
                     thumb(raw: background.rawValue, title: background.title,
                           asset: background.assetName, selected: selection == background.rawValue)
                 }
@@ -103,6 +103,10 @@ struct ChamberDomainStrip: View {
     /// Realm titles are two words ("Nebula Void"); the circular strip shows the
     /// distinctive first word to stay compact.
     private func shortTitle(_ title: String) -> String {
-        title == "Default" ? title : (title.split(separator: " ").first.map(String.init) ?? title)
+        guard title != "Default" else { return title }
+        let words = title.split(separator: " ")
+        // "The Abyss" should read "Abyss", not the non-distinctive article.
+        let distinctive = words.first == "The" && words.count > 1 ? words[1] : words.first
+        return distinctive.map(String.init) ?? title
     }
 }

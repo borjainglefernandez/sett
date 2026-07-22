@@ -149,7 +149,11 @@ enum AuraTier: Equatable {
 /// The selectable session backdrops — each a generated realm with its own vibe.
 /// Stored on `UserSettingsStore.chamberBackground` by `rawValue`.
 enum ChamberBackground: String, CaseIterable, Identifiable {
+    // Existing raw values are persisted on settings, routines, and workouts. Keep
+    // them stable and append new realms so old stores continue to resolve exactly
+    // as before without a data migration.
     case nebula, white, volcanic, storm, aurora, sanctuary
+    case abyss, frostforge, verdant, barrens, obsidian
 
     var id: String { rawValue }
 
@@ -161,6 +165,11 @@ enum ChamberBackground: String, CaseIterable, Identifiable {
         case .storm: "ChamberStorm"
         case .aurora: "ChamberAurora"
         case .sanctuary: "ChamberSanctuary"
+        case .abyss: "Realm_abyss"
+        case .frostforge: "Realm_frostforge"
+        case .verdant: "Realm_verdant"
+        case .barrens: "Realm_barrens"
+        case .obsidian: "Realm_obsidian"
         }
     }
 
@@ -172,12 +181,26 @@ enum ChamberBackground: String, CaseIterable, Identifiable {
         case .storm: "Storm Realm"
         case .aurora: "Aurora Tundra"
         case .sanctuary: "Golden Sanctuary"
+        case .abyss: "The Abyss"
+        case .frostforge: "Frostforge"
+        case .verdant: "Verdant Ruin"
+        case .barrens: "Dust Barrens"
+        case .obsidian: "Obsidian Sanctum"
         }
     }
 
     static func resolve(_ raw: String) -> ChamberBackground {
         ChamberBackground(rawValue: raw) ?? .nebula
     }
+
+    /// True once the realm's backdrop art is in the catalog. The five new realms
+    /// (abyss/frostforge/verdant/barrens/obsidian) are wired ahead of their art;
+    /// until the plates land they resolve to a missing asset, so gate any picker on
+    /// this and they light up automatically the moment the art drops in.
+    var hasArt: Bool { UIImage(named: assetName) != nil }
+
+    /// Realms the user can actually pick right now — every case whose art exists.
+    static var available: [ChamberBackground] { allCases.filter(\.hasArt) }
 }
 
 // MARK: - Cosmic palette (session only)

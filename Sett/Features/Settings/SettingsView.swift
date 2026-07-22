@@ -15,7 +15,7 @@ struct SettingsView: View {
     @State private var demoCeremony: WorkoutSummaryData?
 
     /// The Home design-concept switcher (five parallel front doors).
-    @AppStorage(HomeConcept.storageKey) private var homeConceptRaw = HomeConcept.classic.rawValue
+    @AppStorage(HomeConcept.storageKey) private var homeConceptRaw = HomeConcept.fusion.rawValue
 
     private var selectedHomeConcept: HomeConcept {
         HomeConcept(rawValue: homeConceptRaw) ?? .classic

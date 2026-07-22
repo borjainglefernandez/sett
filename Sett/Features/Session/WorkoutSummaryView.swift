@@ -517,7 +517,7 @@ struct WorkoutSummaryView: View {
                     .multilineTextAlignment(.center)
             }
             if form.index > formBefore.index {
-                FormAscendedLine(title: form.title)
+                FormAscendedLine(form: form)
             } else {
                 Text("\(form.title) · \((form.nextPL - summary.powerLevelAfter).formatted()) PL TO NEXT FORM")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
@@ -655,7 +655,9 @@ struct WorkoutSummaryView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 16) {
                     ForEach(Array(summary.newBadgeKeys.enumerated()), id: \.element) { index, key in
-                        BadgePremiereMedallion(name: badgeName(key),
+                        BadgePremiereMedallion(key: key,
+                                               name: badgeName(key),
+                                               rarity: badgeRarity(key),
                                                patronLine: PatronLines.line(forBadgeKey: key),
                                                index: index)
                     }
@@ -677,6 +679,10 @@ struct WorkoutSummaryView: View {
 
     private func badgeName(_ key: String) -> String {
         progression.config?.badge(key)?.name ?? key
+    }
+
+    private func badgeRarity(_ key: String) -> BadgeRarity {
+        progression.config?.badge(key)?.rarity ?? .bronze
     }
 
     /// A goal crossed its finish line during this scan — a gold beat in the ceremony,
@@ -933,7 +939,9 @@ struct WorkoutSummaryView: View {
 /// medallion itself. Reduce Motion: direct-set scale, no burst (AuraBurstView is
 /// RM-clear anyway).
 private struct BadgePremiereMedallion: View {
+    let key: String
     let name: String
+    let rarity: BadgeRarity
     var patronLine: String? = nil
     let index: Int
 
@@ -943,18 +951,19 @@ private struct BadgePremiereMedallion: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "medal.fill")
-                .font(.title2)
-                .foregroundStyle(SettColor.etch)
-                .frame(width: 64, height: 64)
-                .background(Aura.gold, in: Circle())
-                .scaleEffect(scale)
-                .overlay {
-                    if showBurst {
-                        AuraBurstView(gold: true)
-                            .frame(width: 130, height: 130)
-                    }
+            ZStack {
+                Circle().fill(SettColor.card)
+                BadgeSigilView(key: key, size: 56)
+                Circle().strokeBorder(rarity.badgeRingStyle, lineWidth: 2)
+            }
+            .frame(width: 64, height: 64)
+            .scaleEffect(scale)
+            .overlay {
+                if showBurst {
+                    AuraBurstView(gold: true)
+                        .frame(width: 130, height: 130)
                 }
+            }
             Text(name)
                 .font(.caption2)
                 .foregroundStyle(SettColor.bone)
@@ -1120,17 +1129,25 @@ private extension View {
 /// the odometer ceremony already fires Haptics.levelUp; a second would double it.
 /// Reduce Motion: static final state (full scale, steady glow), no pulse.
 private struct FormAscendedLine: View {
-    let title: String
+    let form: UserForm
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 0.8
 
     var body: some View {
-        Text("FORM ASCENDED — \(title)")
-            .font(.system(size: 11, weight: .heavy, design: .monospaced))
-            .kerning(1.5)
-            .foregroundStyle(SettColor.saiyanGold)
-            .shadow(color: SettColor.saiyanGold.opacity(0.5), radius: 5)
+        HStack(spacing: 8) {
+            // The crossed-INTO form's gold emblem, given the FORM ASCENDED climax its
+            // due prominence (FormEmblemView maps index 0…4 → Form_base/kindled/ascendant/
+            // radiant/zenith, clamping every endless Zenith rank to Form_zenith). Gold
+            // reward art beside the gold line — no crimson. Static image, so it's
+            // Reduce-Motion clear; the line's own spring scale-in still owns the entrance.
+            FormEmblemView(form: form, size: 44)
+            Text("FORM ASCENDED — \(form.title)")
+                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                .kerning(1.5)
+                .foregroundStyle(SettColor.saiyanGold)
+                .shadow(color: SettColor.saiyanGold.opacity(0.5), radius: 5)
+        }
             // Steady glow, not a repeatForever shadow-radius pulse — animating a shadow
             // radius on a loop re-rasterizes every frame (costly, and it runs away if the
             // view is ever off-screen). The spring scale-in is what makes the beat land.
@@ -1159,6 +1176,7 @@ struct SummaryShareCard: View {
     let isCasual: Bool
 
     private var netVolume: Int { Int((Double(netVolumeGrams) / unit.gramsPerUnit).rounded()) }
+    private var userForm: UserForm { UserForm.form(forPL: powerLevel) }
     private func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : "\(v)" }
     private var durationText: String {
         let m = max(1, durationSeconds / 60)   // floor at 1m, matching the summary card
@@ -1197,6 +1215,14 @@ struct SummaryShareCard: View {
                 .monospacedDigit()
                 .foregroundStyle(SettColor.saiyanGold)
                 .shadow(color: SettColor.saiyanGold.opacity(0.5), radius: 22)
+
+            HStack(spacing: 10) {
+                FormEmblemView(form: userForm, size: 42)
+                Text(userForm.title)
+                    .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                    .kerning(2)
+                    .foregroundStyle(SettColor.heroCyan)
+            }
 
             Spacer()
 

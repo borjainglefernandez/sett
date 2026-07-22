@@ -1,11 +1,89 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import SettCore
+
+/// Commissioned badge art, keyed one-to-one with progression_config.json.
+/// The full-bleed square is clipped back into the existing medallion geometry so
+/// rarity continues to read from the surrounding frame rather than the artwork.
+struct BadgeSigilView: View {
+    let key: String
+    var size: CGFloat
+
+    /// Only a subset of the 30 progression badges have commissioned `Badge_<key>`
+    /// art so far. Anything without art falls back to the SF medal so the case
+    /// never renders an empty medallion — the same "never show an empty icon" rule
+    /// the exercise art follows. Locked cells desaturate this view via `.grayscale`,
+    /// which dims either the sigil or the fallback medal into a silhouette.
+    private var hasCommissionedArt: Bool {
+        UIImage(named: "Badge_\(key)") != nil
+    }
+
+    var body: some View {
+        Group {
+            if hasCommissionedArt {
+                Image("Badge_\(key)")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+            } else {
+                Image(systemName: "medal.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .padding(size * 0.2)
+                    .foregroundStyle(SettColor.iron)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+}
+
+extension BadgeRarity {
+    /// Badge rarity uses the same material ladder as the rest of the chamber UI.
+    var badgeFrameMaterial: FrameMaterial {
+        switch self {
+        case .bronze: .iron
+        case .silver: .steel
+        case .gold: .gold
+        case .legendary: .prismatic
+        }
+    }
+
+    /// Circular counterpart to `frameMaterial`, used by the medallion itself.
+    var badgeRingStyle: AnyShapeStyle {
+        switch badgeFrameMaterial {
+        case .iron:
+            AnyShapeStyle(SettColor.iron)
+        case .steel:
+            AnyShapeStyle(LinearGradient(
+                colors: [
+                    Color(dynamicLight: 0xA8A29A, dark: 0xA8A29A),
+                    Color(dynamicLight: 0x6C665E, dark: 0x6C665E),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            ))
+        case .gold:
+            AnyShapeStyle(Aura.gold)
+        case .prismatic:
+            AnyShapeStyle(AngularGradient(
+                gradient: Gradient(colors: [
+                    SettColor.heroCyan,
+                    SettColor.saiyanGold,
+                    SettColor.heroCyan,
+                ]),
+                center: .center
+            ))
+        }
+    }
+}
 
 /// The full trophy room: every badge in progression_config.json in a 3-column
 /// grid, rarest first. Rank reads from the frame material (v3 rarity ladder):
-/// earned = engraved gold, earned legendary = prismatic, locked = matte iron
-/// in grayscale with its criteria visible — the locked grid IS the empty state.
+/// bronze = iron, silver = steel, gold = engraved gold, legendary = prismatic.
+/// Locked art stays grayscale with its criteria visible — the locked grid IS the
+/// empty state — while the frame shape still communicates the badge's rank.
 struct BadgeCaseView: View {
     @Environment(AppServices.self) private var services
 
@@ -79,8 +157,8 @@ struct BadgeCaseView: View {
         }
     }
 
-    /// Earned slot: bone medal on a slab circle; the GOLD lives in the frame
-    /// material only — prismatic for legendary.
+    /// Earned slot: commissioned sigil on a slab circle; rarity lives in the frame
+    /// material and circular medallion ring.
     private func earnedCell(_ definition: ProgressionConfig.BadgeDef, award: BadgeAward) -> some View {
         Button {
             selectedAward = award
@@ -90,9 +168,9 @@ struct BadgeCaseView: View {
                 ZStack {
                     Circle()
                         .fill(SettColor.card)
-                    Image(systemName: "medal.fill")
-                        .font(.title2)
-                        .foregroundStyle(SettColor.bone)
+                    BadgeSigilView(key: definition.key, size: 56)
+                    Circle()
+                        .strokeBorder(definition.rarity.badgeRingStyle, lineWidth: 2)
                     // Prestige pin — the countable badges never go dead: clearing the
                     // threshold again stamps ×2, ×3… on the same medal.
                     if let count = services.progression.snapshot?.badgeCounts[definition.key],
@@ -117,7 +195,7 @@ struct BadgeCaseView: View {
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SettColor.cardNested))
-            .frameMaterial(definition.rarity == .legendary ? .prismatic : .gold)
+            .frameMaterial(definition.rarity.badgeFrameMaterial)
         }
         .buttonStyle(.plain)
         .accessibilityLabel({
@@ -129,15 +207,16 @@ struct BadgeCaseView: View {
         }())
     }
 
-    /// Locked slot: matte iron frame, grayscale, criteria visible.
+    /// Locked slot: rarity-shaped frame, grayscale art, criteria visible.
     private func unearnedCell(_ definition: ProgressionConfig.BadgeDef) -> some View {
         VStack(spacing: 8) {
             ZStack {
                 Circle()
-                    .strokeBorder(SettColor.iron, lineWidth: 2)
-                Image(systemName: "medal.fill")
-                    .font(.title2)
-                    .foregroundStyle(SettColor.iron)
+                    .fill(SettColor.card)
+                BadgeSigilView(key: definition.key, size: 56)
+                    .grayscale(1)
+                Circle()
+                    .strokeBorder(definition.rarity.badgeRingStyle, lineWidth: 2)
             }
             .frame(width: 64, height: 64)
             Text(definition.name)
@@ -154,8 +233,7 @@ struct BadgeCaseView: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SettColor.cardNested))
-        .frameMaterial(.iron)
-        .grayscale(1)
+        .frameMaterial(definition.rarity.badgeFrameMaterial)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(definition.name), locked. \(criteriaText(for: definition.key))")
     }
@@ -172,8 +250,8 @@ private struct BadgeDetailSheet: View {
         progression.config?.badge(award.badgeKey)
     }
 
-    private var isLegendary: Bool {
-        definition?.rarity == .legendary
+    private var rarity: BadgeRarity {
+        definition?.rarity ?? .bronze
     }
 
     var body: some View {
@@ -189,9 +267,7 @@ private struct BadgeDetailSheet: View {
                 Circle()
                     .strokeBorder(medallionRing, lineWidth: 2)
                     .frame(width: 96, height: 96)
-                Image(systemName: "medal.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(SettColor.bone)
+                BadgeSigilView(key: award.badgeKey, size: 88)
                 AuraBurstView(gold: true)
                     .frame(width: 220, height: 220)
             }
@@ -223,20 +299,10 @@ private struct BadgeDetailSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    /// Gold-material ring — the earned frame; legendary gets the prismatic
-    /// blend (static: the shine-sweep stays exclusive to card frames).
+    /// Circular rarity ring. Prismatic is static here; the animated shine sweep
+    /// remains exclusive to card frames.
     private var medallionRing: AnyShapeStyle {
-        if isLegendary {
-            return AnyShapeStyle(AngularGradient(
-                gradient: Gradient(colors: [
-                    SettColor.heroCyan,
-                    SettColor.saiyanGold,
-                    SettColor.heroCyan,
-                ]),
-                center: .center
-            ))
-        }
-        return AnyShapeStyle(Aura.gold)
+        rarity.badgeRingStyle
     }
 
     /// Rarity as a plain word — rank already reads from the frame material,
