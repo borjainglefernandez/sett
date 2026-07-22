@@ -17,6 +17,9 @@ struct SettApp: App {
             self._services = State(initialValue: services)
             Task { @MainActor in
                 try? SeedLoader.seedExercises(into: container.mainContext)
+                // After the catalog's secondary muscles are seeded/backfilled, thread
+                // them onto pre-existing history so past sessions earn the credit too.
+                AppServices.runSecondaryMuscleBackfillIfNeeded(context: container.mainContext)
                 #if DEBUG
                 DemoData.seedIfRequested(context: container.mainContext)
                 #endif

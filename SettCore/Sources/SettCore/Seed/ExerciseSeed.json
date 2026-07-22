@@ -3,36 +3,42 @@
     "id": "10F5CCD9-606A-5B6B-8A4D-38C0EE9D694E",
     "name": "Flat Bench Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "dumbbell"
   },
   {
     "id": "26186646-AC85-588C-9707-CD632CF04DF8",
     "name": "Flat Bench Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "barbell"
   },
   {
     "id": "09BB2C04-C640-5AAC-8F91-8ED9052A11A2",
     "name": "Incline Bench Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "dumbbell"
   },
   {
     "id": "D9FB13D7-2C8C-5E0D-B415-307BEF5AF343",
     "name": "Incline Bench Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "barbell"
   },
   {
     "id": "D3EC5DE4-12F7-52C3-8D0A-D20BBC3F8EC1",
     "name": "Decline Bench Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "dumbbell"
   },
   {
     "id": "B24D86A3-0FCF-5870-86C9-543F1F9A122A",
     "name": "Decline Bench Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "barbell"
   },
   {
@@ -57,12 +63,14 @@
     "id": "2B88DD22-3D32-5210-B1B6-C216F993866D",
     "name": "Hex Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "dumbbell"
   },
   {
     "id": "E1126FD6-F26B-5E97-8F36-88C12C177F1C",
     "name": "Chest Press",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "machine"
   },
   {
@@ -75,12 +83,14 @@
     "id": "D602200A-D380-5F8E-9C40-B7B232E912A9",
     "name": "Push Ups",
     "muscle": "chest",
+    "secondary": "triceps",
     "equipment": "bodyweight"
   },
   {
     "id": "16861977-FD6B-530D-8065-3368D5467BFC",
     "name": "Dips",
     "muscle": "triceps",
+    "secondary": "chest",
     "equipment": "bodyweight"
   },
   {
@@ -207,24 +217,28 @@
     "id": "0B8274FB-D704-529B-943B-9272EF80E5E0",
     "name": "Shoulder Press",
     "muscle": "shoulders",
+    "secondary": "triceps",
     "equipment": "dumbbell"
   },
   {
     "id": "94A83730-06F1-5514-91C6-3B452D2181EA",
     "name": "Shoulder Press",
     "muscle": "shoulders",
+    "secondary": "triceps",
     "equipment": "barbell"
   },
   {
     "id": "8EF36700-C31D-564E-B0BF-D09E1E193B47",
     "name": "Shoulder Press",
     "muscle": "shoulders",
+    "secondary": "triceps",
     "equipment": "machine"
   },
   {
     "id": "A0A34D39-2824-5EDB-9D0C-31F644ECACE8",
     "name": "Face Pulls",
     "muscle": "shoulders",
+    "secondary": "back",
     "equipment": "cable"
   },
   {
@@ -249,72 +263,84 @@
     "id": "43AA6D00-62F0-5820-BA8A-A9E27BE8BEF3",
     "name": "Lat Pulldown",
     "muscle": "back",
+    "secondary": "biceps",
     "equipment": "cable"
   },
   {
     "id": "93FEFEA0-E4A6-5DBF-B535-4DC23FDC347F",
     "name": "Lat Pullover",
     "muscle": "back",
+    "secondary": "chest",
     "equipment": "cable"
   },
   {
     "id": "0B868141-5E30-5F75-8960-FB9EE77624E5",
     "name": "Bent Over Row",
     "muscle": "back",
+    "secondary": "biceps",
     "equipment": "barbell"
   },
   {
     "id": "CC16911E-AA33-5E72-90CB-7B40149580E8",
     "name": "Pull Up",
     "muscle": "back",
+    "secondary": "biceps",
     "equipment": "bodyweight"
   },
   {
     "id": "B66747B3-467E-53A3-A7DE-678E3B2A96D8",
     "name": "Row",
     "muscle": "back",
+    "secondary": "biceps",
     "equipment": "machine"
   },
   {
     "id": "7C2DCD45-0587-5CFD-BB25-1ADCE47BC94A",
     "name": "Row",
     "muscle": "back",
+    "secondary": "biceps",
     "equipment": "cable"
   },
   {
     "id": "C7E0915F-031E-59A0-90ED-F5DDA13D0DD9",
     "name": "Row",
     "muscle": "back",
+    "secondary": "biceps",
     "equipment": "dumbbell"
   },
   {
     "id": "E0986C52-3431-56AF-B6FD-83A926CDB35C",
     "name": "Deadlift",
     "muscle": "back",
+    "secondary": "hamstrings",
     "equipment": "barbell"
   },
   {
     "id": "FE7D6731-8669-54ED-85F8-E5E1EF6D09B2",
     "name": "Squat",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "barbell"
   },
   {
     "id": "C69FB036-5B98-5484-AC8F-FC4B86022E2B",
     "name": "Hack Squat",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "machine"
   },
   {
     "id": "F9FB2DDD-24F6-5E76-9FD4-07784E06D375",
     "name": "Bulgarian Split Squat",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "dumbbell"
   },
   {
     "id": "6164B819-D4E3-55D9-8EA5-75BFE755D399",
     "name": "Bulgarian Split Squat",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "barbell"
   },
   {
@@ -333,36 +359,42 @@
     "id": "408B769B-2B56-58B5-9A7C-D90A49ED16C2",
     "name": "Hip Thrust",
     "muscle": "glutes",
+    "secondary": "hamstrings",
     "equipment": "barbell"
   },
   {
     "id": "C0479CEA-1A7E-5BE5-BC7E-0A14D40973E9",
     "name": "Hip Thrust",
     "muscle": "glutes",
+    "secondary": "hamstrings",
     "equipment": "machine"
   },
   {
     "id": "CDE2203F-3ACC-566E-B553-E76CAE5D4D84",
     "name": "Sumo Deadlift",
     "muscle": "glutes",
+    "secondary": "hamstrings",
     "equipment": "barbell"
   },
   {
     "id": "2A68D069-2D51-51AA-9AA4-C5567D03B6B7",
     "name": "Romanian Deadlift",
     "muscle": "hamstrings",
+    "secondary": "glutes",
     "equipment": "barbell"
   },
   {
     "id": "968948AD-8F04-5337-ACDE-1D1E5B76ED8E",
     "name": "Romanian Deadlift",
     "muscle": "hamstrings",
+    "secondary": "glutes",
     "equipment": "dumbbell"
   },
   {
     "id": "398203A4-9E6B-53C8-B9B6-202CBF365926",
     "name": "Romanian Deadlift",
     "muscle": "hamstrings",
+    "secondary": "glutes",
     "equipment": "machine"
   },
   {
@@ -405,18 +437,21 @@
     "id": "39EBC74F-81C9-5FCB-8C68-D3FABB32E426",
     "name": "Lunges",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "dumbbell"
   },
   {
     "id": "741980AC-7B79-5EF9-AA54-EA840F6598B1",
     "name": "Lunges",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "barbell"
   },
   {
     "id": "563B381E-0AE4-5E72-9FB3-67CE596526F7",
     "name": "Leg Press",
     "muscle": "quadriceps",
+    "secondary": "glutes",
     "equipment": "machine"
   },
   {
@@ -435,12 +470,14 @@
     "id": "4693ECC7-ADEC-5E48-8E40-DD64F25B14A4",
     "name": "Upright Row",
     "muscle": "shoulders",
+    "secondary": "biceps",
     "equipment": "barbell"
   },
   {
     "id": "AF664BA2-BE3A-5CEB-91D5-3BC96C739DE8",
     "name": "Upright Row",
     "muscle": "shoulders",
+    "secondary": "biceps",
     "equipment": "cable"
   },
   {
@@ -453,6 +490,7 @@
     "id": "8856AC31-91BE-504E-8757-BECF11CD93EF",
     "name": "Back Extension",
     "muscle": "back",
+    "secondary": "glutes",
     "equipment": "bodyweight"
   },
   {
@@ -483,6 +521,7 @@
     "id": "D69F80A7-9B73-50BD-ACC7-9EE18920227A",
     "name": "Farmers Carry",
     "muscle": "other",
+    "secondary": "core",
     "equipment": "dumbbell"
   }
 ]

@@ -151,7 +151,8 @@ struct ExerciseLibraryView: View {
         } label: {
             HStack(spacing: 12) {
                 ExerciseIcon(name: exercise.name, equipment: exercise.equipment,
-                             muscle: exercise.muscle, size: 40, color: SettColor.heroCyan)
+                             muscle: exercise.muscle, secondaryMuscle: exercise.secondaryMuscle,
+                             size: 40, color: SettColor.heroCyan)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(exercise.name)
                         .foregroundStyle(exercise.isArchived ? SettColor.ash : SettColor.bone)
@@ -244,6 +245,9 @@ struct CreateExerciseSheet: View {
     // A fresh custom lift starts on the commissioned forge/Other emblem; choosing a
     // known muscle immediately swaps the live preview to that region's warrior art.
     @State private var muscle: Muscle = .other
+    /// Optional secondary muscle a compound also trains — earns half-set volume
+    /// credit toward that group. nil ⇒ isolation (single muscle).
+    @State private var secondaryMuscle: Muscle? = nil
     @State private var equipment: Equipment = .dumbbell
     /// True once Save inserts the row — suppresses the duplicate warning that would
     /// otherwise flash for a frame when the @Query re-fetches and sees the new record.
@@ -257,6 +261,7 @@ struct CreateExerciseSheet: View {
                     forgePreview
                     nameField
                     muscleGrid
+                    secondaryMuscleGrid
                     equipmentRow
                     if isDuplicate && !isSaving {
                         Label("You've already forged this lift — it's in your library.",
@@ -285,6 +290,7 @@ struct CreateExerciseSheet: View {
                 if let editing {
                     name = editing.name
                     muscle = editing.muscle
+                    secondaryMuscle = editing.secondaryMuscle
                     equipment = editing.equipment
                 } else {
                     name = initialName
@@ -301,8 +307,9 @@ struct CreateExerciseSheet: View {
     private var forgePreview: some View {
         HStack(spacing: 14) {
             ExerciseIcon(name: trimmedName, equipment: equipment, muscle: muscle,
+                         secondaryMuscle: secondaryMuscle,
                          size: 56, color: SettColor.heroCyan)
-                .id("\(trimmedName)|\(muscle.rawValue)")   // re-resolve art on change
+                .id("\(trimmedName)|\(muscle.rawValue)|\(secondaryMuscle?.rawValue ?? "")")
             VStack(alignment: .leading, spacing: 3) {
                 Text(trimmedName.isEmpty ? "Name your lift" : trimmedName)
                     .font(.headline)
@@ -310,8 +317,10 @@ struct CreateExerciseSheet: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 // shortLabel, not displayName — "QUADS · MACHINE" fits where
-                // "QUADRICEPS · MACHINE" would crowd the mono line.
-                Text("\(muscle.shortLabel) · \(equipment.rawValue.uppercased())")
+                // "QUADRICEPS · MACHINE" would crowd the mono line; the secondary
+                // trails as "· +GLUTES" when set.
+                Text("\(muscle.shortLabel) · \(equipment.rawValue.uppercased())"
+                     + (secondaryMuscle.map { " · +\($0.shortLabel)" } ?? ""))
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .kerning(1.2)
                     .foregroundStyle(SettColor.ash)
@@ -347,6 +356,8 @@ struct CreateExerciseSheet: View {
                 ForEach(Muscle.pickable, id: \.self) { candidate in
                     choiceChip(isSelected: muscle == candidate) {
                         muscle = candidate
+                        // A muscle can't be both primary and secondary.
+                        if secondaryMuscle == candidate { secondaryMuscle = nil }
                     } content: {
                         VStack(spacing: 5) {
                             ExerciseIcon(name: "", equipment: equipment, muscle: candidate,
@@ -360,6 +371,51 @@ struct CreateExerciseSheet: View {
                     }
                     .accessibilityLabel(candidate.displayName)
                     .accessibilityAddTraits(muscle == candidate ? [.isSelected] : [])
+                }
+            }
+        }
+    }
+
+    // MARK: Secondary muscle — optional group a compound also trains (half credit).
+
+    private var secondaryMuscleGrid: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Eyebrow("SECONDARY · OPTIONAL")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4),
+                      spacing: 8) {
+                // A deselectable "None" cell leads, then every landmark group except
+                // the one already chosen as primary.
+                choiceChip(isSelected: secondaryMuscle == nil) {
+                    secondaryMuscle = nil
+                } content: {
+                    VStack(spacing: 5) {
+                        Image(systemName: "minus.circle")
+                            .font(.system(size: 22, weight: .semibold))
+                            .frame(width: 40, height: 40)
+                            .foregroundStyle(secondaryMuscle == nil ? SettColor.heroCyan : SettColor.ash)
+                        Text("None")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(secondaryMuscle == nil ? SettColor.bone : SettColor.ash)
+                    }
+                }
+                .accessibilityLabel("No secondary muscle")
+                .accessibilityAddTraits(secondaryMuscle == nil ? [.isSelected] : [])
+                ForEach(Muscle.volumeGroups.filter { $0 != muscle }, id: \.self) { candidate in
+                    choiceChip(isSelected: secondaryMuscle == candidate) {
+                        secondaryMuscle = (secondaryMuscle == candidate) ? nil : candidate
+                    } content: {
+                        VStack(spacing: 5) {
+                            ExerciseIcon(name: "", equipment: equipment, muscle: candidate,
+                                         size: 40, color: SettColor.heroCyan)
+                            Text(candidate.displayName)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(secondaryMuscle == candidate ? SettColor.bone : SettColor.ash)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
+                    .accessibilityLabel("secondary \(candidate.displayName)")
+                    .accessibilityAddTraits(secondaryMuscle == candidate ? [.isSelected] : [])
                 }
             }
         }
@@ -438,6 +494,7 @@ struct CreateExerciseSheet: View {
             update(editing)
         } else {
             let exercise = Exercise(name: trimmedName, muscle: muscle,
+                                    secondaryMuscle: secondaryMuscle,
                                     equipment: equipment, isCustom: true)
             modelContext.insert(exercise)
             try? modelContext.save()
@@ -453,8 +510,10 @@ struct CreateExerciseSheet: View {
     private func update(_ exercise: Exercise) {
         let renamed = exercise.name != trimmedName
         let remuscled = exercise.muscleRaw != muscle.rawValue
+            || exercise.secondaryMuscleRaw != secondaryMuscle?.rawValue
         exercise.name = trimmedName
         exercise.muscle = muscle
+        exercise.secondaryMuscle = secondaryMuscle
         exercise.equipment = equipment
         exercise.updatedAt = .now
         exercise.needsPush = true
@@ -465,6 +524,7 @@ struct CreateExerciseSheet: View {
             for row in (try? modelContext.fetch(descriptor)) ?? [] {
                 row.exerciseNameSnapshot = exercise.name
                 row.muscleRaw = exercise.muscleRaw
+                row.secondaryMuscleRaw = exercise.secondaryMuscleRaw
                 row.updatedAt = .now
                 row.needsPush = true
             }

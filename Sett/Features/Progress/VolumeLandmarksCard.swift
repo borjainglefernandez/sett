@@ -16,8 +16,9 @@ import SettCore
 struct VolumeLandmarksCard: View {
     let samples: [SetSample]
     /// The W/M/Y lens. `.week` shows this ISO week's raw counts; `.month`/`.year`
-    /// show the average hard sets per ACTIVE week in the period (the bands are
-    /// weekly numbers, so a longer window must still read PER WEEK, never a total).
+    /// show the period TOTAL, with the weekly landmark bands scaled up to the window
+    /// (weekly landmark × weeks elapsed) so the volume and its target are normalized
+    /// to the same time period.
     let period: Period
     let calendar: Calendar
     /// Planned hard sets still coming from this week's remaining scheduled workouts,
@@ -69,20 +70,22 @@ struct VolumeLandmarksCard: View {
     /// holds sets this period (.other, un-migrated legacy .legs): hiding logged work
     /// would undercut the card's honesty, but at zero sets those rows just vanish.
     ///
-    /// Counts come through `WeeklyHardSets.byMuscleTypicalWeek` — the same
-    /// interval-filtered hard-set contract the Home surfaces read — so `.week` shows
-    /// the exact weekly numbers while `.month`/`.year` show the per-active-week
-    /// average, never a re-derived idea of the window. The projection is week-only
-    /// and layers on top of the logged count.
+    /// Counts come through `WeeklyHardSets.byMuscleTotal` — the PERIOD TOTAL (this
+    /// week's exact numbers on `.week`; the whole window's total on `.month`/`.year`,
+    /// including the fractional secondary-muscle credit). To keep the weekly
+    /// MEV/MAV/MRV bands meaningful over a longer window, the landmarks are SCALED by
+    /// the weeks elapsed in the period, so a month reads as "this month's volume vs a
+    /// month-sized target". The projection is week-only and layers on the logged count.
     private var rows: [GroupRow] {
         let counts: [Muscle: Int] = interval.map {
-            WeeklyHardSets.byMuscleTypicalWeek(samples: samples, interval: $0, calendar: calendar)
+            WeeklyHardSets.byMuscleTotal(samples: samples, interval: $0, calendar: calendar)
         } ?? [:]
+        let weeks = weeksInPeriod
         // Projection only rides the week lens; longer windows pass `[:]` anyway.
         let projected = period == .week ? projectedRemaining : [:]
         var rows = Muscle.volumeGroups.map {
             GroupRow(muscle: $0, sets: counts[$0] ?? 0, projected: projected[$0] ?? 0,
-                     landmarks: VolumeLandmarks.landmarks(for: $0))
+                     landmarks: VolumeLandmarks.landmarks(for: $0).map { scaled($0, by: weeks) })
         }
         for muscle in Muscle.allCases where VolumeLandmarks.landmarks(for: muscle) == nil {
             let sets = counts[muscle] ?? 0
@@ -92,6 +95,31 @@ struct VolumeLandmarksCard: View {
             }
         }
         return rows
+    }
+
+    /// Weeks elapsed in the current period (1 for `.week`) — the multiplier that
+    /// scales the weekly landmark bands up to the window, so a month/year total is
+    /// judged against a month/year-sized target. ELAPSED, not full-calendar, weeks:
+    /// mid-period the bands track how much of the window has actually passed, so the
+    /// read stays "are you on pace" rather than "you're behind a full month".
+    private var weeksInPeriod: Double {
+        switch period {
+        case .week: return 1
+        case .month, .year:
+            guard let interval else { return 1 }
+            let elapsed = min(Date.now, interval.end).timeIntervalSince(interval.start)
+            return max(1, (elapsed / (7 * 24 * 3600)).rounded())
+        }
+    }
+
+    /// The weekly landmarks scaled up by `weeks` (rounded) — used verbatim by the
+    /// bands, ticks, count label and zone logic, so those four can never disagree.
+    private func scaled(_ marks: VolumeLandmarks, by weeks: Double) -> VolumeLandmarks {
+        guard weeks > 1 else { return marks }
+        func up(_ value: Int) -> Int { Int((Double(value) * weeks).rounded()) }
+        return VolumeLandmarks(floor: up(marks.floor), sweetLow: up(marks.sweetLow),
+                               sweetHigh: up(marks.sweetHigh), ceiling: up(marks.ceiling),
+                               maintenance: up(marks.maintenance))
     }
 
     /// Any projected sets to show at all — gates the legend and (per row) the ghost.
@@ -132,7 +160,7 @@ struct VolumeLandmarksCard: View {
 
     /// The month/year label ("JULY 2026" / "2026"), formatted from `.now` in the
     /// same calendar so it names exactly the `.month`/`.year` interval the counts
-    /// cover — averaged PER WEEK, which the eyebrow spells out alongside it.
+    /// cover — a period TOTAL, which the eyebrow spells out alongside it.
     private func periodNameLabel(_ format: String) -> String {
         let formatter = DateFormatter()
         formatter.calendar = calendar
@@ -141,13 +169,22 @@ struct VolumeLandmarksCard: View {
         return formatter.string(from: .now).uppercased()
     }
 
-    /// The eyebrow tag: `.week` counts are raw ("HARD SETS · THIS WEEK"), the
-    /// longer lenses are per-active-week averages, so they say so.
+    /// The eyebrow tag: every lens is a hard-set TOTAL for its window; the bands
+    /// scale to match, so a month is judged against a month-sized target.
     private var eyebrowText: String {
         switch period {
         case .week: "HARD SETS · THIS WEEK"
-        case .month: "PER WEEK · THIS MONTH"
-        case .year: "PER WEEK · THIS YEAR"
+        case .month: "HARD SETS · THIS MONTH"
+        case .year: "HARD SETS · THIS YEAR"
+        }
+    }
+
+    /// The card title, period-aware so a month/year total isn't labelled "Weekly".
+    private var titleText: String {
+        switch period {
+        case .week: "Weekly volume"
+        case .month: "Monthly volume"
+        case .year: "Yearly volume"
         }
     }
 
@@ -158,7 +195,7 @@ struct VolumeLandmarksCard: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    CardTitle("Weekly volume")
+                    CardTitle(titleText)
                     HStack(spacing: 5) {
                         Eyebrow(eyebrowText)
                         // (i) → the landmarks manual, discoverable right where the
@@ -358,7 +395,10 @@ struct VolumeLandmarksCard: View {
     /// Landmark-less strays get a nominal 20-set domain for proportionality.
     private func domainMax(_ row: GroupRow) -> Double {
         let reach = row.sets + row.projected
-        let anchor = row.landmarks.map { max($0.ceiling, reach) } ?? max(reach, 20)
+        // Landmark-less strays get a period-scaled nominal domain (20/wk) so a
+        // month/year stray keeps proportional headroom, not a flush-full week bar.
+        let strayDomain = max(reach, Int((20 * weeksInPeriod).rounded()))
+        let anchor = row.landmarks.map { max($0.ceiling, reach) } ?? strayDomain
         return Double(anchor) * 1.12
     }
 
@@ -398,8 +438,8 @@ struct VolumeLandmarksCard: View {
     private var spokenLede: String {
         switch period {
         case .week: "Weekly hard sets"
-        case .month: "Hard sets per week this month"
-        case .year: "Hard sets per week this year"
+        case .month: "Hard sets this month"
+        case .year: "Hard sets this year"
         }
     }
 
@@ -445,7 +485,14 @@ private struct VolumeLandmarksExplainer: View {
                         .foregroundStyle(SettColor.bone)
                     bullet("""
                         A hard set is any working set — warmups don't count. \
-                        The week runs Monday to Sunday.
+                        The week runs Monday to Sunday. On the Month and Year \
+                        lenses the bar is the period's total and the bands scale \
+                        up to match, so volume and target stay the same size.
+                        """)
+                    bullet("""
+                        A compound also trains a secondary muscle (squats work \
+                        the glutes, rows the biceps) — those earn half a set of \
+                        volume credit toward the second group.
                         """)
                     bullet("""
                         The floor is the least weekly volume that reliably grows \

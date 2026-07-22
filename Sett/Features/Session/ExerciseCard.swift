@@ -321,6 +321,7 @@ struct ExerciseCard: View {
                 ExerciseIcon(name: workoutExercise.exerciseNameSnapshot,
                              equipment: workoutExercise.equipment,
                              muscle: workoutExercise.muscle,
+                             secondaryMuscle: workoutExercise.secondaryMuscle,
                              size: 44, color: topTier.color)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {

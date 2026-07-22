@@ -1304,10 +1304,26 @@ struct ExerciseIcon: View {
     let name: String
     let equipment: Equipment
     var muscle: Muscle = .other
+    /// Optional secondary muscle — surfaces a small tag at the icon's bottom-trailing
+    /// (opposite the patron signature badge) on larger renders. nil ⇒ no tag.
+    var secondaryMuscle: Muscle? = nil
     var size: CGFloat = 28
     var color: Color = SettColor.heroCyan
 
     var body: some View {
+        iconBody
+            // The secondary-muscle tag sits opposite the top-trailing patron badge,
+            // and only on icons big enough to read it (lists/detail, not 28pt chips).
+            .overlay(alignment: .bottomTrailing) {
+                if let secondary = secondaryMuscle, size >= 40 {
+                    SecondaryMuscleBadge(muscle: secondary, size: size)
+                        .offset(x: size * 0.04, y: size * 0.04)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var iconBody: some View {
         if let asset = ExerciseArt.movementAsset(for: name) ?? ExerciseArt.muscleAsset(for: muscle) {
             ExerciseArtView(asset: asset, size: size, color: color)
         } else {
@@ -1320,6 +1336,32 @@ struct ExerciseIcon: View {
             }
             .frame(width: size, height: size)
         }
+    }
+}
+
+/// Small "also trains …" tag for a compound's secondary muscle — a bordered mono
+/// capsule with the muscle's short code, in the app's cyan action ink (never gold).
+private struct SecondaryMuscleBadge: View {
+    let muscle: Muscle
+    let size: CGFloat
+
+    private var code: String { String(muscle.shortLabel.prefix(3)) }
+
+    var body: some View {
+        Text(code)
+            .font(.system(size: max(7, size * 0.15), weight: .heavy, design: .monospaced))
+            .foregroundStyle(SettColor.heroCyan)
+            .padding(.horizontal, max(3, size * 0.055))
+            .padding(.vertical, max(1, size * 0.015))
+            .background(
+                Capsule(style: .continuous).fill(SettColor.screen.opacity(0.92))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(SettColor.heroCyan.opacity(0.55), lineWidth: 1)
+            )
+            .fixedSize()
+            .accessibilityLabel("also trains \(muscle.displayName)")
     }
 }
 

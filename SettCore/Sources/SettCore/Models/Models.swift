@@ -14,6 +14,11 @@ public final class Exercise {
     @Attribute(.unique) public var id: UUID
     public var name: String
     public var muscleRaw: String
+    /// Optional SECONDARY muscle a compound movement also trains (squats → glutes,
+    /// rows → biceps). nil ⇒ single-muscle isolation. A stored default of nil keeps
+    /// the added attribute migration-safe (like `equipmentRaw = ""`); it earns
+    /// FRACTIONAL weekly-volume credit, never a full set.
+    public var secondaryMuscleRaw: String? = nil
     public var equipmentRaw: String
     public var isCustom: Bool
     public var isArchived: Bool
@@ -27,16 +32,21 @@ public final class Exercise {
         get { Muscle(rawValue: muscleRaw) ?? .other }
         set { muscleRaw = newValue.rawValue }
     }
+    public var secondaryMuscle: Muscle? {
+        get { secondaryMuscleRaw.flatMap(Muscle.init(rawValue:)) }
+        set { secondaryMuscleRaw = newValue?.rawValue }
+    }
     public var equipment: Equipment {
         get { Equipment(rawValue: equipmentRaw) ?? .machine }
         set { equipmentRaw = newValue.rawValue }
     }
 
-    public init(id: UUID = UUID(), name: String, muscle: Muscle, equipment: Equipment,
-                isCustom: Bool = false, now: Date = .now) {
+    public init(id: UUID = UUID(), name: String, muscle: Muscle, secondaryMuscle: Muscle? = nil,
+                equipment: Equipment, isCustom: Bool = false, now: Date = .now) {
         self.id = id
         self.name = name
         self.muscleRaw = muscle.rawValue
+        self.secondaryMuscleRaw = secondaryMuscle?.rawValue
         self.equipmentRaw = equipment.rawValue
         self.isCustom = isCustom
         self.isArchived = false
@@ -136,6 +146,9 @@ public final class WorkoutExercise {
     public var exerciseID: UUID
     public var exerciseNameSnapshot: String
     public var muscleRaw: String
+    /// Denormalized secondary muscle (nil ⇒ none), snapshotted like `muscleRaw` so
+    /// the weekly-volume fractional credit is frozen with the log. Migration-safe nil.
+    public var secondaryMuscleRaw: String? = nil
     /// Denormalized equipment (like `muscleRaw`) so analytics can compute EFFECTIVE
     /// load — a bodyweight exercise adds the lifter's bodyweight — without a catalog
     /// fetch. Default "" (→ .machine) keeps the added attribute migration-safe; only
@@ -158,6 +171,7 @@ public final class WorkoutExercise {
     public var sets: [SetEntry]
 
     public var muscle: Muscle { Muscle(rawValue: muscleRaw) ?? .other }
+    public var secondaryMuscle: Muscle? { secondaryMuscleRaw.flatMap(Muscle.init(rawValue:)) }
     public var equipment: Equipment { Equipment(rawValue: equipmentRaw) ?? .machine }
 
     public var orderedSets: [SetEntry] {
@@ -170,6 +184,7 @@ public final class WorkoutExercise {
         self.exerciseID = exercise.id
         self.exerciseNameSnapshot = exercise.name
         self.muscleRaw = exercise.muscleRaw
+        self.secondaryMuscleRaw = exercise.secondaryMuscleRaw
         self.equipmentRaw = exercise.equipmentRaw
         self.notes = nil
         self.restSeconds = nil
@@ -281,6 +296,8 @@ public final class RoutineExercise {
     public var exerciseID: UUID
     public var exerciseNameSnapshot: String
     public var muscleRaw: String
+    /// Denormalized secondary muscle (nil ⇒ none), mirroring `muscleRaw`. Migration-safe.
+    public var secondaryMuscleRaw: String? = nil
     public var restSeconds: Int?
     /// The number of sets this routine plans for the exercise — the ONLY target a
     /// routine carries. Reps/weight are never prescribed: the session ghost-fills
@@ -303,6 +320,8 @@ public final class RoutineExercise {
         plannedSets.filter { $0.deletedAt == nil }.sorted { $0.orderIndex < $1.orderIndex }
     }
 
+    public var secondaryMuscle: Muscle? { secondaryMuscleRaw.flatMap(Muscle.init(rawValue:)) }
+
     public init(id: UUID = UUID(), orderIndex: Int, exercise: Exercise,
                 setCount: Int = 3, now: Date = .now) {
         self.id = id
@@ -310,6 +329,7 @@ public final class RoutineExercise {
         self.exerciseID = exercise.id
         self.exerciseNameSnapshot = exercise.name
         self.muscleRaw = exercise.muscleRaw
+        self.secondaryMuscleRaw = exercise.secondaryMuscleRaw
         self.restSeconds = nil
         self.plannedSetCount = setCount
         self.createdAt = now

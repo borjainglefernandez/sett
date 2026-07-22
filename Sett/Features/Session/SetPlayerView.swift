@@ -258,6 +258,7 @@ struct SetPlayerView: View {
                 ExerciseIcon(name: workoutExercise.exerciseNameSnapshot,
                              equipment: exercise?.equipment ?? .barbell,
                              muscle: workoutExercise.muscle,
+                             secondaryMuscle: workoutExercise.secondaryMuscle,
                              size: 42, color: liveTier.color)
                     .accessibilityHidden(true)
                 Text(workoutExercise.exerciseNameSnapshot.uppercased())
@@ -319,15 +320,6 @@ struct SetPlayerView: View {
             KiConvergence(tier: isCommitted ? .base : liveTier,
                           burstToken: burstToken, seed: convergeSeed)
                 .frame(width: 344, height: 236)
-            // Your patron's emblem, etched faint into the glass in the CURRENT scouter
-            // tint (no new colour) — large + low-opacity, so it reads as atmosphere
-            // under the numerals, not a control. The scanner's shape/ramp/feel are
-            // untouched; this is the "slight tweak" skin.
-            ScouterPatronStamp(motif: activeCharacter.iconTheme.motif,
-                               tint: (isCommitted ? AuraTier.base : liveTier).color)
-                .frame(width: 128, height: 128)
-                .opacity(0.09)
-                .allowsHitTesting(false)
             VStack(spacing: 0) {
                 fieldRow(text: WeightFormat.compact(grams: displayedWeightGrams,
                                                     unit: services.settings.unit),

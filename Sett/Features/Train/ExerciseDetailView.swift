@@ -114,7 +114,8 @@ struct ExerciseDetailView: View {
     private var heroHeader: some View {
         HStack(spacing: 14) {
             ExerciseIcon(name: exercise.name, equipment: exercise.equipment,
-                         muscle: exercise.muscle, size: 64)
+                         muscle: exercise.muscle, secondaryMuscle: exercise.secondaryMuscle,
+                         size: 64)
             VStack(alignment: .leading, spacing: 4) {
                 Text(exercise.name)
                     .font(.title3.weight(.bold))

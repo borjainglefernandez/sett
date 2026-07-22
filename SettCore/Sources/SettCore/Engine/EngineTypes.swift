@@ -27,6 +27,9 @@ public struct BucketKey: Hashable, Sendable, Comparable {
 public struct SetSample: Sendable, Hashable {
     public let exerciseID: UUID
     public let muscle: Muscle
+    /// Optional secondary muscle the movement also trains — earns FRACTIONAL weekly
+    /// volume credit (see `WeeklyHardSets.secondaryCredit`). nil ⇒ isolation.
+    public let secondaryMuscle: Muscle?
     public let weightGrams: Int
     public let reps: Int
     public let isWarmup: Bool
@@ -39,11 +42,13 @@ public struct SetSample: Sendable, Hashable {
     /// surge multiplier while it sits in the volume window; display sums ignore it.
     public let isRestedSurge: Bool
 
-    public init(exerciseID: UUID, muscle: Muscle, weightGrams: Int, reps: Int,
+    public init(exerciseID: UUID, muscle: Muscle, secondaryMuscle: Muscle? = nil,
+                weightGrams: Int, reps: Int,
                 isWarmup: Bool, completedAt: Date, workoutID: UUID, isCasual: Bool = false,
                 isRestedSurge: Bool = false) {
         self.exerciseID = exerciseID
         self.muscle = muscle
+        self.secondaryMuscle = secondaryMuscle
         self.weightGrams = weightGrams
         self.reps = reps
         self.isWarmup = isWarmup
@@ -182,6 +187,7 @@ public enum SampleExtractor {
                     samples.append(SetSample(
                         exerciseID: we.exerciseID,
                         muscle: we.muscle,
+                        secondaryMuscle: we.secondaryMuscle,
                         weightGrams: effective,
                         reps: set.reps,
                         isWarmup: set.isWarmup,

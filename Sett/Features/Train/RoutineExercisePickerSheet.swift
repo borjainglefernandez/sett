@@ -129,7 +129,8 @@ struct RoutineExercisePickerSheet: View {
         } label: {
             HStack(spacing: 12) {
                 ExerciseIcon(name: exercise.name, equipment: exercise.equipment,
-                             muscle: exercise.muscle, size: 40, color: SettColor.heroCyan)
+                             muscle: exercise.muscle, secondaryMuscle: exercise.secondaryMuscle,
+                             size: 40, color: SettColor.heroCyan)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(exercise.name)
                         .foregroundStyle(SettColor.bone)

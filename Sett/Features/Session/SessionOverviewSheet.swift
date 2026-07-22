@@ -162,7 +162,8 @@ struct SessionOverviewPane: View {
         let planned = session.plannedSetCount(for: we)
         return HStack(spacing: 12) {
             ExerciseIcon(name: we.exerciseNameSnapshot, equipment: we.equipment,
-                         muscle: we.muscle, size: 40, color: SettColor.heroCyan)
+                         muscle: we.muscle, secondaryMuscle: we.secondaryMuscle,
+                         size: 40, color: SettColor.heroCyan)
             VStack(alignment: .leading, spacing: 3) {
                 Text(we.exerciseNameSnapshot.uppercased())
                     .font(.system(.callout, design: .monospaced).weight(.bold))

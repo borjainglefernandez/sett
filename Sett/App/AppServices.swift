@@ -75,6 +75,43 @@ extension AppServices {
             // Nothing was saved; the store is untouched and the next boot retries.
         }
     }
+
+    /// Backfill the SECONDARY muscle onto denormalized history/template snapshots
+    /// that froze before the field existed, resolving each from the catalog by
+    /// `exerciseID`. MUST run AFTER `SeedLoader.seedExercises` (which backfills the
+    /// catalog's own secondary), so a set logged long ago earns its secondary-muscle
+    /// weekly-volume credit too. Idempotent + one-shot via a UserDefaults flag.
+    static func runSecondaryMuscleBackfillIfNeeded(context: ModelContext) {
+        let defaults = UserDefaults.standard
+        let flag = "sett.migration.secondaryMuscle"
+        guard !defaults.bool(forKey: flag) else { return }
+        let now = Date.now
+        do {
+            let catalog = try context.fetch(FetchDescriptor<Exercise>())
+            let secondaryByID = Dictionary(catalog.map { ($0.id, $0.secondaryMuscleRaw) },
+                                           uniquingKeysWith: { first, _ in first })
+            let history = try context.fetch(FetchDescriptor<WorkoutExercise>())
+            for entry in history where entry.secondaryMuscleRaw == nil {
+                if let secondary = secondaryByID[entry.exerciseID], let secondary {
+                    entry.secondaryMuscleRaw = secondary
+                    entry.updatedAt = now
+                    entry.needsPush = true
+                }
+            }
+            let plans = try context.fetch(FetchDescriptor<RoutineExercise>())
+            for plan in plans where plan.secondaryMuscleRaw == nil {
+                if let secondary = secondaryByID[plan.exerciseID], let secondary {
+                    plan.secondaryMuscleRaw = secondary
+                    plan.updatedAt = now
+                    plan.needsPush = true
+                }
+            }
+            try context.save()
+            defaults.set(true, forKey: flag)
+        } catch {
+            // Nothing saved; the next boot retries.
+        }
+    }
 }
 
 // MARK: - User settings (local-only prefs)

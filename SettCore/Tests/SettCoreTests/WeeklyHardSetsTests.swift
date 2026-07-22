@@ -26,8 +26,10 @@ private func date(_ year: Int, _ month: Int, _ day: Int,
 
 // MARK: - Sample builder
 
-private func sample(_ muscle: Muscle, at completedAt: Date, warmup: Bool = false) -> SetSample {
-    SetSample(exerciseID: UUID(), muscle: muscle, weightGrams: 80_000, reps: 8,
+private func sample(_ muscle: Muscle, at completedAt: Date, warmup: Bool = false,
+                    secondary: Muscle? = nil) -> SetSample {
+    SetSample(exerciseID: UUID(), muscle: muscle, secondaryMuscle: secondary,
+              weightGrams: 80_000, reps: 8,
               isWarmup: warmup, completedAt: completedAt, workoutID: UUID())
 }
 
@@ -112,56 +114,70 @@ struct WeeklyHardSetsTests {
         #expect(WeeklyHardSets.byMuscle(samples: [], calendar: madridCalendar(), now: now).isEmpty)
     }
 
-    // MARK: byMuscleTypicalWeek — per-active-week averages over a period interval
+    // MARK: byMuscleTotal — the PERIOD TOTAL over an interval (+ secondary credit)
 
-    @Test("byMuscleTypicalWeek over one ISO week == the raw byMuscle count (divisor 1)")
-    func typicalWeekOverOneWeekEqualsRawCount() {
+    @Test("byMuscleTotal over one ISO week == the raw byMuscle count")
+    func totalOverOneWeekEqualsRawCount() {
         let cal = madridCalendar()
         let week = cal.dateInterval(of: .weekOfYear, for: now)!
-        let typical = WeeklyHardSets.byMuscleTypicalWeek(
+        let total = WeeklyHardSets.byMuscleTotal(
             samples: threeWeekFixture(), interval: week, calendar: cal)
-        // Single active week ⇒ each muscle's average IS its raw weekly count.
-        #expect(typical == WeeklyHardSets.byMuscle(
+        // A one-week interval's total IS that week's raw count.
+        #expect(total == WeeklyHardSets.byMuscle(
             samples: threeWeekFixture(), calendar: cal, now: now))
     }
 
-    /// June 2025: chest logs 1 set in ISO week 23 (Mon 2–Sun 8) and 4 in week 24
-    /// (Mon 9–Sun 15); back logs 1 in each. Only those two weeks are ACTIVE, even
-    /// though June spans ~5 ISO weeks — the divisor must be 2, not the calendar count.
+    /// June 2025: chest logs 1 set in ISO week 23 and 4 in week 24 (5 total, +1
+    /// warmup excluded); back 1 in each (2 total). Month/edge exclusions apply.
     private func juneFixture() -> [SetSample] {
         [
-            // Week 23 (Mon 2 – Sun 8 June).
             sample(.chest, at: date(2025, 6, 3, 18)),
             sample(.back, at: date(2025, 6, 5, 18)),
-            // Week 24 (Mon 9 – Sun 15 June).
             sample(.chest, at: date(2025, 6, 9, 18)),
             sample(.chest, at: date(2025, 6, 10, 18)),
             sample(.chest, at: date(2025, 6, 11, 18)),
             sample(.chest, at: date(2025, 6, 12, 18)),
             sample(.chest, at: date(2025, 6, 12, 17, 50), warmup: true),   // excluded
             sample(.back, at: date(2025, 6, 10, 18)),
-            // Outside the June interval — must never count.
-            sample(.chest, at: date(2025, 5, 28, 18)),                     // May
-            sample(.chest, at: date(2025, 7, 1, 0, 0)),                    // July 1 00:00 edge
+            sample(.chest, at: date(2025, 5, 28, 18)),                     // May — out
+            sample(.chest, at: date(2025, 7, 1, 0, 0)),                    // July edge — out
         ]
     }
 
-    @Test("byMuscleTypicalWeek: month total ÷ distinct ACTIVE weeks, rounded")
-    func typicalWeekAveragesOverActiveWeeks() {
+    @Test("byMuscleTotal: the whole window's total, not a per-week average")
+    func totalSumsTheWholeWindow() {
         let cal = madridCalendar()
         let june = cal.dateInterval(of: .month, for: date(2025, 6, 15))!
-        let typical = WeeklyHardSets.byMuscleTypicalWeek(
+        let total = WeeklyHardSets.byMuscleTotal(
             samples: juneFixture(), interval: june, calendar: cal)
-        // chest 5 sets ÷ 2 active weeks = 2.5 → 3 (ties round away from zero);
-        // back 2 ÷ 2 = 1. Warmup and the May/July-edge sets are all excluded.
-        #expect(typical == [.chest: 3, .back: 1])
+        // chest 5, back 2 — TOTAL over June, never divided down. Warmup + May/July out.
+        #expect(total == [.chest: 5, .back: 2])
     }
 
-    @Test("byMuscleTypicalWeek: empty input -> empty grouping")
-    func typicalWeekEmptyInput() {
+    @Test("byMuscleTotal: a secondary muscle earns half-set credit")
+    func totalCreditsSecondaryMuscleFractionally() {
+        let cal = madridCalendar()
+        let week = cal.dateInterval(of: .weekOfYear, for: now)!
+        // 3 squat sets (quads primary, glutes secondary) + 1 pure glute set this week.
+        let samples = [
+            sample(.quadriceps, at: date(2025, 6, 9, 18), secondary: .glutes),
+            sample(.quadriceps, at: date(2025, 6, 10, 18), secondary: .glutes),
+            sample(.quadriceps, at: date(2025, 6, 11, 18), secondary: .glutes),
+            sample(.glutes, at: date(2025, 6, 12, 18)),
+        ]
+        let total = WeeklyHardSets.byMuscleTotal(samples: samples, interval: week, calendar: cal)
+        // quads = 3 full sets; glutes = 1 full + 3×0.5 = 2.5 → 3 (rounded).
+        #expect(total[.quadriceps] == 3)
+        #expect(total[.glutes] == 3)
+        // The set is still counted ONCE by `total` — secondary credit never inflates it.
+        #expect(WeeklyHardSets.total(samples: samples, calendar: cal, now: now) == 4)
+    }
+
+    @Test("byMuscleTotal: empty input -> empty grouping")
+    func totalEmptyInput() {
         let cal = madridCalendar()
         let june = cal.dateInterval(of: .month, for: date(2025, 6, 15))!
-        #expect(WeeklyHardSets.byMuscleTypicalWeek(
+        #expect(WeeklyHardSets.byMuscleTotal(
             samples: [], interval: june, calendar: cal).isEmpty)
     }
 }
