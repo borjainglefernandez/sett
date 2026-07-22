@@ -87,20 +87,33 @@ struct RootView: View {
 
     private func tabLabel(_ title: LocalizedStringKey, tab: Tab,
                           asset: String, systemFallback: String) -> some View {
-        // The commissioned Tab_* glyphs are wired ahead of their art. Until the
-        // template PNGs land, fall back to the SF symbol so the bar never shows a
-        // blank slot — the same "never render an empty icon" rule the exercise and
-        // badge art follow. Drops in automatically once the asset exists.
+        // Keep an SF-symbol fallback so a malformed or missing catalog entry can
+        // never leave a blank tab-bar slot.
         let variant = "\(asset)_\(selectedTab == tab ? "fill" : "outline")"
         return Label {
             Text(title)
         } icon: {
-            if UIImage(named: variant) != nil {
-                Image(variant).renderingMode(.template)
+            if let icon = Self.tabIcon(variant) {
+                icon
             } else {
                 Image(systemName: systemFallback)
             }
         }
+    }
+
+    /// UITabBar sizes a custom icon by the image's OWN point size (pixels ÷ scale), and a
+    /// SwiftUI `.frame` on a `.tabItem` icon is ignored — so the commissioned Tab_* PNGs
+    /// (120px, scale-agnostic → 120pt) render enormous. Downsample the UIImage to a
+    /// tab-bar point size at the native screen scale, kept as a template so the bar tints
+    /// it (cyan selected / gray otherwise). Missing asset → nil, caller uses the SF glyph.
+    private static func tabIcon(_ name: String) -> Image? {
+        guard let source = UIImage(named: name) else { return nil }
+        let side: CGFloat = 26
+        let scaled = UIGraphicsImageRenderer(size: CGSize(width: side, height: side),
+                                             format: .preferred())
+            .image { _ in source.draw(in: CGRect(x: 0, y: 0, width: side, height: side)) }
+            .withRenderingMode(.alwaysTemplate)
+        return Image(uiImage: scaled)
     }
 
     private var activeIconCharacter: CharacterKey {

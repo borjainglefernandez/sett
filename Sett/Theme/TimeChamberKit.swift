@@ -193,10 +193,8 @@ enum ChamberBackground: String, CaseIterable, Identifiable {
         ChamberBackground(rawValue: raw) ?? .nebula
     }
 
-    /// True once the realm's backdrop art is in the catalog. The five new realms
-    /// (abyss/frostforge/verdant/barrens/obsidian) are wired ahead of their art;
-    /// until the plates land they resolve to a missing asset, so gate any picker on
-    /// this and they light up automatically the moment the art drops in.
+    /// Defensive catalog check used by pickers so a missing future realm can never
+    /// render as an empty thumbnail.
     var hasArt: Bool { UIImage(named: assetName) != nil }
 
     /// Realms the user can actually pick right now — every case whose art exists.
