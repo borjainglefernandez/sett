@@ -68,30 +68,29 @@ struct HomeConceptCorridorView: View {
     }()
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                corridor
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 88) // clear the floating tab bar
-            }
-            .scrollIndicators(.hidden)
-            .dungeonBackground()
-            .toolbar(.hidden, for: .navigationBar)
-            .onAppear {
-                drawRail()
-                recomputeSealTonnage()
-            }
-            .onChange(of: finishedWorkouts.count) { _, _ in
-                recomputeSealTonnage()
-            }
-            .sheet(isPresented: $isShowingStreak) {
-                StreakSheet(state: streakState,
-                            mode: services.settings.scheduleMode,
-                            scheduledDays: scheduledDayNames,
-                            plMultiplier: services.progression.snapshot?.consistencyMultiplier,
-                            daysSinceLastWorkout: daysSinceLastWorkout)
-            }
+        // The NavigationStack is owned by the concept shell (HomeTabView) so the
+        // floating gear sits on the stack ROOT and pushed destinations cover it.
+        ScrollView {
+            corridor
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 88) // clear the floating tab bar
+        }
+        .scrollIndicators(.hidden)
+        .dungeonBackground()
+        .onAppear {
+            drawRail()
+            recomputeSealTonnage()
+        }
+        .onChange(of: finishedWorkouts.count) { _, _ in
+            recomputeSealTonnage()
+        }
+        .sheet(isPresented: $isShowingStreak) {
+            StreakSheet(state: streakState,
+                        mode: services.settings.scheduleMode,
+                        scheduledDays: scheduledDayNames,
+                        plMultiplier: services.progression.snapshot?.consistencyMultiplier,
+                        daysSinceLastWorkout: daysSinceLastWorkout)
         }
     }
 

@@ -80,33 +80,32 @@ struct HomeConceptFusionView: View {
     }()
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                glance
-                ScrollView {
-                    road
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 88) // clear the floating tab bar
-                }
-                .scrollIndicators(.hidden)
+        // The NavigationStack is owned by the concept shell (HomeTabView) so the
+        // floating gear sits on the stack ROOT and pushed destinations cover it.
+        VStack(spacing: 0) {
+            glance
+            ScrollView {
+                road
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 88) // clear the floating tab bar
             }
-            .dungeonBackground()
-            .toolbar(.hidden, for: .navigationBar)
-            .onAppear(perform: boot)
-            // Re-extract when a session lands (count bump) and on first mount.
-            .task(id: finishedWorkouts.count) { refreshWeeklySets() }
-            .onChange(of: services.progression.snapshotPowerLevel) { _, newValue in
-                guard booted else { return }
-                if reduceMotion { plShown = newValue }
-                else { withAnimation(.easeOut(duration: 0.5)) { plShown = newValue } }
-            }
-            .sheet(isPresented: $isShowingStreak) {
-                StreakSheet(state: streakState,
-                            mode: services.settings.scheduleMode,
-                            scheduledDays: scheduledDayNames,
-                            plMultiplier: services.progression.snapshot?.consistencyMultiplier,
-                            daysSinceLastWorkout: daysSinceLastWorkout)
-            }
+            .scrollIndicators(.hidden)
+        }
+        .dungeonBackground()
+        .onAppear(perform: boot)
+        // Re-extract when a session lands (count bump) and on first mount.
+        .task(id: finishedWorkouts.count) { refreshWeeklySets() }
+        .onChange(of: services.progression.snapshotPowerLevel) { _, newValue in
+            guard booted else { return }
+            if reduceMotion { plShown = newValue }
+            else { withAnimation(.easeOut(duration: 0.5)) { plShown = newValue } }
+        }
+        .sheet(isPresented: $isShowingStreak) {
+            StreakSheet(state: streakState,
+                        mode: services.settings.scheduleMode,
+                        scheduledDays: scheduledDayNames,
+                        plMultiplier: services.progression.snapshot?.consistencyMultiplier,
+                        daysSinceLastWorkout: daysSinceLastWorkout)
         }
     }
 

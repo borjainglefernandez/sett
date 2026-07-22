@@ -81,24 +81,33 @@ struct HomeTabView: View {
     /// no matter how full-bleed its own chrome is — a design exploration must never
     /// strand its reviewer.
     private func conceptShell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .overlay(alignment: .topTrailing) {
-                Button {
-                    isShowingConceptSettings = true
-                } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(SettColor.ash.opacity(0.85))
-                        .padding(10)
-                        .background(.ultraThinMaterial, in: Circle())
+        // ONE NavigationStack per concept lives HERE, not inside each concept, so the
+        // floating gear can sit on the stack's ROOT content. A pushed destination (ALL
+        // SCANS, a workout detail) then covers the gear instead of it hovering over
+        // every screen in the stack — the bug when the overlay wrapped the whole stack.
+        // The concepts are full-bleed home screens, so the bar stays hidden at the root;
+        // pushed destinations bring their own bar (back button).
+        NavigationStack {
+            content()
+                .toolbar(.hidden, for: .navigationBar)
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        isShowingConceptSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(SettColor.ash.opacity(0.85))
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.top, 6)
+                    .accessibilityLabel("Settings")
                 }
-                .padding(.trailing, 16)
-                .padding(.top, 6)
-                .accessibilityLabel("Settings")
-            }
-            .sheet(isPresented: $isShowingConceptSettings, onDismiss: { concept = .selected }) {
-                SettingsView()
-            }
+        }
+        .sheet(isPresented: $isShowingConceptSettings, onDismiss: { concept = .selected }) {
+            SettingsView()
+        }
     }
 
     private var classicHome: some View {
