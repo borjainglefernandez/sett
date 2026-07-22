@@ -186,6 +186,8 @@ struct DebugSurfaceHost: View {
             HowPowerWorksView()
         case "characters", "lineup":
             NavigationStack { CharacterLineupView() }
+        case "badgecase", "trophycase":
+            NavigationStack { BadgeCaseView() }
         case "summary", "summaryascension", "summaryrewards":
             // Present via a cover (not raw) so the summary's Done → dismiss() actually
             // dismisses it here too, and tapping Done is testable off a real workout.

@@ -10,7 +10,8 @@ import SwiftData
 public enum ProgressionReconciler {
 
     @discardableResult
-    public static func reconcile(context: ModelContext, config: ProgressionConfig) throws -> ProgressionSnapshot {
+    public static func reconcile(context: ModelContext, config: ProgressionConfig,
+                                 highestSeenRivalForm: Int = 1) throws -> ProgressionSnapshot {
         let now = Date.now
         var calendar = Calendar.current
         calendar.firstWeekday = 2
@@ -25,7 +26,8 @@ public enum ProgressionReconciler {
             sleep: SampleExtractor.sleepSamples(context: context),
             goals: SampleExtractor.goalSamples(context: context),
             previousPeakPL: state.allTimePeakPL,
-            firstWorkoutDate: workouts.map(\.startedAt).min()
+            firstWorkoutDate: workouts.map(\.startedAt).min(),
+            highestSeenRivalForm: highestSeenRivalForm
         )
         let snapshot = ProgressionEngine.compute(input: input, config: config,
                                                  calendar: calendar, asOf: now)

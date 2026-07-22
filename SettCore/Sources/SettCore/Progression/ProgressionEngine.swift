@@ -106,15 +106,22 @@ public struct ProgressionInput: Sendable {
     public let goals: [GoalSample]
     public let previousPeakPL: Int
     public let firstWorkoutDate: Date?     // anchors Vexeth's pacing script
+    /// The highest rival form the user has ever driven Vexeth into (1…3). Lives in
+    /// the store's rival machine; passed in so the rival-facing badges can grant
+    /// through the same config path as everything else. Defaults to 1 (Form 1 seen)
+    /// for callers that don't track the rival (tests, demo seeding).
+    public let highestSeenRivalForm: Int
 
     public init(sets: [SetSample], workouts: [WorkoutSample], sleep: [SleepSample],
-                goals: [GoalSample], previousPeakPL: Int, firstWorkoutDate: Date?) {
+                goals: [GoalSample], previousPeakPL: Int, firstWorkoutDate: Date?,
+                highestSeenRivalForm: Int = 1) {
         self.sets = sets
         self.workouts = workouts
         self.sleep = sleep
         self.goals = goals
         self.previousPeakPL = previousPeakPL
         self.firstWorkoutDate = firstWorkoutDate
+        self.highestSeenRivalForm = highestSeenRivalForm
     }
 }
 
@@ -863,6 +870,10 @@ private struct BadgeEvaluator {
             return returnToForm(def)
         case "reforged":
             return reforged(def)
+        case "in_the_zone":
+            return inTheZone(def)
+        case "rival_slayer", "singularity_witness":
+            return rivalFormReached(def, form: def.params["form"] ?? 2)
         default:
             return nil
         }
@@ -1124,6 +1135,50 @@ private struct BadgeEvaluator {
             }
         }
         return nil
+    }
+
+    /// In the Zone — a single ISO week where EVERY volume group's counted sets land
+    /// inside its productive band [floor…ceiling]: nothing neglected, nothing junk.
+    /// The balanced-week trophy. The earliest qualifying week wins, dated to that
+    /// week's last logged set. (Legacy `.legs`-tagged sets map to no volume group,
+    /// so this reads the split-group era — which is the only era that can satisfy it.)
+    private func inTheZone(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
+        var perWeekMuscle: [Int: [Muscle: Int]] = [:]
+        var perWeekLast: [Int: (date: Date, workoutID: UUID)] = [:]
+        for record in analysis.effectiveSets {
+            let week = ProgressionEngine.weekOrdinal(record.sample.completedAt, calendar: calendar)
+            perWeekMuscle[week, default: [:]][record.sample.muscle, default: 0] += 1
+            if let last = perWeekLast[week], last.date >= record.sample.completedAt { continue }
+            perWeekLast[week] = (record.sample.completedAt, record.sample.workoutID)
+        }
+        for week in perWeekMuscle.keys.sorted() {
+            let counts = perWeekMuscle[week] ?? [:]
+            let allInZone = Muscle.volumeGroups.allSatisfy { muscle in
+                guard let marks = VolumeLandmarks.landmarks(for: muscle) else { return true }
+                let sets = counts[muscle] ?? 0
+                return sets >= marks.floor && sets <= marks.ceiling
+            }
+            if allInZone, let last = perWeekLast[week] {
+                return BadgeGrant(key: def.key, earnedAt: last.date,
+                                  valueSnapshot: Muscle.volumeGroups.count,
+                                  workoutID: last.workoutID, exerciseID: nil)
+            }
+        }
+        return nil
+    }
+
+    /// Rival Slayer / Singularity Witnessed — milestone badges keyed to how far the
+    /// user has driven Vexeth: form ≥ 2 means a form was beaten, form ≥ 3 means the
+    /// final form was faced. `highestSeenRivalForm` is threaded in from the store's
+    /// rival machine (the pure engine holds no rival state). Dated to the most recent
+    /// qualifying session, since the exact reveal instant isn't persisted.
+    private func rivalFormReached(_ def: ProgressionConfig.BadgeDef, form: Int) -> BadgeGrant? {
+        guard input.highestSeenRivalForm >= form else { return nil }
+        let anchor = qualifying.last
+        return BadgeGrant(key: def.key,
+                          earnedAt: anchor?.endedAt ?? asOf,
+                          valueSnapshot: form,
+                          workoutID: anchor?.workout.id, exerciseID: nil)
     }
 
     // MARK: Zyn — momentum & comebacks

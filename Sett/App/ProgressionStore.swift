@@ -66,7 +66,12 @@ public final class ProgressionStore {
 
     public func recompute(context: ModelContext) {
         guard let config else { return }
-        snapshot = try? ProgressionReconciler.reconcile(context: context, config: config)
+        // Pass the rival high-water mark so the rival-facing badges (Rival Slayer,
+        // Singularity Witnessed) grant through the same config path. It's updated
+        // below in recordHighestSeenRivalForm(), so a form just beaten this recompute
+        // lands the badge on the next — acceptable for a milestone.
+        snapshot = try? ProgressionReconciler.reconcile(context: context, config: config,
+                                                        highestSeenRivalForm: highestSeenRivalForm)
         refreshUnlockedPatrons(context: context)
         recordWeeklyPLSample()
         advanceRival()

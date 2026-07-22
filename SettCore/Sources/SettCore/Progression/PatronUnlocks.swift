@@ -16,8 +16,10 @@ public enum PatronUnlocks {
     /// a badge rename breaks a test, not the feature.
     static let domains: [CharacterKey: Set<String>] = [
         .vego:   ["new_ceiling", "limit_break", "walking_legend",
-                  "triple_threat", "perfect_form", "scanner_breaker"],
-        .barok:  ["twenty_ton_day", "hundred_grand", "million_pound_club", "ten_million"],
+                  "triple_threat", "perfect_form", "scanner_breaker",
+                  "rival_slayer", "singularity_witness"],
+        .barok:  ["twenty_ton_day", "hundred_grand", "million_pound_club", "ten_million",
+                  "in_the_zone"],
         .nyra:   ["ignition", "steady_flame", "chamber_regular",
                   "chamber_resident", "unbroken_year"],
         .torren: ["goal_getter", "marksman", "serial_achiever",

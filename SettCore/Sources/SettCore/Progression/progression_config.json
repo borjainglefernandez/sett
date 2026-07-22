@@ -92,6 +92,81 @@
       "rarity": "bronze",
       "character": "nyra",
       "threshold": 1
+    },
+    "steady_flame": {
+      "name": "Steady Flame",
+      "rarity": "bronze",
+      "character": "nyra",
+      "weeks": 4,
+      "daysPerWeek": 1
+    },
+    "unbroken_year": {
+      "name": "Unbroken Year",
+      "rarity": "legendary",
+      "character": "nyra",
+      "weeks": 52,
+      "daysPerWeek": 1
+    },
+    "twenty_ton_day": {
+      "name": "Twenty-Ton Day",
+      "rarity": "silver",
+      "character": "barok",
+      "thresholdLb": 20000
+    },
+    "ten_million": {
+      "name": "Ten Million",
+      "rarity": "legendary",
+      "character": "barok",
+      "thresholdLb": 10000000
+    },
+    "triple_threat": {
+      "name": "Triple Threat",
+      "rarity": "silver",
+      "character": "vego",
+      "threshold": 3
+    },
+    "perfect_form": {
+      "name": "Perfect Form",
+      "rarity": "gold",
+      "character": "vego",
+      "threshold": 4
+    },
+    "dawn_patrol": {
+      "name": "Dawn Patrol",
+      "rarity": "bronze",
+      "character": "gosi",
+      "threshold": 1,
+      "beforeHour": 6
+    },
+    "midnight_oil": {
+      "name": "Midnight Oil",
+      "rarity": "bronze",
+      "character": "zyn",
+      "threshold": 1,
+      "afterHour": 22
+    },
+    "full_arsenal": {
+      "name": "Full Arsenal",
+      "rarity": "gold",
+      "character": "gosi",
+      "windowDays": 7
+    },
+    "in_the_zone": {
+      "name": "In the Zone",
+      "rarity": "gold",
+      "character": "barok"
+    },
+    "rival_slayer": {
+      "name": "Rival Slayer",
+      "rarity": "gold",
+      "character": "vego",
+      "form": 2
+    },
+    "singularity_witness": {
+      "name": "Singularity Witnessed",
+      "rarity": "legendary",
+      "character": "vego",
+      "form": 3
     }
   },
   "rival": {
