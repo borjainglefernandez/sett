@@ -194,6 +194,32 @@ public enum Scheduling {
             return active.first { ($0.daysOfWeekMask >> mondayIndex) & 1 == 1 }
         }
     }
+
+    /// Planned hard sets still COMING this ISO week, per muscle — the projection the
+    /// Progress volume card ghosts past each logged bar so the week reads as "here's
+    /// where the plan lands you". Weekday mode only: for every active routine whose
+    /// `daysOfWeekMask` fires on a day from TODAY through Sunday (Monday-index
+    /// `(weekday+5)%7`, today included), sum `plannedSetCount` grouped by the routine
+    /// exercise's muscle. A routine scheduled on two remaining days counts twice.
+    /// Rotation mode has no fixed weekday map, so it returns `[:]` for now.
+    @MainActor
+    public static func plannedRemainingSetsByMuscle(_ routines: [Routine], settings: UserSettingsStore,
+                                                    asOf: Date, calendar: Calendar) -> [Muscle: Int] {
+        guard settings.scheduleMode == .weekday else { return [:] }   // TODO rotation projection
+        let active = orderedActive(routines)
+        let weekday = calendar.component(.weekday, from: asOf)   // 1=Sun … 7=Sat
+        let todayIndex = (weekday + 5) % 7                       // 0=Mon … 6=Sun
+        var projected: [Muscle: Int] = [:]
+        for dayIndex in todayIndex...6 {
+            for routine in active where (routine.daysOfWeekMask >> dayIndex) & 1 == 1 {
+                for re in routine.orderedExercises {
+                    let muscle = Muscle(rawValue: re.muscleRaw) ?? .other
+                    projected[muscle, default: 0] += re.plannedSetCount
+                }
+            }
+        }
+        return projected
+    }
 }
 
 // MARK: - Summary payload handed from session end to the Power Scan sheet

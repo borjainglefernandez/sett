@@ -34,13 +34,46 @@ public enum WeeklyHardSets {
         return counts
     }
 
-    /// The single shared filter both entry points ride: non-warmup samples whose
-    /// completion lands inside the calendar's week interval containing `now`.
+    /// Per-muscle hard sets averaged over the ACTIVE weeks inside `interval` — the
+    /// week-normalized count the Month/Year lenses show, so the per-week MEV/MAV/MRV
+    /// landmark bands stay valid over a window longer than one week. "Active week" =
+    /// a distinct ISO week in `interval` that held ≥1 hard set (across all muscles);
+    /// dividing by active — not calendar — weeks means a month with two training
+    /// weeks reads as the TYPICAL training week, never a total diluted by the weeks
+    /// you rested. Rounds to the nearest whole set for the bar.
+    ///
+    /// A one-week interval has exactly one active week (or none), so the divisor is
+    /// 1 and this degenerates to that week's raw `byMuscle` count — the `.week` lens
+    /// keeps its exact numbers. Missing muscles are ABSENT, not 0, like `byMuscle`.
+    public static func byMuscleTypicalWeek(samples: [SetSample], interval: DateInterval,
+                                           calendar: Calendar) -> [Muscle: Int] {
+        var totals: [Muscle: Int] = [:]
+        var activeWeeks: Set<Int> = []
+        forEachHardSet(samples: samples, interval: interval) { sample in
+            totals[sample.muscle, default: 0] += 1
+            let c = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: sample.completedAt)
+            activeWeeks.insert((c.yearForWeekOfYear ?? 0) * 100 + (c.weekOfYear ?? 0))
+        }
+        let weeks = max(activeWeeks.count, 1)
+        return totals.mapValues { Int((Double($0) / Double(weeks)).rounded()) }
+    }
+
+    /// This-week wrapper: resolves the ISO week containing `now`, then rides the
+    /// shared interval filter — so `total`/`byMuscle` and the period-aware
+    /// `byMuscleTypicalWeek` share ONE hardness + membership rule and can't drift.
     private static func forEachHardSetThisWeek(samples: [SetSample], calendar: Calendar,
                                                now: Date, _ body: (SetSample) -> Void) {
         guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return }
+        forEachHardSet(samples: samples, interval: week, body)
+    }
+
+    /// The single shared filter every entry point rides: non-warmup samples whose
+    /// completion lands inside `interval`, treated half-open `[start, end)` so a set
+    /// at the next boundary's first instant counts in the NEW window, never in both.
+    private static func forEachHardSet(samples: [SetSample], interval: DateInterval,
+                                       _ body: (SetSample) -> Void) {
         for sample in samples
-        where !sample.isWarmup && sample.completedAt >= week.start && sample.completedAt < week.end {
+        where !sample.isWarmup && sample.completedAt >= interval.start && sample.completedAt < interval.end {
             body(sample)
         }
     }

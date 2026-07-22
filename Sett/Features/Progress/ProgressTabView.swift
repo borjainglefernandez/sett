@@ -15,10 +15,16 @@ struct ProgressTabView: View {
     @Query private var sleepDays: [SleepDay]
     @Query private var exercises: [Exercise]
     @Query private var bodyweightEntries: [BodyweightEntry]
+    /// Active routines back the week-view volume projection (planned sets still to
+    /// come); `Scheduling.plannedRemainingSetsByMuscle` filters archived rows.
+    @Query private var routines: [Routine]
 
     init() {
         let goalFilter = #Predicate<Goal> { $0.deletedAt == nil && $0.isActive }
         _goals = Query(filter: goalFilter, sort: [SortDescriptor(\Goal.createdAt, order: .reverse)])
+
+        let routineFilter = #Predicate<Routine> { $0.deletedAt == nil }
+        _routines = Query(filter: routineFilter, sort: [SortDescriptor(\Routine.orderIndex)])
 
         let insightFilter = #Predicate<AIInsight> { $0.deletedAt == nil }
         _insights = Query(filter: insightFilter, sort: [SortDescriptor(\AIInsight.createdAt, order: .reverse)])
@@ -75,6 +81,26 @@ struct ProgressTabView: View {
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear(perform: reload)
+            #if DEBUG
+            // QA: jump straight to a section / period (e.g. the volume card at month).
+            .onAppear {
+                let env = ProcessInfo.processInfo.environment
+                switch env["SETT_DEBUG_PROGRESS"] {
+                case "volume": section = .volume
+                case "power": section = .power
+                case "strength": section = .strength
+                case "body": section = .body
+                case "goals": section = .goals
+                default: break
+                }
+                switch env["SETT_DEBUG_PERIOD"] {
+                case "month": period = .month
+                case "year": period = .year
+                case "week": period = .week
+                default: break
+                }
+            }
+            #endif
         }
     }
 
@@ -103,6 +129,16 @@ struct ProgressTabView: View {
 
     /// Only the Volume group's cards (net + volume + muscle split) take `period`.
     private var showsPeriodPicker: Bool { section == .volume }
+
+    /// Planned hard sets still coming this ISO week, per muscle — the week-view
+    /// projection ghost on the volume-landmarks card. Empty on month/year (the
+    /// bands there read per-active-week averages, where a plan projection has no
+    /// meaning) and in rotation mode (no fixed weekday map yet).
+    private var projectedRemaining: [Muscle: Int] {
+        guard period == .week else { return [:] }
+        return Scheduling.plannedRemainingSetsByMuscle(
+            routines, settings: services.settings, asOf: .now, calendar: Self.isoCalendar)
+    }
 
     /// Horizontal because there are ~10 sections — the `ChamberSegments` capsule
     /// grammar, made scrollable, with the active chip pulling itself into view.
@@ -183,9 +219,13 @@ struct ProgressTabView: View {
                                unit: unit, calendar: Self.isoCalendar,
                                phase: services.settings.phase)
                 // The prescriptive lens leads the descriptive ones: "is this
-                // enough?" before "how much was it?". Weekly by design — the
-                // landmarks are weekly numbers — so it ignores the W/M/Y picker.
-                VolumeLandmarksCard(samples: setSamples, calendar: Self.isoCalendar)
+                // enough?" before "how much was it?". Period-aware — week shows raw
+                // weekly counts, month/year the per-active-week average against the
+                // weekly bands — and on the week view it ghosts the plan's remaining
+                // sets past each logged bar.
+                VolumeLandmarksCard(samples: setSamples, period: period,
+                                    calendar: Self.isoCalendar,
+                                    projectedRemaining: projectedRemaining)
                 VolumeChartCard(samples: setSamples, period: period,
                                 unit: unit, calendar: Self.isoCalendar)
                 MuscleBalanceCard(samples: setSamples, period: period,

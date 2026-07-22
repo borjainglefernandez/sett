@@ -15,7 +15,15 @@ import SettCore
 /// appears anywhere on this card.
 struct VolumeLandmarksCard: View {
     let samples: [SetSample]
+    /// The W/M/Y lens. `.week` shows this ISO week's raw counts; `.month`/`.year`
+    /// show the average hard sets per ACTIVE week in the period (the bands are
+    /// weekly numbers, so a longer window must still read PER WEEK, never a total).
+    let period: Period
     let calendar: Calendar
+    /// Planned hard sets still coming from this week's remaining scheduled workouts,
+    /// per muscle — the `.week` view ghosts these past each logged bar. Empty in
+    /// `.month`/`.year` (the caller passes `[:]`), so no ghost renders there.
+    var projectedRemaining: [Muscle: Int] = [:]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// One-time on-appear grow: bars render at zero width until this flips.
@@ -27,6 +35,8 @@ struct VolumeLandmarksCard: View {
     private struct GroupRow: Identifiable {
         let muscle: Muscle
         let sets: Int
+        /// Planned-but-not-yet-logged sets still scheduled this week (`.week` only).
+        let projected: Int
         let landmarks: VolumeLandmarks?
         var id: Muscle { muscle }
     }
@@ -43,34 +53,68 @@ struct VolumeLandmarksCard: View {
         case unmapped    // no landmarks (.other, legacy .legs strays)
     }
 
+    /// The calendar window the counts cover, derived from the period exactly like
+    /// `MuscleBalanceCard` — week → `.weekOfYear`, month → `.month`, year → `.year`.
+    private var interval: DateInterval? {
+        let component: Calendar.Component = switch period {
+        case .week: .weekOfYear
+        case .month: .month
+        case .year: .year
+        }
+        return calendar.dateInterval(of: component, for: .now)
+    }
+
     /// The ten landmark groups in `volumeGroups` order (fixed, prescriptive — this
     /// card never re-sorts by count), plus any landmark-less stray that actually
-    /// holds sets this week (.other, un-migrated legacy .legs): hiding logged work
+    /// holds sets this period (.other, un-migrated legacy .legs): hiding logged work
     /// would undercut the card's honesty, but at zero sets those rows just vanish.
     ///
-    /// Counts come through `WeeklyHardSets.byMuscle` — the ONE weekly hard-set
-    /// counter in SettCore — so this card provably agrees with every Home
-    /// surface reading the same contract, instead of re-deriving the week here.
+    /// Counts come through `WeeklyHardSets.byMuscleTypicalWeek` — the same
+    /// interval-filtered hard-set contract the Home surfaces read — so `.week` shows
+    /// the exact weekly numbers while `.month`/`.year` show the per-active-week
+    /// average, never a re-derived idea of the window. The projection is week-only
+    /// and layers on top of the logged count.
     private var rows: [GroupRow] {
-        let counts = WeeklyHardSets.byMuscle(samples: samples, calendar: calendar)
+        let counts: [Muscle: Int] = interval.map {
+            WeeklyHardSets.byMuscleTypicalWeek(samples: samples, interval: $0, calendar: calendar)
+        } ?? [:]
+        // Projection only rides the week lens; longer windows pass `[:]` anyway.
+        let projected = period == .week ? projectedRemaining : [:]
         var rows = Muscle.volumeGroups.map {
-            GroupRow(muscle: $0, sets: counts[$0] ?? 0,
+            GroupRow(muscle: $0, sets: counts[$0] ?? 0, projected: projected[$0] ?? 0,
                      landmarks: VolumeLandmarks.landmarks(for: $0))
         }
         for muscle in Muscle.allCases where VolumeLandmarks.landmarks(for: muscle) == nil {
-            if let sets = counts[muscle], sets > 0 {
-                rows.append(GroupRow(muscle: muscle, sets: sets, landmarks: nil))
+            let sets = counts[muscle] ?? 0
+            let proj = projected[muscle] ?? 0
+            if sets > 0 || proj > 0 {
+                rows.append(GroupRow(muscle: muscle, sets: sets, projected: proj, landmarks: nil))
             }
         }
         return rows
     }
 
-    /// "MON 20 - SUN 26 JUL" — the exact ISO week the counts cover, from the
-    /// SAME calendar+now the `WeeklyHardSets` contract reads, so the dates and
-    /// the numbers can't drift apart. The month appears once when the week
-    /// stays inside it, on both ends when the week straddles a boundary
-    /// ("MON 29 JUN - SUN 5 JUL"). POSIX locale: this is a mono label in the
-    /// eyebrow register, not prose, and it must render stably.
+    /// Any projected sets to show at all — gates the legend and (per row) the ghost.
+    private var hasProjection: Bool {
+        period == .week && projectedRemaining.values.contains { $0 > 0 }
+    }
+
+    /// The period register above the bars: the exact ISO week range on `.week`,
+    /// the month name on `.month`, the year on `.year` — always from the SAME
+    /// calendar+now the counts read, so the label and the numbers can't drift.
+    /// It also keeps this card from being confused with the multi-week Volume
+    /// chart below it. POSIX locale: a mono eyebrow label, not prose.
+    private var windowLabel: String {
+        switch period {
+        case .week: return weekWindowLabel
+        case .month: return periodNameLabel("MMMM yyyy")
+        case .year: return periodNameLabel("yyyy")
+        }
+    }
+
+    /// "MON 20 - SUN 26 JUL" — the exact ISO week the counts cover. The month
+    /// appears once when the week stays inside it, on both ends when the week
+    /// straddles a boundary ("MON 29 JUN - SUN 5 JUL").
     private var weekWindowLabel: String {
         guard let week = calendar.dateInterval(of: .weekOfYear, for: .now),
               let last = calendar.date(byAdding: .day, value: 6, to: week.start)
@@ -86,6 +130,27 @@ struct VolumeLandmarksCard: View {
         return (start + " - " + end).uppercased()
     }
 
+    /// The month/year label ("JULY 2026" / "2026"), formatted from `.now` in the
+    /// same calendar so it names exactly the `.month`/`.year` interval the counts
+    /// cover — averaged PER WEEK, which the eyebrow spells out alongside it.
+    private func periodNameLabel(_ format: String) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = format
+        return formatter.string(from: .now).uppercased()
+    }
+
+    /// The eyebrow tag: `.week` counts are raw ("HARD SETS · THIS WEEK"), the
+    /// longer lenses are per-active-week averages, so they say so.
+    private var eyebrowText: String {
+        switch period {
+        case .week: "HARD SETS · THIS WEEK"
+        case .month: "PER WEEK · THIS MONTH"
+        case .year: "PER WEEK · THIS YEAR"
+        }
+    }
+
     // MARK: Body
 
     var body: some View {
@@ -95,7 +160,7 @@ struct VolumeLandmarksCard: View {
                 HStack {
                     CardTitle("Weekly volume")
                     HStack(spacing: 5) {
-                        Eyebrow("HARD SETS · THIS WEEK")
+                        Eyebrow(eyebrowText)
                         // (i) → the landmarks manual, discoverable right where the
                         // bands raise the question.
                         Button { showingExplainer = true } label: {
@@ -108,10 +173,10 @@ struct VolumeLandmarksCard: View {
                         .accessibilityLabel("What the volume landmarks mean")
                     }
                 }
-                // The window, spelled out in dates: this card is THIS ISO week
-                // only, so it can never be confused with the 8-week Volume
-                // chart that follows it in the section.
-                Text(weekWindowLabel)
+                // The window, spelled out: this card is THIS period only, so it
+                // can never be confused with the multi-week Volume chart that
+                // follows it in the section.
+                Text(windowLabel)
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .kerning(1)
                     .foregroundStyle(SettColor.iron)
@@ -123,6 +188,21 @@ struct VolumeLandmarksCard: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilitySummary(rows))
+            // Only appears when the plan actually projects sets still to come this
+            // week — the swatch mirrors the ghost's translucent ki so the legend
+            // reads as the mark it names.
+            if hasProjection {
+                HStack(spacing: 6) {
+                    Capsule()
+                        .fill(SettColor.heroCyan.opacity(0.28))
+                        .frame(width: 14, height: 4)
+                    Text("PROJECTED FROM PLAN")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .kerning(1)
+                        .foregroundStyle(SettColor.ash)
+                }
+                .accessibilityHidden(true)
+            }
             Text(footerText(rows))
                 .font(.footnote)
                 .foregroundStyle(SettColor.ash)
@@ -187,6 +267,20 @@ struct VolumeLandmarksCard: View {
                          width: width, color: SettColor.iron.opacity(0.22))
                     band(from: marks.sweetLow, to: marks.sweetHigh, domain: domain,
                          width: width, color: SettColor.positive.opacity(0.18))
+                }
+                // Projected-from-plan ghost: a translucent ki capsule reaching to
+                // logged + remaining-planned, drawn UNDER the solid bar so only the
+                // still-to-come tail shows. Week view only, and only when the plan
+                // has sets left — a fully-logged week shows no ghost. (Behind ⇒ the
+                // solid count always stays the brighter, truthful mark.)
+                if hasProjection, row.projected > 0 {
+                    let reach = Double(row.sets + row.projected)
+                    Capsule()
+                        .fill(SettColor.heroCyan.opacity(0.28))
+                        .frame(width: width * CGFloat(reach / domain) * (revealed ? 1 : 0),
+                               height: 4)
+                        .animation(reduceMotion ? nil : Animation.snappy.delay(Double(index) * 0.04),
+                                   value: revealed)
                 }
                 Capsule()
                     .fill(SettColor.heroCyan.opacity(0.9))
@@ -258,10 +352,13 @@ struct VolumeLandmarksCard: View {
 
     /// Track domain: 12% headroom past the ceiling so an over-ceiling bar visibly
     /// ESCAPES the band instead of clamping flush at the edge; an extreme week
-    /// stretches the domain (the band compresses, the story stays legible).
+    /// stretches the domain (the band compresses, the story stays legible). The
+    /// projection ghost's reach (logged + planned) is folded into the anchor too,
+    /// so a big plan can't push the ghost off the end of the track.
     /// Landmark-less strays get a nominal 20-set domain for proportionality.
     private func domainMax(_ row: GroupRow) -> Double {
-        let anchor = row.landmarks.map { max($0.ceiling, row.sets) } ?? max(row.sets, 20)
+        let reach = row.sets + row.projected
+        let anchor = row.landmarks.map { max($0.ceiling, reach) } ?? max(reach, 20)
         return Double(anchor) * 1.12
     }
 
@@ -296,17 +393,29 @@ struct VolumeLandmarksCard: View {
         return "\(inZone) of \(Muscle.volumeGroups.count) groups in the growth zone"
     }
 
+    /// Spoken lede — matches the eyebrow so VoiceOver reads the same lens the
+    /// numbers are in (raw weekly count vs. per-active-week average).
+    private var spokenLede: String {
+        switch period {
+        case .week: "Weekly hard sets"
+        case .month: "Hard sets per week this month"
+        case .year: "Hard sets per week this year"
+        }
+    }
+
     /// Spoken summary — the banded bars expose nothing to VoiceOver on their own.
     private func accessibilitySummary(_ rows: [GroupRow]) -> String {
         let active = rows.filter { $0.sets > 0 }
         guard !active.isEmpty else {
-            return "Weekly hard sets: none logged yet this week"
+            let none = period == .week ? "none logged yet this week" : "none logged yet"
+            return "\(spokenLede): \(none)"
         }
         let parts = active.map { row in
             "\(row.muscle.displayName) \(row.sets)\(zonePhrase(zone(for: row)))"
         }
-        return "Weekly hard sets: " + parts.joined(separator: ", ")
-            + ". \(footerText(rows))."
+        let projectionNote = hasProjection ? " Your plan projects more sets still to come this week." : ""
+        return "\(spokenLede): " + parts.joined(separator: ", ")
+            + ". \(footerText(rows))." + projectionNote
     }
 
     private func zonePhrase(_ zone: Zone) -> String {

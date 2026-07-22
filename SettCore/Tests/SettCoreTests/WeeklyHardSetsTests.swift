@@ -111,4 +111,57 @@ struct WeeklyHardSetsTests {
         #expect(WeeklyHardSets.total(samples: [], calendar: madridCalendar(), now: now) == 0)
         #expect(WeeklyHardSets.byMuscle(samples: [], calendar: madridCalendar(), now: now).isEmpty)
     }
+
+    // MARK: byMuscleTypicalWeek — per-active-week averages over a period interval
+
+    @Test("byMuscleTypicalWeek over one ISO week == the raw byMuscle count (divisor 1)")
+    func typicalWeekOverOneWeekEqualsRawCount() {
+        let cal = madridCalendar()
+        let week = cal.dateInterval(of: .weekOfYear, for: now)!
+        let typical = WeeklyHardSets.byMuscleTypicalWeek(
+            samples: threeWeekFixture(), interval: week, calendar: cal)
+        // Single active week ⇒ each muscle's average IS its raw weekly count.
+        #expect(typical == WeeklyHardSets.byMuscle(
+            samples: threeWeekFixture(), calendar: cal, now: now))
+    }
+
+    /// June 2025: chest logs 1 set in ISO week 23 (Mon 2–Sun 8) and 4 in week 24
+    /// (Mon 9–Sun 15); back logs 1 in each. Only those two weeks are ACTIVE, even
+    /// though June spans ~5 ISO weeks — the divisor must be 2, not the calendar count.
+    private func juneFixture() -> [SetSample] {
+        [
+            // Week 23 (Mon 2 – Sun 8 June).
+            sample(.chest, at: date(2025, 6, 3, 18)),
+            sample(.back, at: date(2025, 6, 5, 18)),
+            // Week 24 (Mon 9 – Sun 15 June).
+            sample(.chest, at: date(2025, 6, 9, 18)),
+            sample(.chest, at: date(2025, 6, 10, 18)),
+            sample(.chest, at: date(2025, 6, 11, 18)),
+            sample(.chest, at: date(2025, 6, 12, 18)),
+            sample(.chest, at: date(2025, 6, 12, 17, 50), warmup: true),   // excluded
+            sample(.back, at: date(2025, 6, 10, 18)),
+            // Outside the June interval — must never count.
+            sample(.chest, at: date(2025, 5, 28, 18)),                     // May
+            sample(.chest, at: date(2025, 7, 1, 0, 0)),                    // July 1 00:00 edge
+        ]
+    }
+
+    @Test("byMuscleTypicalWeek: month total ÷ distinct ACTIVE weeks, rounded")
+    func typicalWeekAveragesOverActiveWeeks() {
+        let cal = madridCalendar()
+        let june = cal.dateInterval(of: .month, for: date(2025, 6, 15))!
+        let typical = WeeklyHardSets.byMuscleTypicalWeek(
+            samples: juneFixture(), interval: june, calendar: cal)
+        // chest 5 sets ÷ 2 active weeks = 2.5 → 3 (ties round away from zero);
+        // back 2 ÷ 2 = 1. Warmup and the May/July-edge sets are all excluded.
+        #expect(typical == [.chest: 3, .back: 1])
+    }
+
+    @Test("byMuscleTypicalWeek: empty input -> empty grouping")
+    func typicalWeekEmptyInput() {
+        let cal = madridCalendar()
+        let june = cal.dateInterval(of: .month, for: date(2025, 6, 15))!
+        #expect(WeeklyHardSets.byMuscleTypicalWeek(
+            samples: [], interval: june, calendar: cal).isEmpty)
+    }
 }
