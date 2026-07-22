@@ -87,6 +87,7 @@ struct ProgressTabView: View {
                 let env = ProcessInfo.processInfo.environment
                 switch env["SETT_DEBUG_PROGRESS"] {
                 case "volume": section = .volume
+                case "frequency": section = .frequency
                 case "power": section = .power
                 case "strength": section = .strength
                 case "body": section = .body
@@ -127,13 +128,14 @@ struct ProgressTabView: View {
         }
     }
 
-    /// Only the Volume group's cards (net + volume + muscle split) take `period`.
-    private var showsPeriodPicker: Bool { section == .volume }
+    /// The Volume group (net + volume + muscle split) and the Sessions chart both
+    /// bucket by `period`, so the W/M/Y control is their per-week-vs-per-month toggle.
+    private var showsPeriodPicker: Bool { section == .volume || section == .frequency }
 
     /// Planned hard sets still coming this ISO week, per muscle — the week-view
-    /// projection ghost on the volume-landmarks card. Empty on month/year (the
-    /// bands there read per-active-week averages, where a plan projection has no
-    /// meaning) and in rotation mode (no fixed weekday map yet).
+    /// projection ghost on the volume-landmarks card. Empty on month/year (those
+    /// lenses show period totals against scaled bands, where a this-week plan
+    /// projection has no meaning) and in rotation mode (no fixed weekday map yet).
     private var projectedRemaining: [Muscle: Int] {
         guard period == .week else { return [:] }
         return Scheduling.plannedRemainingSetsByMuscle(
@@ -231,6 +233,11 @@ struct ProgressTabView: View {
                 MuscleBalanceCard(samples: setSamples, period: period,
                                   calendar: Self.isoCalendar)
             }
+        case .frequency:
+            // Off-week/-month spotter: raw session count per bucket. The W/M/Y control
+            // switches per-week vs per-month framing (showsPeriodPicker below).
+            WorkoutFrequencyCard(workouts: workoutSamples, period: period,
+                                 calendar: Self.isoCalendar)
         case .body:
             VStack(alignment: .leading, spacing: 16) {
                 if !bodyweightEntries.isEmpty {
@@ -331,20 +338,22 @@ struct ProgressTabView: View {
 /// The switchable sections on the Progress tab. Grouped so no screen is a lone
 /// thin card: Strength gathers e1RM + PRs, Volume gathers net + volume + muscle
 /// split, Body gathers weight + sleep, Goals gathers goals + insights. Power is
-/// the flagship (trajectory + weekly change + contributors). Declaration order =
-/// chip order; `title` is the short chip label (mono-uppercased in the chip).
+/// the flagship (trajectory + weekly change + contributors). Sessions is the
+/// per-week/-month workout-count bar chart (off-week/-month spotter). Declaration
+/// order = chip order; `title` is the short chip label (mono-uppercased in the chip).
 private enum ProgressSection: CaseIterable, Hashable {
-    case power, strength, volume, body, goals
+    case power, strength, volume, frequency, body, goals
 
     var title: String {
         switch self {
         // "Curve" not "Power": the tab bar already owns a Power tab, and a second
         // "Power" one tap away read as a dupe. This chip is the PL trajectory/curve.
-        case .power:    return "Curve"
-        case .strength: return "Strength"
-        case .volume:   return "Volume"
-        case .body:     return "Body"
-        case .goals:    return "Goals"
+        case .power:     return "Curve"
+        case .strength:  return "Strength"
+        case .volume:    return "Volume"
+        case .frequency: return "Sessions"
+        case .body:      return "Body"
+        case .goals:     return "Goals"
         }
     }
 }

@@ -39,6 +39,11 @@ private func sample(_ exerciseID: UUID, weightGrams: Int, reps: Int, at complete
               isWarmup: warmup, completedAt: completedAt, workoutID: workoutID)
 }
 
+private func workout(at startedAt: Date, id: UUID = UUID()) -> WorkoutSample {
+    WorkoutSample(id: id, title: "Session", startedAt: startedAt, endedAt: startedAt,
+                  bodyweightGrams: nil, routineID: nil)
+}
+
 private let bench = UUID()
 private let squat = UUID()
 private let curl = UUID()
@@ -563,6 +568,27 @@ struct SeriesTests {
                                             endingAt: date(2026, 7, 2), count: 0, calendar: cal).isEmpty)
         #expect(ProgressEngine.volumeSeries(samples: [], period: .week,
                                             endingAt: date(2026, 7, 2), count: -3, calendar: cal).isEmpty)
+    }
+
+    @Test("workoutCountSeries: workouts in 2 of the last 4 weeks, empty weeks are 0")
+    func weeklyWorkoutCountSeries() {
+        // Last 4 ISO weeks ending 2026-07-02: week 24, 25, 26, 27.
+        let workouts = [
+            workout(at: date(2026, 6, 16)), // week 25
+            workout(at: date(2026, 6, 17)), // week 25 — two sessions that week
+            workout(at: date(2026, 7, 1))   // week 27
+        ]
+        let series = ProgressEngine.workoutCountSeries(workouts: workouts, period: .week,
+                                                       endingAt: date(2026, 7, 2), count: 4, calendar: cal)
+        #expect(series.count == 4)
+        #expect(series.map(\.bucket.ordinal) == [202624, 202625, 202626, 202627])
+        #expect(series.map(\.count) == [0, 2, 0, 1])
+    }
+
+    @Test("workoutCountSeries with non-positive count is empty")
+    func workoutCountNonPositiveCount() {
+        #expect(ProgressEngine.workoutCountSeries(workouts: [], period: .week,
+                                                  endingAt: date(2026, 7, 2), count: 0, calendar: cal).isEmpty)
     }
 }
 

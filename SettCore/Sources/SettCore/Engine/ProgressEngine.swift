@@ -253,4 +253,30 @@ public enum ProgressEngine {
             return (bucket: key, volumeGrams: totals[key] ?? 0)
         }
     }
+
+    /// Number of workouts per bucket, chronological, last `count` buckets ending at
+    /// the bucket containing `date`. Buckets on each workout's `startedAt`. Empty
+    /// buckets appear as zero — that's the off-week/off-month signal the chart wants.
+    public static func workoutCountSeries(workouts: [WorkoutSample], period: Period, endingAt date: Date,
+                                          count: Int, calendar: Calendar) -> [(bucket: BucketKey, count: Int)] {
+        guard count > 0 else { return [] }
+
+        var anchors: [Date] = []
+        var cursor = date
+        for _ in 0..<count {
+            anchors.append(cursor)
+            cursor = dateInPreviousBucket(of: cursor, period: period, calendar: calendar)
+        }
+        anchors.reverse()
+
+        var totals: [BucketKey: Int] = [:]
+        for workout in workouts {
+            let key = bucketKey(for: workout.startedAt, period: period, calendar: calendar)
+            totals[key, default: 0] += 1
+        }
+        return anchors.map { anchor in
+            let key = bucketKey(for: anchor, period: period, calendar: calendar)
+            return (bucket: key, count: totals[key] ?? 0)
+        }
+    }
 }
