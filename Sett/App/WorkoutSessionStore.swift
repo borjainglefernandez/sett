@@ -146,6 +146,16 @@ public final class WorkoutSessionStore {
         Haptics.medium()
     }
 
+    /// Minimize the active workout: drop the full-screen cover but KEEP the session
+    /// running — the rest timer, its notification, and the Live Activity all live on,
+    /// and a resume bar on the tabs brings it back. Only discard/finish actually end
+    /// the workout. No-op when nothing is active.
+    public func minimizeWorkout() {
+        guard activeWorkout != nil else { return }
+        isPresentingWorkout = false
+        Haptics.selection()
+    }
+
     #if DEBUG
     /// DEBUG hook (env `SETT_DEBUG_OVERVIEW=1`): start the first routine and log a
     /// couple of sets — one noted — so the overview shows logged + planned + note rows

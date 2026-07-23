@@ -36,6 +36,19 @@ struct RootView: View {
             // Home first and flashing it behind the sheet.
             ActiveWorkoutView(startsInOverview: services.settings.startsInList)
         }
+        // A "workout in progress" bar floats above the tab bar whenever the session is
+        // minimized — a live rest/elapsed readout, tap to reopen. The session + rest
+        // timer keep running underneath; the rest notification still fires if the app
+        // is backgrounded, so nothing is lost by stepping away.
+        .overlay(alignment: .bottom) {
+            if session.activeWorkout != nil && !session.isPresentingWorkout {
+                ResumeWorkoutBar { session.isPresentingWorkout = true }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 54)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: session.isPresentingWorkout)
         .onAppear {
             #if DEBUG
             switch ProcessInfo.processInfo.environment["SETT_DEBUG_TAB"] {
@@ -53,6 +66,12 @@ struct RootView: View {
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(800))
                         session.finishWorkout()   // summary presents and STAYS (tap Done to dismiss)
+                    }
+                } else if flag == "minimize" {
+                    // Start the demo, then minimize → the resume bar shows over the tabs.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        session.minimizeWorkout()
                     }
                 }
             }
@@ -123,7 +142,13 @@ struct RootView: View {
             return character
         }
         #endif
-        return characterStates.first?.characterKey ?? .vego
+        // Mirror PowerTabView.activeCharacter's unlock guard: if the persisted
+        // selection is a patron who has RE-LOCKED (their earning badge was revoked
+        // when its evidence was edited/deleted), fall back to Vego. Without this, the
+        // app-wide art identity (which feeds every exercise/muscle icon) could strand
+        // a sealed patron, disagreeing with the Power hero which already guards.
+        let stored = characterStates.first?.characterKey ?? .vego
+        return services.progression.unlockedPatrons.contains(stored) ? stored : .vego
     }
 
     #if DEBUG
@@ -138,6 +163,106 @@ struct RootView: View {
         if !Self.debugSurface.isEmpty { DebugSurfaceHost(surface: Self.debugSurface) }
     }
     #endif
+}
+
+// MARK: - Resume-workout bar (the "mini player" over the tabs)
+
+/// The floating bar shown above the tab bar while a workout is minimized. Reads the
+/// live session so its readout ticks even though the full-screen cover is gone: a
+/// rest countdown when resting (a brief "REST UP" when it lands), otherwise the
+/// elapsed clock. Tapping reopens the workout.
+private struct ResumeWorkoutBar: View {
+    @Environment(WorkoutSessionStore.self) private var session
+    let onResume: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            onResume()
+        } label: {
+            HStack(spacing: 11) {
+                PulseDot()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("WORKOUT IN PROGRESS")
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .kerning(1.2)
+                        .foregroundStyle(SettColor.heroCyan)
+                    Text(session.activeWorkout?.title ?? "Session")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(SettColor.bone)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                timeReadout
+                Image(systemName: "chevron.up")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(SettColor.ash)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(SettColor.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(SettColor.heroCyan.opacity(0.45), lineWidth: 1))
+            .shadow(color: .black.opacity(0.55), radius: 12, y: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Workout in progress: \(session.activeWorkout?.title ?? "session"). Tap to return.")
+    }
+
+    @ViewBuilder private var timeReadout: some View {
+        if let ends = session.restEndsAt {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = ends.timeIntervalSince(context.date)
+                if remaining > 0 {
+                    Text("REST \(Int(remaining.rounded()))s")
+                        .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(SettColor.heroCyan)
+                } else if remaining > -90 {
+                    // A ~90s "rest's up — come back" window, then quietly revert to the clock.
+                    Text("REST UP")
+                        .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                        .kerning(0.5)
+                        .foregroundStyle(SettColor.positive)
+                } else {
+                    elapsedText(context.date)
+                }
+            }
+        } else if session.activeWorkout != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in elapsedText(context.date) }
+        }
+    }
+
+    @ViewBuilder private func elapsedText(_ now: Date) -> some View {
+        if let start = session.activeWorkout?.startedAt {
+            Text(Self.elapsed(from: start, to: now))
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(SettColor.ash)
+        }
+    }
+
+    private static func elapsed(from start: Date, to now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(start)))
+        let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
+    }
+}
+
+/// A slow-breathing cyan dot — the "live" tell on the resume bar.
+private struct PulseDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var on = false
+    var body: some View {
+        Circle()
+            .fill(SettColor.heroCyan)
+            .frame(width: 8, height: 8)
+            .shadow(color: SettColor.heroCyan, radius: on ? 5 : 2)
+            .opacity(on ? 1 : 0.5)
+            .onAppear {
+                guard !reduceMotion else { on = true; return }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { on = true }
+            }
+    }
 }
 
 #if DEBUG

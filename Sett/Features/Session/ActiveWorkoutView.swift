@@ -282,6 +282,11 @@ struct ActiveWorkoutView: View {
         // hangs a tiny mono identity label below it. The left has one control
         // (discard); the right has three (record · sets · FINISH).
         HStack(alignment: .top, spacing: 0) {
+            // Leave the workout running and go back to the app — the timer keeps going
+            // and a resume bar on the tabs (and the rest notification) bring you back.
+            barControl("chevron.down", micro: "MINIMIZE", label: "Minimize — keep the workout running") {
+                session.minimizeWorkout()
+            }
             barControl("xmark", micro: "DISCARD", label: "Discard workout") {
                 isConfirmingCancel = true
             }
