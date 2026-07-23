@@ -52,6 +52,34 @@ public enum ProgressEngine {
         }
     }
 
+    /// The first calendar day of a bucket, reconstructed from its ordinal — the
+    /// inverse of `bucketKey`'s encoding. Charts use it to label axes with real
+    /// dates instead of bare week ordinals. Week keys rebuild the Monday of the
+    /// ISO `(yearForWeekOfYear, weekOfYear)`; month/year rebuild the first day.
+    /// nil when the ordinal can't form a valid date.
+    public static func bucketStartDate(_ bucket: BucketKey, calendar: Calendar) -> Date? {
+        switch bucket.period {
+        case .week:
+            var c = DateComponents()
+            c.yearForWeekOfYear = bucket.ordinal / 100
+            c.weekOfYear = bucket.ordinal % 100
+            guard let dayInWeek = calendar.date(from: c) else { return nil }
+            return calendar.dateInterval(of: .weekOfYear, for: dayInWeek)?.start
+        case .month:
+            var c = DateComponents()
+            c.year = bucket.ordinal / 100
+            c.month = bucket.ordinal % 100
+            c.day = 1
+            return calendar.date(from: c)
+        case .year:
+            var c = DateComponents()
+            c.year = bucket.ordinal
+            c.month = 1
+            c.day = 1
+            return calendar.date(from: c)
+        }
+    }
+
     private static func component(for period: Period) -> Calendar.Component {
         switch period {
         case .week: .weekOfYear

@@ -152,6 +152,62 @@ struct BucketKeyTests {
     }
 }
 
+// MARK: - Bucket start dates (inverse of bucketKey — used for chart date labels)
+
+@Suite("ProgressEngine.bucketStartDate")
+struct BucketStartDateTests {
+    let cal = isoMadrid()
+
+    @Test("Week ordinal rebuilds to that ISO week's Monday at midnight")
+    func weekStartIsMonday() {
+        // Week 27 of 2026 starts Monday 2026-06-29 (Jul 1 lives in this week).
+        let start = ProgressEngine.bucketStartDate(BucketKey(period: .week, ordinal: 202627), calendar: cal)
+        let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: start!)
+        #expect(c.year == 2026)
+        #expect(c.month == 6)
+        #expect(c.day == 29)
+        #expect(c.hour == 0)
+        #expect(c.minute == 0)
+        #expect(c.weekday == 2) // Monday
+    }
+
+    @Test("Week 53 rollover ordinal rebuilds to the correct Monday")
+    func week53Start() {
+        // ISO week 53 of 2020 starts Monday 2020-12-28.
+        let start = ProgressEngine.bucketStartDate(BucketKey(period: .week, ordinal: 202053), calendar: cal)
+        let c = cal.dateComponents([.year, .month, .day, .weekday], from: start!)
+        #expect(c.year == 2020)
+        #expect(c.month == 12)
+        #expect(c.day == 28)
+        #expect(c.weekday == 2)
+    }
+
+    @Test("Month ordinal rebuilds to the first of the month")
+    func monthStart() {
+        let start = ProgressEngine.bucketStartDate(BucketKey(period: .month, ordinal: 202606), calendar: cal)
+        let c = cal.dateComponents([.year, .month, .day], from: start!)
+        #expect(c.year == 2026)
+        #expect(c.month == 6)
+        #expect(c.day == 1)
+    }
+
+    @Test("Year ordinal rebuilds to January 1")
+    func yearStart() {
+        let start = ProgressEngine.bucketStartDate(BucketKey(period: .year, ordinal: 2026), calendar: cal)
+        let c = cal.dateComponents([.year, .month, .day], from: start!)
+        #expect(c.year == 2026)
+        #expect(c.month == 1)
+        #expect(c.day == 1)
+    }
+
+    @Test("Round-trips bucketKey for a known date")
+    func roundTripsBucketKey() {
+        let key = ProgressEngine.bucketKey(for: date(2026, 7, 1), period: .week, calendar: cal)
+        let start = ProgressEngine.bucketStartDate(key, calendar: cal)!
+        #expect(ProgressEngine.bucketKey(for: start, period: .week, calendar: cal) == key)
+    }
+}
+
 // MARK: - Net summaries
 
 @Suite("ProgressEngine.netSummary")

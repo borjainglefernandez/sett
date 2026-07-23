@@ -59,7 +59,6 @@ struct VolumeChartCard: View {
             }
             .chartXScale(domain: points.map(\.label))
             .chartYAxisLabel("×1,000 \(unit.symbol)")
-            // Categorical X shows every period; cap Y at ~4 even ticks.
             .scouterChart(yCount: 4)
             .frame(height: 180)
             .accessibilityElement(children: .ignore)
@@ -90,15 +89,6 @@ struct VolumeChartCard: View {
     }
 
     private func label(for bucket: BucketKey) -> String {
-        switch bucket.period {
-        case .week:
-            return "W\(bucket.ordinal % 100)"
-        case .month:
-            let index = bucket.ordinal % 100 - 1
-            let symbols = calendar.shortMonthSymbols
-            return symbols.indices.contains(index) ? symbols[index] : "\(bucket.ordinal % 100)"
-        case .year:
-            return "\(bucket.ordinal)"
-        }
+        SettChart.bucketLabel(bucket, calendar: calendar)
     }
 }

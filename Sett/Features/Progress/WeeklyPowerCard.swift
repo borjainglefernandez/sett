@@ -13,6 +13,9 @@ struct WeeklyPowerCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// One-time on-appear grow: bars plot flat until this flips.
     @State private var revealed = false
+    /// The week the user last tapped/scrubbed — drives the on-demand ΔPL callout.
+    /// Values are shown ONLY on tap now, so a calm chart isn't cluttered with numbers.
+    @State private var selectedWeek: Date?
 
     /// Trailing 4-week average ΔPL — "the cadence we have right now", signed so a
     /// stall or a cut reads honestly rather than flooring at zero.
@@ -56,31 +59,77 @@ struct WeeklyPowerCard: View {
 
     private var chart: some View {
         let half = yHalfRange
-        return Chart(weeks, id: \.weekStart) { week in
-            let isLatest = week.weekStart == weeks.last?.weekStart
-            // Draw only up to the clamped edge — a lone −4,000 deload would otherwise own
-            // the whole scale and flatten every ±200 week into a nub. The true depth rides
-            // in the break caret, so nothing is lost, just re-anchored to the everyday range.
-            let drawn = max(-half, min(half, week.deltaPL))
-            BarMark(x: .value("Week", week.weekStart, unit: .weekOfYear),
-                    y: .value("Change", drawn * (revealed ? 1 : 0)))
-                // Kit bar: rounded 4px data-end + the top-lit gain/dip gradient. The latest
-                // week reads at full strength, earlier weeks recede to a muted wash of the
-                // SAME hue — "now vs history" without flattening the receipt-lever palette.
-                .settBar(barFill(for: week.deltaPL, isLatest: isLatest))
-                .annotation(position: week.deltaPL >= 0 ? .top : .bottom,
-                            spacing: 1,
-                            overflowResolution: .init(x: .fit, y: .fit)) {
-                    barAnnotation(week.deltaPL, isLatest: isLatest, half: half)
-                }
+        return Chart {
+            ForEach(weeks, id: \.weekStart) { week in
+                // Draw only up to the clamped edge — a lone −4,000 deload would otherwise own
+                // the whole scale and flatten every ±200 week into a nub. The true depth is
+                // in the tap callout + the off-scale caret, so nothing is lost.
+                let drawn = max(-half, min(half, week.deltaPL))
+                BarMark(x: .value("Week", week.weekStart, unit: .weekOfYear),
+                        y: .value("Change", drawn * (revealed ? 1 : 0)))
+                    // Kit bar: rounded 4px data-end + the top-lit gain/dip gradient. The latest
+                    // week reads at full strength, earlier weeks recede to a muted wash of the
+                    // SAME hue — "now vs history" without flattening the receipt-lever palette.
+                    .settBar(barFill(for: week.deltaPL, isLatest: week.weekStart == weeks.last?.weekStart))
+                    // A clamped week wears a bare off-scale caret (no number) so it still
+                    // reads as "deeper than the frame"; the value is on tap.
+                    .annotation(position: week.deltaPL >= 0 ? .top : .bottom, spacing: 1,
+                                overflowResolution: .init(x: .fit, y: .fit)) {
+                        clampCaret(week.deltaPL, half: half)
+                    }
+            }
+            // On-tap readout: a hairline rule + a pill naming the week and its exact ΔPL.
+            if let selected = selectedChange {
+                RuleMark(x: .value("Week", selected.weekStart, unit: .weekOfYear))
+                    .foregroundStyle(SettColor.iron.opacity(0.55))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .annotation(position: .top, spacing: 4,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        callout(selected)
+                    }
+            }
         }
         .chartYScale(domain: -half...half)
+        .chartXSelection(value: $selectedWeek)
         .chartYAxisLabel("Δ PL")
         .frame(height: 150)
         .scouterChart(xCount: 4, yCount: 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Power level change per week")
+        .accessibilityLabel("Power level change per week. Tap a bar for its value.")
         .accessibilityValue(accessibilitySummary)
+    }
+
+    /// The week nearest the last tap — the callout's subject.
+    private var selectedChange: WeeklyPLChange? {
+        guard let selectedWeek else { return nil }
+        return weeks.min {
+            abs($0.weekStart.timeIntervalSince(selectedWeek)) < abs($1.weekStart.timeIntervalSince(selectedWeek))
+        }
+    }
+
+    /// The tap callout: the week (as its start date) over its exact ΔPL in the gain/dip hue.
+    private func callout(_ week: WeeklyPLChange) -> some View {
+        VStack(spacing: 1) {
+            Text(weekLabel(week.weekStart))
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .foregroundStyle(SettColor.ash)
+            Text(signed(week.deltaPL))
+                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(barColor(week.deltaPL))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(SettColor.card, in: Capsule())
+        .overlay(Capsule().strokeBorder(SettColor.cardBorder, lineWidth: 1))
+        .fixedSize()
+    }
+
+    private func weekLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "'W'M/d"
+        return formatter.string(from: date)
     }
 
     /// Up-weeks positive ink, true down-weeks the negative hue. A flat 0 is this data's
@@ -113,36 +162,18 @@ struct WeeklyPowerCard: View {
         return max(300, Int((median * 1.5).rounded()))
     }
 
-    /// A bar's annotation. A clamped week always wears its break caret + true value so the
-    /// off-scale depth reads; the in-range latest week gets a direct ΔPL readout in bone —
-    /// the "you are here" number, in the app's shared bar-label voice (ink, never the
-    /// series hue). Earlier in-range weeks stay label-free so the newest bucket owns the eye.
+    /// A clamped bar's off-scale caret — points past the frame edge (no number now;
+    /// the value is on tap), so a deep deload still reads as "deeper than shown".
+    /// Colour tracks the bar, so a broken decline stays in the negative hue.
     @ViewBuilder
-    private func barAnnotation(_ delta: Int, isLatest: Bool, half: Int) -> some View {
+    private func clampCaret(_ delta: Int, half: Int) -> some View {
         if abs(delta) > half {
-            breakGlyph(delta)
-        } else if isLatest {
-            Text(signed(delta))
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(SettColor.bone)
-                .fixedSize()
-        }
-    }
-
-    /// The break marker a clamped bar wears at the axis edge: a caret pointing off-scale
-    /// plus the week's real ΔPL, so a deep deload the frame can't hold still reads its true
-    /// depth. Colour tracks the bar, so a broken decline stays in the negative hue, not gold.
-    private func breakGlyph(_ delta: Int) -> some View {
-        VStack(spacing: 0) {
             Text("‸")
                 .font(.system(size: 10, weight: .black))
                 .rotationEffect(.degrees(delta < 0 ? 180 : 0))
-            Text(signed(delta))
-                .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                .monospacedDigit()
+                .foregroundStyle(barColor(delta))
+                .fixedSize()
         }
-        .foregroundStyle(barColor(delta))
-        .fixedSize()
     }
 
     private func signed(_ value: Int) -> String {

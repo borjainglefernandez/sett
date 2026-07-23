@@ -604,6 +604,43 @@ public enum SettChart {
     public static let lineStroke = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
     /// The one interpolation for every line: gently smoothed, never jagged.
     public static let interpolation: InterpolationMethod = .catmullRom
+
+    /// The X-axis label for a bucketed bar chart — a REAL date, not a bare ISO-week
+    /// ordinal. Week: `W` + the Monday's `M/d/yy` (e.g. `W6/1/26`); month: the
+    /// first-of-month `M/yy` (e.g. `6/26`); year: the four-digit year. The formatter
+    /// is bound to `calendar` and a POSIX locale so the numeric M/d order stays stable
+    /// across device regions. Falls back to the old bare-ordinal string if the bucket's
+    /// start date can't be rebuilt, so a label is never empty.
+    public static func bucketLabel(_ bucket: BucketKey, calendar: Calendar) -> String {
+        guard let start = ProgressEngine.bucketStartDate(bucket, calendar: calendar) else {
+            switch bucket.period {
+            case .week:
+                return "W\(bucket.ordinal % 100)"
+            case .month:
+                let index = bucket.ordinal % 100 - 1
+                let symbols = calendar.shortMonthSymbols
+                return symbols.indices.contains(index) ? symbols[index] : "\(bucket.ordinal % 100)"
+            case .year:
+                return "\(bucket.ordinal)"
+            }
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        switch bucket.period {
+        case .week:
+            // The week's start date, compact ("6/1") so all 8 fit like the old
+            // ordinals did — the "LAST 8 WEEKS" eyebrow names the unit.
+            formatter.dateFormat = "M/d"
+            return formatter.string(from: start)
+        case .month:
+            formatter.dateFormat = "M/yy"
+            return formatter.string(from: start)
+        case .year:
+            return "\(bucket.ordinal)"
+        }
+    }
 }
 
 public extension ChartContent {
