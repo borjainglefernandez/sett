@@ -67,6 +67,17 @@ struct HistoryListView: View {
     @State private var netByWorkout: [UUID: NetSummary] = [:]
     /// The tapped row — drives the item-based push (see row(_:) for why).
     @State private var selectedWorkout: Workout?
+    /// Per-workout badge tally, precomputed ONCE per refresh. `badgeCounts` used to be
+    /// a computed property that rebuilt the WHOLE dictionary from `badgeAwards` on
+    /// every access — and `row(_:)` reads it per row, so scrolling (which re-realizes
+    /// rows) re-walked every badge award per row: the same per-render O(history) trap
+    /// the metrics/net caches above close. Now the row does a plain dictionary lookup.
+    @State private var badgeCountByWorkout: [UUID: Int] = [:]
+    /// Each workout's first-exercise icon inputs, snapshotted ONCE per refresh so a row
+    /// never faults + filters + sorts `orderedExercises` on every scroll pass just to
+    /// read `.first` (finished workouts are immutable, so one snapshot holds).
+    private struct RowIcon { var name: String; var equipment: Equipment; var muscle: Muscle }
+    @State private var rowIcons: [UUID: RowIcon] = [:]
 
     var body: some View {
         List {
@@ -138,7 +149,7 @@ struct HistoryListView: View {
         switch filter {
         case .all: break
         case .rated: result = result.filter { ($0.ratingHalfStars ?? 0) > 0 }
-        case .prs: result = result.filter { (badgeCounts[$0.id] ?? 0) > 0 }
+        case .prs: result = result.filter { (badgeCountByWorkout[$0.id] ?? 0) > 0 }
         case .casual: result = result.filter(\.isCasual)
         case .gym(let name): result = result.filter { $0.gymNameSnapshot == name }
         }
@@ -292,7 +303,15 @@ struct HistoryListView: View {
             selectedWorkout = workout
         } label: {
             HStack(spacing: 12) {
-                if let first = workout.orderedExercises.first {
+                if let icon = rowIcons[workout.id] {
+                    // Cache hit — no `orderedExercises` fault/filter/sort on scroll.
+                    ExerciseIcon(name: icon.name,
+                                 equipment: icon.equipment,
+                                 muscle: icon.muscle,
+                                 size: 40, color: SettColor.heroCyan)
+                } else if let first = workout.orderedExercises.first {
+                    // Miss (a workout inserted since the last refresh) — resolve live so
+                    // the icon is never wrong, just uncached until the next refresh.
                     ExerciseIcon(name: first.exerciseNameSnapshot,
                                  equipment: first.equipment,
                                  muscle: first.muscle,
@@ -332,7 +351,7 @@ struct HistoryListView: View {
                         netChips(net, phase: workout.phase,
                                  isPR: prWorkoutIDs.contains(workout.id))
                     }
-                    if let count = badgeCounts[workout.id], count > 0 {
+                    if let count = badgeCountByWorkout[workout.id], count > 0 {
                         Label("\(count)", systemImage: "medal.fill")
                             .font(.caption2.weight(.semibold))
                             .monospacedDigit()
@@ -430,13 +449,32 @@ struct HistoryListView: View {
         Int((Double(grams) / services.settings.unit.gramsPerUnit).rounded())
     }
 
-    private var badgeCounts: [UUID: Int] {
+    /// Tally badge awards per workout ONCE per refresh (was a computed property the row
+    /// rebuilt on every `badgeCounts[…]` access — i.e. per row per scroll pass). Off the
+    /// render path, like the metrics/net/PR caches.
+    private func refreshBadgeCounts() {
         var counts: [UUID: Int] = [:]
         for award in badgeAwards {
             guard let workoutID = award.workoutID else { continue }
             counts[workoutID, default: 0] += 1
         }
-        return counts
+        badgeCountByWorkout = counts
+    }
+
+    /// Snapshot each workout's first-exercise icon inputs ONCE. `orderedExercises`
+    /// faults the relationship then filters + sorts on every access, so reading `.first`
+    /// inline in `row(_:)` did that walk per row per scroll pass — now the row reads a
+    /// cached struct. Never during body.
+    private func refreshRowIcons() {
+        var next: [UUID: RowIcon] = [:]
+        for workout in workouts {
+            if let first = workout.orderedExercises.first {
+                next[workout.id] = RowIcon(name: first.exerciseNameSnapshot,
+                                           equipment: first.equipment,
+                                           muscle: first.muscle)
+            }
+        }
+        rowIcons = next
     }
 
     // MARK: Data
@@ -446,6 +484,8 @@ struct HistoryListView: View {
         refreshMetrics()
         refreshPRWorkouts()
         refreshNets()
+        refreshBadgeCounts()
+        refreshRowIcons()
     }
 
     /// One `workoutNet` pass per finished workout, cached off the render path —
