@@ -55,10 +55,17 @@ struct BodyweightCard: View {
                     .font(.title2.bold())
                     .monospacedDigit()
                     .foregroundStyle(SettColor.bone)
+                // The y-domain floats (bodyweight never nears zero), so the area is
+                // bounded to the domain FLOOR — an AreaMark's default y=0 baseline
+                // sits far below the visible range and floods past the card. Reveal
+                // is a fade, since a grow-from-zero would start off-domain.
+                let domain = yDomain(recent)
                 Chart {
                     ForEach(recent) { entry in
-                        let y = displayValue(entry.weightGrams) * (revealed ? 1 : 0)
-                        AreaMark(x: .value("Date", entry.loggedAt), y: .value("Weight", y))
+                        let y = displayValue(entry.weightGrams)
+                        AreaMark(x: .value("Date", entry.loggedAt),
+                                 yStart: .value("Base", domain.lowerBound),
+                                 yEnd: .value("Weight", y))
                             .foregroundStyle(SettChart.areaFill())
                             .interpolationMethod(SettChart.interpolation)
                         LineMark(x: .value("Date", entry.loggedAt), y: .value("Weight", y))
@@ -69,14 +76,15 @@ struct BodyweightCard: View {
                     // ONE endpoint dot — "you are here" — never per-point symbols.
                     if let last = recent.last {
                         PointMark(x: .value("Date", last.loggedAt),
-                                  y: .value("Weight", displayValue(last.weightGrams) * (revealed ? 1 : 0)))
+                                  y: .value("Weight", displayValue(last.weightGrams)))
                             .foregroundStyle(SettColor.heroCyan)
                             .symbolSize(28)
                     }
                 }
-                .chartYScale(domain: yDomain(recent))
+                .chartYScale(domain: domain)
                 .frame(height: 140)
                 .scouterChart(xCount: 4, yCount: 4)
+                .opacity(revealed ? 1 : 0)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Bodyweight, last 90 days")
                 .accessibilityValue(accessibilitySummary(recent, latest: latest))

@@ -52,15 +52,19 @@ struct PowerHistoryCard: View {
     }
 
     private func chart(_ points: [PLPoint], current: PLPoint, scrubbed: PLPoint?) -> some View {
-        Chart {
+        // The area is bounded to the domain FLOOR (PL never nears zero, so an
+        // AreaMark's default y=0 baseline would flood far past the card). Reveal is
+        // a fade — a grow-from-zero would start off-domain.
+        let domain = yDomain(points)
+        return Chart {
             ForEach(points, id: \.date) { point in
-                let y = Double(point.pl) * (revealed ? 1 : 0)
                 AreaMark(x: .value("Date", point.date),
-                         y: .value("Power", y))
+                         yStart: .value("Base", domain.lowerBound),
+                         yEnd: .value("Power", Double(point.pl)))
                     .foregroundStyle(SettChart.areaFill(SettColor.saiyanGold))
                     .interpolationMethod(SettChart.interpolation)
                 LineMark(x: .value("Date", point.date),
-                         y: .value("Power", y))
+                         y: .value("Power", Double(point.pl)))
                     .foregroundStyle(SettColor.saiyanGold)
                     .lineStyle(SettChart.lineStroke)
                     .interpolationMethod(SettChart.interpolation)
@@ -68,13 +72,13 @@ struct PowerHistoryCard: View {
             // The "you are here" endpoint dot — one marker at the current PL, gold
             // by law. No per-point symbols; the line carries the trajectory.
             PointMark(x: .value("Date", current.date),
-                      y: .value("Power", Double(current.pl) * (revealed ? 1 : 0)))
+                      y: .value("Power", Double(current.pl)))
                 .foregroundStyle(SettColor.saiyanGold)
                 .symbolSize(28)
             // The peak line — only when standing below it, so it reads as "ground
             // to reclaim" and never just underlines the current value.
             if current.pl < peakPL {
-                RuleMark(y: .value("Peak", Double(peakPL) * (revealed ? 1 : 0)))
+                RuleMark(y: .value("Peak", Double(peakPL)))
                     .foregroundStyle(SettColor.saiyanGold.opacity(0.35))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .annotation(position: .top, alignment: .leading) {
@@ -88,14 +92,15 @@ struct PowerHistoryCard: View {
                     .foregroundStyle(SettColor.ash.opacity(0.5))
                     .lineStyle(StrokeStyle(lineWidth: 1))
                 PointMark(x: .value("Date", scrubbed.date),
-                          y: .value("Power", Double(scrubbed.pl) * (revealed ? 1 : 0)))
+                          y: .value("Power", Double(scrubbed.pl)))
                     .foregroundStyle(SettColor.saiyanGold)
                     .symbolSize(90)
             }
         }
-        .chartYScale(domain: yDomain(points))
+        .chartYScale(domain: domain)
         .chartXSelection(value: $selectedDate)
         .frame(height: 150)
+        .opacity(revealed ? 1 : 0)
         .scouterChart(xCount: 4, yCount: 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Power level over time")

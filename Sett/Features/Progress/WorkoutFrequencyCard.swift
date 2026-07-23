@@ -43,11 +43,14 @@ struct WorkoutFrequencyCard: View {
                 BarMark(x: .value("Period", point.label),
                         y: .value("Workouts", (revealed ? point.count : 0)))
                     .settBar(isLatest ? SettChart.barFill() : SettChart.barFillMuted)
-                    .annotation(position: .top, alignment: .center, spacing: 3) {
-                        if isLatest && point.count > 0 {
+                    // Every bar carries its count so the whole trend is readable at a
+                    // glance, not just the latest — the newest reads brightest.
+                    .annotation(position: .top, alignment: .center, spacing: 2) {
+                        if point.count > 0 {
                             Text("\(point.count)")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(SettColor.bone)
+                                .font(.system(size: 8, weight: isLatest ? .bold : .medium,
+                                              design: .monospaced))
+                                .foregroundStyle(isLatest ? SettColor.bone : SettColor.ash)
                                 .fixedSize()
                         }
                     }

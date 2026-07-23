@@ -44,11 +44,15 @@ struct VolumeChartCard: View {
                     // The latest bucket reads as "now" (full cyan); earlier buckets
                     // recede, and the current value is direct-labelled above it.
                     .settBar(isLatest ? SettChart.barFill() : SettChart.barFillMuted)
-                    .annotation(position: .top, alignment: .center, spacing: 3) {
-                        if isLatest && point.thousands > 0 {
-                            Text(WeightText.formatted(point.thousands * 1000, unit: unit))
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(SettColor.bone)
+                    // Every bar carries its value (in the axis's ×1,000 units) so the
+                    // whole trend is readable at a glance, not just the latest — the
+                    // newest reads brightest, earlier ones in quiet ash.
+                    .annotation(position: .top, alignment: .center, spacing: 2) {
+                        if point.thousands >= 0.5 {
+                            Text("\(Int(point.thousands.rounded()))")
+                                .font(.system(size: 8, weight: isLatest ? .bold : .medium,
+                                              design: .monospaced))
+                                .foregroundStyle(isLatest ? SettColor.bone : SettColor.ash)
                                 .fixedSize()
                         }
                     }

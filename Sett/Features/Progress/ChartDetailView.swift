@@ -115,10 +115,14 @@ struct ChartDetailView: View {
     private var chart: some View {
         let points = points
         let scrubbedPoint = scrubbed(in: points)
+        // Bound the area to the data floor — the e1RM domain excludes zero, so an
+        // AreaMark's default y=0 baseline would flood far below the visible range.
+        let areaFloor = points.map(\.value).min() ?? 0
         return Chart {
             ForEach(points) { point in
                 AreaMark(x: .value("Date", point.date),
-                         y: .value("e1RM", point.value))
+                         yStart: .value("Base", areaFloor),
+                         yEnd: .value("e1RM", point.value))
                     .foregroundStyle(SettChart.areaFill())
                     .interpolationMethod(SettChart.interpolation)
                 LineMark(x: .value("Date", point.date),

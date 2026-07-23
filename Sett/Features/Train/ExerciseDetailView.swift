@@ -347,9 +347,12 @@ struct ExerciseDetailView: View {
             }
             Chart {
                 ForEach(e1rmSeries) { point in
+                    // Area bounded to the domain floor — the e1RM scale excludes zero,
+                    // so an AreaMark's default y=0 baseline would flood past the card.
                     AreaMark(
                         x: .value("Date", point.date),
-                        y: .value("e1RM", displayDouble(point.grams))
+                        yStart: .value("Base", e1rmYDomain.lowerBound),
+                        yEnd: .value("e1RM", displayDouble(point.grams))
                     )
                     .foregroundStyle(SettChart.areaFill())
                     .interpolationMethod(SettChart.interpolation)
