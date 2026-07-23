@@ -9,11 +9,13 @@ struct PatronUnlocksTests {
     /// partition table so a rename on either side fails loudly here instead of
     /// silently locking a patron forever.
     private static let canonicalKeys: [String] = [
-        // vego — PRs & ceilings
+        // vego — PRs & ceilings (+ rival milestones)
         "new_ceiling", "limit_break", "walking_legend",
         "triple_threat", "perfect_form", "scanner_breaker",
-        // barok — tonnage
+        "rival_slayer", "singularity_witness",
+        // barok — tonnage (+ balanced week)
         "twenty_ton_day", "hundred_grand", "million_pound_club", "ten_million",
+        "in_the_zone",
         // nyra — streaks
         "ignition", "steady_flame", "chamber_regular", "chamber_resident", "unbroken_year",
         // torren — goals

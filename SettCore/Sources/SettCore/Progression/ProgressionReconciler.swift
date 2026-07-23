@@ -64,13 +64,29 @@ public enum ProgressionReconciler {
         for grant in snapshot.badges where grantsByKey[grant.key] == nil {
             grantsByKey[grant.key] = grant
         }
+        // Tombstoned rows, keyed — so a re-earn REVIVES the old row instead of stacking
+        // a new one (revoke → re-earn cycles would otherwise accrete duplicate rows).
+        var tombstoneByKey: [String: BadgeAward] = [:]
+        for award in awards where award.deletedAt != nil && tombstoneByKey[award.badgeKey] == nil {
+            tombstoneByKey[award.badgeKey] = award
+        }
 
-        // Insert newly earned badges.
+        // Insert newly earned badges — reviving a tombstone when one exists.
         for grant in snapshot.badges where liveByKey[grant.key] == nil {
-            let award = BadgeAward(badgeKey: grant.key, earnedAt: grant.earnedAt,
-                                   workoutID: grant.workoutID, exerciseID: grant.exerciseID,
-                                   valueSnapshot: grant.valueSnapshot, now: now)
-            context.insert(award)
+            if let revived = tombstoneByKey[grant.key] {
+                revived.deletedAt = nil
+                revived.earnedAt = grant.earnedAt
+                revived.workoutID = grant.workoutID
+                revived.exerciseID = grant.exerciseID
+                revived.valueSnapshot = grant.valueSnapshot
+                revived.updatedAt = now
+                revived.needsPush = true
+            } else {
+                let award = BadgeAward(badgeKey: grant.key, earnedAt: grant.earnedAt,
+                                       workoutID: grant.workoutID, exerciseID: grant.exerciseID,
+                                       valueSnapshot: grant.valueSnapshot, now: now)
+                context.insert(award)
+            }
         }
 
         // Soft-delete revoked badges (their evidence was edited or deleted).

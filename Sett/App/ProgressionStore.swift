@@ -73,6 +73,7 @@ public final class ProgressionStore {
         snapshot = try? ProgressionReconciler.reconcile(context: context, config: config,
                                                         highestSeenRivalForm: highestSeenRivalForm)
         refreshUnlockedPatrons(context: context)
+        seedPatronAcknowledgedIfNeeded()
         recordWeeklyPLSample()
         advanceRival()
         recordHighestSeenRivalForm()
@@ -486,6 +487,24 @@ public final class ProgressionStore {
 
     private enum PatronKeys {
         static let acknowledged = "sett.patrons.acknowledged"   // [CharacterKey rawValue]
+        static let seeded = "sett.patrons.acknowledgedSeeded"   // one-shot baseline flag
+    }
+
+    /// The awakening analog of `seedFormBaselineIfNeeded`: on the FIRST run of the
+    /// awakening system, pre-acknowledge every ALREADY-unlocked patron so an existing
+    /// user (or a demo seed / backfill) isn't marched through a wall of retroactive
+    /// "PATRON AWAKENED" ceremonies for patrons they woke long ago. A brand-new user
+    /// has only Vego unlocked here, so nothing is banked and their first real unlock
+    /// still announces. Runs after `refreshUnlockedPatrons`, guarded to once ever.
+    private func seedPatronAcknowledgedIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: PatronKeys.seeded) else { return }
+        var acknowledged = Set(UserDefaults.standard.stringArray(forKey: PatronKeys.acknowledged) ?? [])
+        for patron in unlockedPatrons where patron != .vego {
+            acknowledged.insert(patron.rawValue)
+        }
+        UserDefaults.standard.set(Array(acknowledged), forKey: PatronKeys.acknowledged)
+        UserDefaults.standard.set(true, forKey: PatronKeys.seeded)
+        bumpPatronStateVersion()
     }
 
     /// Patrons whose voices have awakened — refreshed from the badge ledger
