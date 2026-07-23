@@ -19,10 +19,11 @@ struct PLBreakdownView: View {
     @State private var revealed = false
 
     private enum AttributionWindow: Hashable {
-        case month, quarter, all
+        case week, month, quarter, all
         /// Mapped to the store's `overDays` — "All" is a sentinel past any history.
         var days: Int {
             switch self {
+            case .week: return 7
             case .month: return 30
             case .quarter: return 90
             case .all: return 100_000
@@ -30,6 +31,7 @@ struct PLBreakdownView: View {
         }
         var label: String {
             switch self {
+            case .week: return "1W"
             case .month: return "1M"
             case .quarter: return "3M"
             case .all: return "All"
@@ -38,6 +40,7 @@ struct PLBreakdownView: View {
         /// Sentence-case fragment for the helper line.
         var phrase: String {
             switch self {
+            case .week: return "this past week"
             case .month: return "this past month"
             case .quarter: return "over the last three months"
             case .all: return "across your whole history"
@@ -129,12 +132,13 @@ struct PLBreakdownView: View {
                 Spacer(minLength: 12)
                 ChamberSegments(
                     selection: $window,
-                    options: [(.month, AttributionWindow.month.label),
+                    options: [(.week, AttributionWindow.week.label),
+                              (.month, AttributionWindow.month.label),
                               (.quarter, AttributionWindow.quarter.label),
                               (.all, AttributionWindow.all.label)],
                     compact: true
                 )
-                .frame(maxWidth: 168)
+                .frame(maxWidth: 210)
             }
             if let attr = services.progression.powerLevelAttribution(overDays: window.days) {
                 attributionBody(attr)

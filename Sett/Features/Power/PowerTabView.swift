@@ -929,6 +929,8 @@ private struct RivalCard: View {
     /// to the moment the portrait actually scrolls into view. Rearmed when the reveal
     /// is acknowledged so the NEXT transformation burns in too.
     @State private var burnedInForReveal = false
+    /// Drag-to-inspect: the week the user is scrubbing on the race chart (nil = idle).
+    @State private var scrubbedWeek: Date?
 
     /// The forward hook: how far behind Vexeth stands and, if the user is
     /// out-pacing his growth, how many weeks until the catch — mirrors Home's
@@ -1072,6 +1074,10 @@ private struct RivalCard: View {
             let lo = values.min() ?? 0
             let hi = values.max() ?? 0
             let pad = max(1, Int((Double(hi - lo) * 0.15).rounded(.up)))
+            // The row nearest the finger while scrubbing (nil when idle).
+            let scrubbed = scrubbedWeek.flatMap { target in
+                rows.min { abs($0.weekStart.timeIntervalSince(target)) < abs($1.weekStart.timeIntervalSince(target)) }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 Chart {
                     // Vexeth's menace fill under his line — he has visual mass.
@@ -1102,8 +1108,9 @@ private struct RivalCard: View {
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                             .interpolationMethod(.catmullRom)
                     }
-                    // Current standing — a dot on each line's latest week.
-                    if let last = rows.last {
+                    // Current standing — a dot on each line's latest week (hidden while
+                    // scrubbing so the scrub markers own the read).
+                    if let last = rows.last, scrubbed == nil {
                         PointMark(x: .value("Week", last.weekStart), y: .value("PL", last.rival))
                             .foregroundStyle(SettColor.villainCrimson)
                             .symbolSize(50)
@@ -1111,11 +1118,27 @@ private struct RivalCard: View {
                             .foregroundStyle(SettColor.heroCyan)
                             .symbolSize(50)
                     }
+                    // Drag-to-inspect: a rule + both dots at the scrubbed week, with a
+                    // callout naming the two power levels and the gap that week.
+                    if let scrubbed {
+                        RuleMark(x: .value("Week", scrubbed.weekStart))
+                            .foregroundStyle(SettColor.ash.opacity(0.45))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                            .annotation(position: .top, spacing: 6,
+                                        overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                                raceCallout(scrubbed)
+                            }
+                        PointMark(x: .value("Week", scrubbed.weekStart), y: .value("PL", scrubbed.rival))
+                            .foregroundStyle(SettColor.villainCrimson).symbolSize(60)
+                        PointMark(x: .value("Week", scrubbed.weekStart), y: .value("PL", scrubbed.you))
+                            .foregroundStyle(SettColor.heroCyan).symbolSize(60)
+                    }
                 }
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
                 .chartLegend(.hidden)
                 .chartYScale(domain: (lo - pad) ... (hi + pad))
+                .chartXSelection(value: $scrubbedWeek)
                 .frame(height: 60)
                 HStack(spacing: 14) {
                     raceKey(SettColor.heroCyan, "YOU")
@@ -1142,6 +1165,31 @@ private struct RivalCard: View {
                 .kerning(1)
                 .foregroundStyle(SettColor.ash)
         }
+    }
+
+    /// The scrub tooltip: the week, both power levels (each in its line's colour so
+    /// identity is instant), and the gap that week.
+    private func raceCallout(_ row: (weekStart: Date, you: Int, rival: Int)) -> some View {
+        let gap = row.rival - row.you
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(row.weekStart.formatted(.dateTime.month(.abbreviated).day()))
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .foregroundStyle(SettColor.ash)
+            HStack(spacing: 8) {
+                Text("YOU \(row.you.formatted())").foregroundStyle(SettColor.heroCyan)
+                Text("VEX \(row.rival.formatted())").foregroundStyle(SettColor.villainCrimson)
+            }
+            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+            .monospacedDigit()
+            Text(gap > 0 ? "\(gap.formatted()) behind" : "\(abs(gap).formatted()) ahead")
+                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .foregroundStyle(SettColor.ash)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(SettColor.villainVoid, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(SettColor.villainCrimson.opacity(0.3), lineWidth: 1))
+        .fixedSize()
     }
 
     private var raceAccessibilityLabel: String {

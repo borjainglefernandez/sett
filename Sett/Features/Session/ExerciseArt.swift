@@ -24,6 +24,10 @@ enum ExerciseArt {
     /// without dedicated art still gets a lower-body icon rather than nothing. The
     /// legacy `.legs` case resolves to `ExArt_muscle_legs` directly for old rows.
     static func muscleAsset(for muscle: Muscle) -> String? {
+        // The catch-all "Other" — and a freshly-forged custom lift's default — wears
+        // the dedicated forge/anvil emblem ("make your own lift"), not a generic
+        // warrior. Falls through if that art is ever absent.
+        if muscle == .other, UIImage(named: "ExArt_forge") != nil { return "ExArt_forge" }
         let own = "ExArt_muscle_\(muscle.rawValue)"
         if UIImage(named: own) != nil { return own }
         // Only the lower-body split groups fall back to the legs emblem; every other
