@@ -145,7 +145,9 @@ struct SleepImpactCard: View {
                           y: .value("Volume", point.volume))
                     .foregroundStyle(SettColor.heroCyan.opacity(
                         isPicked ? 1 : (scrubbed == nil ? 0.65 : 0.28)))
-                    .symbolSize(isPicked ? 130 : 46)
+                    // Kit dot sizes: the standard scatter dot (28), swelling to the
+                    // kit's emphasized-endpoint size for the scrubbed "you are here".
+                    .symbolSize(isPicked ? SettChart.endpointSize : 28)
             }
             if let fit = fitLine(for: points) {
                 ForEach(Array(fit.enumerated()), id: \.offset) { entry in

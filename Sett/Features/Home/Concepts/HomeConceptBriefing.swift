@@ -704,17 +704,29 @@ struct HomeConceptBriefingView: View {
         .accessibilityLabel(trajectoryAccessibility(peak: peak))
     }
 
-    /// A tiny Curve: the weekly PL closes as ONE gold line (the trajectory IS the
-    /// power level, so gold is lawful), the all-time peak as a dashed ash rule.
-    /// Static marks, hidden axes — scouter shape, no chart chrome.
+    /// A tiny Curve, kit line spec: the weekly PL closes as ONE gold line over a
+    /// gold area that fades to nothing, with a single endpoint dot at "now" (the
+    /// trajectory IS the power level, so gold is lawful) — the all-time peak as a
+    /// dashed ash rule. Auto-scale stays off zero so the area never squashes the
+    /// curve. Static marks, hidden axes — scouter shape, no chart chrome.
     private func trajectoryChart(peak: Int) -> some View {
         Chart {
             ForEach(weeklyCurve, id: \.weekStart) { week in
+                AreaMark(x: .value("Week", week.weekStart),
+                         y: .value("PL", week.endPL))
+                    .foregroundStyle(SettChart.areaFill(SettColor.saiyanGold))
+                    .interpolationMethod(SettChart.interpolation)
                 LineMark(x: .value("Week", week.weekStart),
                          y: .value("PL", week.endPL))
                     .foregroundStyle(SettColor.saiyanGold)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-                    .interpolationMethod(.monotone)
+                    .lineStyle(SettChart.lineStroke)
+                    .interpolationMethod(SettChart.interpolation)
+            }
+            if let last = weeklyCurve.last {  // ONE endpoint dot, never per-point symbols
+                PointMark(x: .value("Week", last.weekStart),
+                          y: .value("PL", last.endPL))
+                    .foregroundStyle(SettColor.saiyanGold)
+                    .symbolSize(28)
             }
             if peak > 0 {
                 RuleMark(y: .value("Peak", peak))
@@ -725,6 +737,7 @@ struct HomeConceptBriefingView: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
+        .chartYScale(domain: .automatic(includesZero: false))
         .frame(height: 32)
         .accessibilityHidden(true)
     }

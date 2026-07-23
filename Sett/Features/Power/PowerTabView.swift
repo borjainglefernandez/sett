@@ -790,9 +790,10 @@ extension Haptics {
 
 // MARK: - Muscle radar (Canvas — static, nothing animates, Reduce Motion safe)
 
-/// Six-axis radar of 28-day volume share per primary muscle: iron hairline
-/// grid rings + spokes, a ki-cyan polygon (30% fill + stroke), caption2 ash
-/// axis labels. Entirely static.
+/// Six-axis radar of 28-day volume share per primary muscle: two faint iron
+/// hairline rings + spokes (the kit's quiet-structure voice), a ki-cyan polygon
+/// (18% fill + a crisp outline + small cyan vertices), mono ash axis labels.
+/// Entirely static.
 private struct MuscleRadarChart: View {
     let labels: [String]
     let shares: [Double]
@@ -822,29 +823,37 @@ private struct MuscleRadarChart: View {
                 return path
             }
 
-            // Grid: three concentric rings + spokes, iron hairlines.
-            for step in 1 ... 3 {
-                context.stroke(ring(Double(step) / 3),
-                               with: .color(SettColor.iron.opacity(0.35)),
-                               lineWidth: step == 3 ? 1 : 0.5)
+            // Grid: two faint concentric rings + spokes, iron hairlines — the
+            // kit's quiet structure, never competing with the data.
+            for step in 1 ... 2 {
+                context.stroke(ring(Double(step) / 2),
+                               with: .color(SettColor.iron.opacity(0.25)),
+                               lineWidth: 0.5)
             }
             var spokes = Path()
             for axis in 0 ..< count {
                 spokes.move(to: center)
                 spokes.addLine(to: point(axis: axis, fraction: 1))
             }
-            context.stroke(spokes, with: .color(SettColor.iron.opacity(0.3)), lineWidth: 0.5)
+            context.stroke(spokes, with: .color(SettColor.iron.opacity(0.22)), lineWidth: 0.5)
 
-            // The balance polygon — ki cyan, never gold.
+            // The balance polygon — ki cyan, never gold: translucent fill, a
+            // crisp outline, and one small cyan vertex per axis.
             if shares.contains(where: { $0 > 0 }) {
                 var polygon = Path()
+                var vertices: [CGPoint] = []
                 for axis in 0 ..< count {
                     let p = point(axis: axis, fraction: min(max(shares[axis], 0), 1))
+                    vertices.append(p)
                     if axis == 0 { polygon.move(to: p) } else { polygon.addLine(to: p) }
                 }
                 polygon.closeSubpath()
-                context.fill(polygon, with: .color(SettColor.heroCyan.opacity(0.3)))
-                context.stroke(polygon, with: .color(SettColor.heroCyan), lineWidth: 1.5)
+                context.fill(polygon, with: .color(SettColor.heroCyan.opacity(0.18)))
+                context.stroke(polygon, with: .color(SettColor.heroCyan), lineWidth: 1.75)
+                for p in vertices {
+                    let dot = CGRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)
+                    context.fill(Path(ellipseIn: dot), with: .color(SettColor.heroCyan))
+                }
             }
 
             // Axis labels, pushed outward along each spoke.
@@ -854,7 +863,9 @@ private struct MuscleRadarChart: View {
                                        y: center.y + CGFloat(sin(a)) * (radius + 8))
                 let anchor = UnitPoint(x: 0.5 - 0.5 * cos(a), y: 0.5 - 0.5 * sin(a))
                 context.draw(
-                    context.resolve(Text(labels[axis]).font(.caption2).foregroundStyle(SettColor.ash)),
+                    context.resolve(Text(labels[axis])
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(SettColor.ash)),
                     at: position, anchor: anchor
                 )
             }

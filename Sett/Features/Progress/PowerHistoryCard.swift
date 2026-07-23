@@ -57,16 +57,20 @@ struct PowerHistoryCard: View {
                 let y = Double(point.pl) * (revealed ? 1 : 0)
                 AreaMark(x: .value("Date", point.date),
                          y: .value("Power", y))
-                    .foregroundStyle(.linearGradient(
-                        colors: [SettColor.saiyanGold.opacity(0.28), SettColor.saiyanGold.opacity(0.02)],
-                        startPoint: .top, endPoint: .bottom))
-                    .interpolationMethod(.monotone)
+                    .foregroundStyle(SettChart.areaFill(SettColor.saiyanGold))
+                    .interpolationMethod(SettChart.interpolation)
                 LineMark(x: .value("Date", point.date),
                          y: .value("Power", y))
                     .foregroundStyle(SettColor.saiyanGold)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(.monotone)
+                    .lineStyle(SettChart.lineStroke)
+                    .interpolationMethod(SettChart.interpolation)
             }
+            // The "you are here" endpoint dot — one marker at the current PL, gold
+            // by law. No per-point symbols; the line carries the trajectory.
+            PointMark(x: .value("Date", current.date),
+                      y: .value("Power", Double(current.pl) * (revealed ? 1 : 0)))
+                .foregroundStyle(SettColor.saiyanGold)
+                .symbolSize(28)
             // The peak line — only when standing below it, so it reads as "ground
             // to reclaim" and never just underlines the current value.
             if current.pl < peakPL {

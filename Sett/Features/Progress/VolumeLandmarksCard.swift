@@ -320,7 +320,9 @@ struct VolumeLandmarksCard: View {
                                    value: revealed)
                 }
                 Capsule()
-                    .fill(SettColor.heroCyan.opacity(0.9))
+                    // The kit's top-lit cyan gradient so the logged bar reads as one
+                    // family with the section's BarMarks — same ki hue, added depth.
+                    .fill(SettChart.barFill())
                     .frame(width: max(row.sets > 0 ? 3 : 0,
                                       width * CGFloat(Double(row.sets) / domain))
                                 * (revealed ? 1 : 0),

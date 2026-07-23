@@ -38,10 +38,19 @@ struct WorkoutFrequencyCard: View {
                 Eyebrow("LAST 8 \(period.rawValue.uppercased())S")
             }
             Chart(points) { point in
+                // Latest bucket lit; earlier ones recessed so "now" reads as the wall's edge.
+                let isLatest = point.id == points.last?.id
                 BarMark(x: .value("Period", point.label),
                         y: .value("Workouts", (revealed ? point.count : 0)))
-                    .foregroundStyle(SettColor.heroCyan)
-                    .cornerRadius(4)
+                    .settBar(isLatest ? SettChart.barFill() : SettChart.barFillMuted)
+                    .annotation(position: .top, alignment: .center, spacing: 3) {
+                        if isLatest && point.count > 0 {
+                            Text("\(point.count)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.bone)
+                                .fixedSize()
+                        }
+                    }
             }
             .chartXScale(domain: points.map(\.label))
             .chartYAxisLabel("sessions")

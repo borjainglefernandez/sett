@@ -117,14 +117,25 @@ struct ChartDetailView: View {
         let scrubbedPoint = scrubbed(in: points)
         return Chart {
             ForEach(points) { point in
+                AreaMark(x: .value("Date", point.date),
+                         y: .value("e1RM", point.value))
+                    .foregroundStyle(SettChart.areaFill())
+                    .interpolationMethod(SettChart.interpolation)
                 LineMark(x: .value("Date", point.date),
                          y: .value("e1RM", point.value))
                     .foregroundStyle(SettColor.heroCyan)
-                    .interpolationMethod(.monotone)
-                    .symbol(.circle)
-                    .symbolSize(24)
+                    .lineStyle(SettChart.lineStroke)
+                    .interpolationMethod(SettChart.interpolation)
+            }
+            // Only the endpoint is dotted — "where it stands now" — never every point.
+            if let last = points.last {
+                PointMark(x: .value("Date", last.date),
+                          y: .value("e1RM", last.value))
+                    .foregroundStyle(SettColor.heroCyan)
+                    .symbolSize(SettChart.endpointSize)
             }
             if let maxPoint {
+                // The all-time max keeps its gold PR marker on top — the only gold in charts.
                 PointMark(x: .value("Date", maxPoint.date),
                           y: .value("e1RM", maxPoint.value))
                     .foregroundStyle(SettColor.saiyanGold)

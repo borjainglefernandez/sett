@@ -347,11 +347,19 @@ struct ExerciseDetailView: View {
             }
             Chart {
                 ForEach(e1rmSeries) { point in
+                    AreaMark(
+                        x: .value("Date", point.date),
+                        y: .value("e1RM", displayDouble(point.grams))
+                    )
+                    .foregroundStyle(SettChart.areaFill())
+                    .interpolationMethod(SettChart.interpolation)
                     LineMark(
                         x: .value("Date", point.date),
                         y: .value("e1RM", displayDouble(point.grams))
                     )
                     .foregroundStyle(SettColor.heroCyan)
+                    .lineStyle(SettChart.lineStroke)
+                    .interpolationMethod(SettChart.interpolation)
                     if point.id == prPoint?.id {
                         PointMark(
                             x: .value("Date", point.date),
@@ -371,6 +379,16 @@ struct ExerciseDetailView: View {
                                 .opacity(prDotPopped ? 1 : 0)
                         }
                     }
+                }
+                // ONE endpoint dot — the "you are here" marker, skipped when the latest
+                // session IS the all-time PR (the gold crown already owns that spot).
+                if let last = e1rmSeries.last, last.id != prPoint?.id {
+                    PointMark(
+                        x: .value("Date", last.date),
+                        y: .value("e1RM", displayDouble(last.grams))
+                    )
+                    .foregroundStyle(SettColor.heroCyan)
+                    .symbolSize(28)
                 }
                 if let scrub {
                     RuleMark(x: .value("Date", scrub.date))
@@ -435,6 +453,8 @@ struct ExerciseDetailView: View {
             }
             Chart {
                 ForEach(volumePoints) { point in
+                    let isLatest = point.id == volumePoints.last?.id
+                    let isScrubbed = scrub?.id == point.id
                     BarMark(
                         x: .value("Date", point.date, unit: .day),
                         y: .value("Volume", volumeDisplay(point.volumeGrams)),
@@ -442,9 +462,22 @@ struct ExerciseDetailView: View {
                         // day slot so each session lands as a real bar.
                         width: .ratio(0.6)
                     )
-                    .foregroundStyle(scrub?.id == point.id
-                                     ? SettColor.heroCyan
-                                     : SettColor.heroCyan.opacity(scrub == nil ? 1 : 0.4))
+                    // Latest session reads as "now" (top-lit cyan); earlier buckets recede
+                    // (muted). Scrubbing hands the bright fill to the finger's bar and dims
+                    // the rest — the bar echo of the line chart's RuleMark emphasis.
+                    .settBar(scrub == nil
+                             ? (isLatest ? AnyShapeStyle(SettChart.barFill()) : AnyShapeStyle(SettChart.barFillMuted))
+                             : (isScrubbed ? AnyShapeStyle(SettChart.barFill()) : AnyShapeStyle(SettChart.barFillMuted.opacity(0.5))))
+                    .annotation(position: .top, alignment: .center, spacing: 3) {
+                        // A direct value crowns the latest bar; hidden while scrubbing, where
+                        // the header readout already names the session under the finger.
+                        if isLatest && scrub == nil && point.volumeGrams > 0 {
+                            Text(Int(volumeDisplay(point.volumeGrams).rounded()).formatted())
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.bone)
+                                .fixedSize()
+                        }
+                    }
                 }
             }
             .chartXScale(domain: volumeXDomain)

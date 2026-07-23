@@ -90,7 +90,10 @@ struct MuscleBalanceCard: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(SettColor.cardNested)
                     Capsule()
-                        .fill(color.opacity(share == 0 ? 0.3 : 0.85))
+                        // Kit bar look: the top-lit gradient of this row's tint (SettChart.barFill),
+                        // so the share bars read in the same family as the Progress bar charts. The
+                        // 8pt-tall Capsule rounds to a 4pt end — the kit's barCorner — for free.
+                        .fill(SettChart.barFill(color))
                         .frame(width: max(share > 0 ? 4 : 0, geo.size.width * share) * (revealed ? 1 : 0))
                         .shadow(color: color.opacity(isTop ? 0.4 : 0), radius: 3)
                         // ~40 ms per-row stagger so the card sweeps top-down; RM = no animation.

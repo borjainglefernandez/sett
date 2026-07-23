@@ -3,9 +3,9 @@ import SwiftData
 import Charts
 import SettCore
 
-/// Bodyweight card — last 90 days of standalone entries as a monotone cyan line,
-/// latest value as the headline, min/max in the footnote. Tap to open the full
-/// entry list (edit or delete individual weigh-ins).
+/// Bodyweight card — last 90 days of standalone entries as a smoothed cyan line
+/// (kit area + endpoint spec), latest value as the headline, min/max in the
+/// footnote. Tap to open the full entry list (edit or delete individual weigh-ins).
 struct BodyweightCard: View {
     let entries: [BodyweightEntry]
     let unit: WeightUnit
@@ -55,13 +55,24 @@ struct BodyweightCard: View {
                     .font(.title2.bold())
                     .monospacedDigit()
                     .foregroundStyle(SettColor.bone)
-                Chart(recent) { entry in
-                    LineMark(x: .value("Date", entry.loggedAt),
-                             y: .value("Weight", displayValue(entry.weightGrams) * (revealed ? 1 : 0)))
-                        .foregroundStyle(SettColor.heroCyan)
-                        .interpolationMethod(.monotone)
-                        .symbol(.circle)
-                        .symbolSize(16)
+                Chart {
+                    ForEach(recent) { entry in
+                        let y = displayValue(entry.weightGrams) * (revealed ? 1 : 0)
+                        AreaMark(x: .value("Date", entry.loggedAt), y: .value("Weight", y))
+                            .foregroundStyle(SettChart.areaFill())
+                            .interpolationMethod(SettChart.interpolation)
+                        LineMark(x: .value("Date", entry.loggedAt), y: .value("Weight", y))
+                            .foregroundStyle(SettColor.heroCyan)
+                            .lineStyle(SettChart.lineStroke)
+                            .interpolationMethod(SettChart.interpolation)
+                    }
+                    // ONE endpoint dot — "you are here" — never per-point symbols.
+                    if let last = recent.last {
+                        PointMark(x: .value("Date", last.loggedAt),
+                                  y: .value("Weight", displayValue(last.weightGrams) * (revealed ? 1 : 0)))
+                            .foregroundStyle(SettColor.heroCyan)
+                            .symbolSize(28)
+                    }
                 }
                 .chartYScale(domain: yDomain(recent))
                 .frame(height: 140)
