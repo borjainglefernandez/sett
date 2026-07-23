@@ -3,9 +3,9 @@ import SwiftData
 
 /// SwiftData bridge for the pure ProgressionEngine: extracts value samples,
 /// computes the derived snapshot, reconciles `BadgeAward` rows (insert newly
-/// earned, soft-delete revoked), refreshes the `SaiyanState` display cache,
-/// and saves. Derived state is never source of truth — every call recomputes
-/// everything from raw data, so the operation is idempotent.
+/// earned — badges are PERMANENT, never revoked once earned), refreshes the
+/// `SaiyanState` display cache, and saves. Everything else is derived and never
+/// source of truth — every call recomputes it from raw data, so it's idempotent.
 @MainActor
 public enum ProgressionReconciler {
 
@@ -64,8 +64,8 @@ public enum ProgressionReconciler {
         for grant in snapshot.badges where grantsByKey[grant.key] == nil {
             grantsByKey[grant.key] = grant
         }
-        // Tombstoned rows, keyed — so a re-earn REVIVES the old row instead of stacking
-        // a new one (revoke → re-earn cycles would otherwise accrete duplicate rows).
+        // Any tombstoned row (from before badges became permanent, or arriving via
+        // sync) is revived rather than duplicated when its badge is granted again.
         var tombstoneByKey: [String: BadgeAward] = [:]
         for award in awards where award.deletedAt != nil && tombstoneByKey[award.badgeKey] == nil {
             tombstoneByKey[award.badgeKey] = award
@@ -89,15 +89,13 @@ public enum ProgressionReconciler {
             }
         }
 
-        // Soft-delete revoked badges (their evidence was edited or deleted).
-        for award in live where grantsByKey[award.badgeKey] == nil {
-            award.deletedAt = now
-            award.updatedAt = now
-            award.needsPush = true
-        }
+        // Badges are PERMANENT: once earned they are never revoked, even if the
+        // evidence is later edited or deleted. A badge whose grant disappears simply
+        // keeps its last-known row (frozen below), rather than being soft-deleted.
 
-        // Refresh drifted grant fields on rows that stay earned (edits can move
-        // the earliest satisfying moment).
+        // Refresh drifted grant fields on rows whose badge is STILL granted (an edit
+        // can move the earliest satisfying moment). A badge no longer granted is left
+        // frozen at its earned values — permanence, not a revoke.
         for award in live {
             guard let grant = grantsByKey[award.badgeKey] else { continue }
             if award.earnedAt != grant.earnedAt

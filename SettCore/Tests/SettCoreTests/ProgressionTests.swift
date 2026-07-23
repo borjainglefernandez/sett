@@ -336,9 +336,9 @@ struct DeterminismTests {
 @Suite("ProgressionReconciler")
 struct ReconcilerTests {
 
-    @Test("Awards are inserted once, then soft-deleted when evidence is removed")
+    @Test("Awards are inserted once and stay PERMANENT even when evidence is removed")
     @MainActor
-    func insertThenRevoke() throws {
+    func insertThenPermanent() throws {
         let container = try ModelContainer.settTest()
         let context = container.mainContext
         let config = try loadConfig()
@@ -371,20 +371,21 @@ struct ReconcilerTests {
             .filter { $0.badgeKey == "ignition" && $0.deletedAt == nil }
         #expect(liveIgnitions.count == 1)
 
-        // Soft-delete the only workout -> the badge's evidence is gone -> revoked.
+        // Remove the only workout -> the engine no longer GRANTS ignition (grants are
+        // derived from live data), but the earned badge is PERMANENT: its row stays live.
         workout.deletedAt = date(2025, 6, 7)
         workout.updatedAt = date(2025, 6, 7)
         try context.save()
-        let revokedSnapshot = try ProgressionReconciler.reconcile(context: context, config: config)
-        #expect(!revokedSnapshot.badges.contains { $0.key == "ignition" })
-        let revoked = try context.fetch(FetchDescriptor<BadgeAward>())
+        let afterSnapshot = try ProgressionReconciler.reconcile(context: context, config: config)
+        #expect(!afterSnapshot.badges.contains { $0.key == "ignition" })   // no live grant
+        let stillThere = try context.fetch(FetchDescriptor<BadgeAward>())
             .filter { $0.badgeKey == "ignition" }
-        #expect(!revoked.isEmpty)
-        #expect(revoked.allSatisfy { $0.deletedAt != nil && $0.needsPush })
+        #expect(stillThere.count == 1)                                     // never duplicated
+        #expect(stillThere.allSatisfy { $0.deletedAt == nil })            // never revoked
 
         // SaiyanState cache was refreshed.
         let state = context.saiyanState()
-        #expect(state.powerLevel == revokedSnapshot.powerLevel)
+        #expect(state.powerLevel == afterSnapshot.powerLevel)
         #expect(state.characterXPJSON == "{}")
     }
 }

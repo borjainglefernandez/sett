@@ -479,11 +479,10 @@ public final class ProgressionStore {
     // Patrons are voices, not parallel ladders: each awakens when the user earns
     // their FIRST badge in that patron's domain (Vego, the starter, was always
     // here). Unlocks are DERIVED from the live BadgeAward ledger on every
-    // recompute — no new SwiftData model, fully retroactive, self-healing when
-    // history changes. Acks are app-side (UserDefaults), mirroring the
-    // Rival-announce template, and deliberately sticky: if the earning badge is
-    // later hard-deleted the patron may re-lock, but replaying the awakening
-    // ceremony on a re-earn would cheapen it — so the ack set is never pruned.
+    // recompute — no new SwiftData model, fully retroactive. Since badges are now
+    // PERMANENT (never revoked), a patron never re-locks once awakened. Acks are
+    // app-side (UserDefaults), mirroring the Rival-announce template, and the ack
+    // set is never pruned so a ceremony can't replay.
 
     private enum PatronKeys {
         static let acknowledged = "sett.patrons.acknowledged"   // [CharacterKey rawValue]
