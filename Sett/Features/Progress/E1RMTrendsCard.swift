@@ -76,13 +76,24 @@ struct E1RMTrendsCard: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)   // "Bulgarian Split Squat" fits the 156pt tile
-            Chart(trend.points) { point in
-                LineMark(x: .value("Date", point.date),
-                         y: .value("e1RM", point.value))
-                    .foregroundStyle(SettColor.heroCyan)
-                    .interpolationMethod(.monotone)
-                    .symbol(.circle)
-                    .symbolSize(16)
+            Chart {
+                ForEach(trend.points) { point in
+                    AreaMark(x: .value("Date", point.date),
+                             y: .value("e1RM", point.value))
+                        .foregroundStyle(SettChart.areaFill())
+                        .interpolationMethod(SettChart.interpolation)
+                    LineMark(x: .value("Date", point.date),
+                             y: .value("e1RM", point.value))
+                        .foregroundStyle(SettColor.heroCyan)
+                        .lineStyle(SettChart.lineStroke)
+                        .interpolationMethod(SettChart.interpolation)
+                }
+                // Only the endpoint is dotted — "where it stands now" — never every point.
+                if let last = trend.points.last {
+                    PointMark(x: .value("Date", last.date), y: .value("e1RM", last.value))
+                        .foregroundStyle(SettColor.heroCyan)
+                        .symbolSize(28)
+                }
             }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)

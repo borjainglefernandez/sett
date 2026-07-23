@@ -540,11 +540,17 @@ public struct ScouterChartStyle: ViewModifier {
     private var xValues: AxisMarkValues { xCount.map { .automatic(desiredCount: $0) } ?? .automatic }
     private var yValues: AxisMarkValues { yCount.map { .automatic(desiredCount: $0) } ?? .automatic }
 
+    /// Vertical (per-category/date) gridlines are chart-junk — drop them; only the
+    /// horizontal Y lines help read magnitude, and even those stay a whisper.
+    var showsXGrid: Bool = false
+
     public func body(content: Content) -> some View {
         content
             .chartXAxis {
                 AxisMarks(values: xValues) { _ in
-                    AxisGridLine().foregroundStyle(SettColor.iron.opacity(0.35))
+                    if showsXGrid {
+                        AxisGridLine().foregroundStyle(SettColor.iron.opacity(0.28))
+                    }
                     AxisValueLabel()
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundStyle(SettColor.ash)
@@ -552,7 +558,7 @@ public struct ScouterChartStyle: ViewModifier {
             }
             .chartYAxis {
                 AxisMarks(values: yValues) { _ in
-                    AxisGridLine().foregroundStyle(SettColor.iron.opacity(0.35))
+                    AxisGridLine().foregroundStyle(SettColor.iron.opacity(0.22))
                     AxisValueLabel()
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundStyle(SettColor.ash)
@@ -562,8 +568,53 @@ public struct ScouterChartStyle: ViewModifier {
 }
 
 public extension View {
-    func scouterChart(xCount: Int? = nil, yCount: Int? = nil) -> some View {
-        modifier(ScouterChartStyle(xCount: xCount, yCount: yCount))
+    func scouterChart(xCount: Int? = nil, yCount: Int? = nil, showsXGrid: Bool = false) -> some View {
+        modifier(ScouterChartStyle(xCount: xCount, yCount: yCount, showsXGrid: showsXGrid))
+    }
+}
+
+// MARK: - Chart mark kit (the ONE visual voice for every chart's data marks)
+
+/// Shared mark vocabulary so every chart in the app reads as one family — the way
+/// `.scouterChart()` already unifies the axes. Bars get rounded data-ends + a
+/// top-lit cyan gradient (depth, no new hue); lines get a 2px round-capped stroke
+/// over a fading cyan area with an emphasized endpoint dot. Colour law holds:
+/// cyan = the metric, gold = PL/PR only, iron = structure. See `.settBar()`.
+public enum SettChart {
+    public static let barCorner: CGFloat = 4
+    public static let lineWidth: CGFloat = 2
+    /// Emphasized-endpoint dot size (the "you are here" marker on a line).
+    public static let endpointSize: CGFloat = 55
+
+    /// Top-lit cyan bar — the default fill; `tint` recolours it (e.g. a muted
+    /// earlier bucket, or crimson for the rival) while keeping the same gradient shape.
+    public static func barFill(_ tint: Color = SettColor.heroCyan) -> LinearGradient {
+        LinearGradient(colors: [tint, tint.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+    }
+    /// Recessed bar for earlier buckets, so the latest one reads as "now".
+    public static let barFillMuted = LinearGradient(
+        colors: [SettColor.heroCyan.opacity(0.5), SettColor.heroCyan.opacity(0.3)],
+        startPoint: .top, endPoint: .bottom)
+    /// The area beneath a line — cyan (or `tint`) fading to nothing.
+    public static func areaFill(_ tint: Color = SettColor.heroCyan) -> LinearGradient {
+        LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.0)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+    /// The standard line stroke — 2px, round caps/joins so smoothed lines read soft.
+    public static let lineStroke = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+    /// The one interpolation for every line: gently smoothed, never jagged.
+    public static let interpolation: InterpolationMethod = .catmullRom
+}
+
+public extension ChartContent {
+    /// The standard sett bar: a rounded 4px data-end and the top-lit cyan gradient
+    /// (or any passed fill — a muted earlier bucket, a status hue). One call so no
+    /// chart re-invents its bar look.
+    func settBar<S: ShapeStyle>(_ fill: S) -> some ChartContent {
+        self.cornerRadius(SettChart.barCorner).foregroundStyle(fill)
+    }
+    func settBar() -> some ChartContent {
+        self.cornerRadius(SettChart.barCorner).foregroundStyle(SettChart.barFill())
     }
 }
 

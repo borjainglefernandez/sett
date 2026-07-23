@@ -38,10 +38,20 @@ struct VolumeChartCard: View {
                 Eyebrow("LAST 8 \(period.rawValue.uppercased())S")
             }
             Chart(points) { point in
+                let isLatest = point.id == points.last?.id
                 BarMark(x: .value("Period", point.label),
                         y: .value("Volume", point.thousands * (revealed ? 1 : 0)))
-                    .foregroundStyle(SettColor.heroCyan)
-                    .cornerRadius(4)
+                    // The latest bucket reads as "now" (full cyan); earlier buckets
+                    // recede, and the current value is direct-labelled above it.
+                    .settBar(isLatest ? SettChart.barFill() : SettChart.barFillMuted)
+                    .annotation(position: .top, alignment: .center, spacing: 3) {
+                        if isLatest && point.thousands > 0 {
+                            Text(WeightText.formatted(point.thousands * 1000, unit: unit))
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.bone)
+                                .fixedSize()
+                        }
+                    }
             }
             .chartXScale(domain: points.map(\.label))
             .chartYAxisLabel("×1,000 \(unit.symbol)")
