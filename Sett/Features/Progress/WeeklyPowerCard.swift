@@ -58,25 +58,16 @@ struct WeeklyPowerCard: View {
     }
 
     private var chart: some View {
-        let half = yHalfRange
         return Chart {
             ForEach(weeks, id: \.weekStart) { week in
-                // Draw only up to the clamped edge — a lone −4,000 deload would otherwise own
-                // the whole scale and flatten every ±200 week into a nub. The true depth is
-                // in the tap callout + the off-scale caret, so nothing is lost.
-                let drawn = max(-half, min(half, week.deltaPL))
+                // Every bar plots at its TRUE height — no clamping. A big deload does
+                // shrink the everyday weeks, but the scale is honest end to end.
                 BarMark(x: .value("Week", week.weekStart, unit: .weekOfYear),
-                        y: .value("Change", drawn * (revealed ? 1 : 0)))
+                        y: .value("Change", week.deltaPL * (revealed ? 1 : 0)))
                     // Kit bar: rounded 4px data-end + the top-lit gain/dip gradient. The latest
                     // week reads at full strength, earlier weeks recede to a muted wash of the
                     // SAME hue — "now vs history" without flattening the receipt-lever palette.
                     .settBar(barFill(for: week.deltaPL, isLatest: week.weekStart == weeks.last?.weekStart))
-                    // A clamped week wears a bare off-scale caret (no number) so it still
-                    // reads as "deeper than the frame"; the value is on tap.
-                    .annotation(position: week.deltaPL >= 0 ? .top : .bottom, spacing: 1,
-                                overflowResolution: .init(x: .fit, y: .fit)) {
-                        clampCaret(week.deltaPL, half: half)
-                    }
             }
             // On-tap readout: a hairline rule + a pill naming the week and its exact ΔPL.
             if let selected = selectedChange {
@@ -89,7 +80,7 @@ struct WeeklyPowerCard: View {
                     }
             }
         }
-        .chartYScale(domain: -half...half)
+        .chartYScale(domain: yDomain)
         .chartXSelection(value: $selectedWeek)
         .chartYAxisLabel("Δ PL")
         .frame(height: 150)
@@ -148,32 +139,15 @@ struct WeeklyPowerCard: View {
         return SettChart.barFill(isLatest ? tint : tint.opacity(0.5))
     }
 
-    /// Half-height of the clamped y-domain. Weekly deltas run from tiny ±150 build-weeks
-    /// to a lone −4,000 deload; auto-scaling to that outlier flattens every normal week.
-    /// Anchor the frame to ~1.5× the median absolute week so the everyday cadence fills it,
-    /// floored at 300 so a calm stretch of tiny weeks still reads (outliers break past it).
-    private var yHalfRange: Int {
-        let magnitudes = weeks.map { abs($0.deltaPL) }.sorted()
-        guard !magnitudes.isEmpty else { return 300 }
-        let mid = magnitudes.count / 2
-        let median = magnitudes.count.isMultiple(of: 2)
-            ? Double(magnitudes[mid - 1] + magnitudes[mid]) / 2
-            : Double(magnitudes[mid])
-        return max(300, Int((median * 1.5).rounded()))
-    }
-
-    /// A clamped bar's off-scale caret — points past the frame edge (no number now;
-    /// the value is on tap), so a deep deload still reads as "deeper than shown".
-    /// Colour tracks the bar, so a broken decline stays in the negative hue.
-    @ViewBuilder
-    private func clampCaret(_ delta: Int, half: Int) -> some View {
-        if abs(delta) > half {
-            Text("‸")
-                .font(.system(size: 10, weight: .black))
-                .rotationEffect(.degrees(delta < 0 ? 180 : 0))
-                .foregroundStyle(barColor(delta))
-                .fixedSize()
-        }
+    /// The y-domain spans the true data extremes (0 always in view so the baseline
+    /// shows), padded ~12% so the tallest gain / deepest dip doesn't kiss the frame.
+    /// No clamping: every bar plots at full height.
+    private var yDomain: ClosedRange<Double> {
+        let deltas = weeks.map(\.deltaPL)
+        let lo = Double(min(0, deltas.min() ?? 0))
+        let hi = Double(max(0, deltas.max() ?? 0))
+        let pad = max(50, (max(hi, -lo)) * 0.12)
+        return (lo - pad)...(hi + pad)
     }
 
     private func signed(_ value: Int) -> String {
@@ -188,10 +162,7 @@ struct WeeklyPowerCard: View {
     private var accessibilitySummary: String {
         let up = weeks.filter { $0.deltaPL > 0 }.count
         var summary = "\(weeks.count) weeks, \(up) up. Cadence \(signed(cadence)) power level per week."
-        // The chart clamps outliers to keep the everyday range legible, so name the extremes
-        // here — otherwise a VoiceOver read would lose the true depth of a clamped deload.
-        if let peak = weeks.map(\.deltaPL).max(), let trough = weeks.map(\.deltaPL).min(),
-           max(abs(peak), abs(trough)) > yHalfRange {
+        if let peak = weeks.map(\.deltaPL).max(), let trough = weeks.map(\.deltaPL).min(), peak != trough {
             summary += " Range \(signed(trough)) to \(signed(peak))."
         }
         return summary
