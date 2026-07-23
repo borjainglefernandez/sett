@@ -337,6 +337,28 @@ public final class WorkoutSessionStore {
         Haptics.selection()
     }
 
+    /// Correct a finished workout's end time (the ENDED clock-out) — this is how the
+    /// duration gets fixed. Clamped to never precede the start, so duration can't go
+    /// negative. No recompute needed: scoring keys off startedAt and per-set
+    /// timestamps, never endedAt beyond "is this workout finished". Guarded so it can
+    /// never turn an ongoing workout into a finished one from here.
+    public func setEndDate(_ date: Date, for workout: Workout) {
+        guard workout.endedAt != nil else { return }
+        workout.endedAt = max(date, workout.startedAt)
+        touchAndSave(workout)
+        Haptics.selection()
+    }
+
+    /// Set a finished workout's bodyweight snapshot in grams (nil clears it). Callers
+    /// should follow with `recomputeAfterCorrection` — bodyweight is the effective load
+    /// for bodyweight-equipment sets, so changing it moves their scored output. Clamped
+    /// to the bodyweight logger's sane range.
+    public func setBodyweight(_ grams: Int?, for workout: Workout) {
+        workout.bodyweightGrams = grams.map { min(300_000, max(20_000, $0)) }
+        touchAndSave(workout)
+        Haptics.selection()
+    }
+
     /// Soft-delete a logged set (a fat-fingered 500 lb entry poisoned ghost autofill
     /// and the power level forever with no way to remove it).
     public func deleteSet(_ set: SetEntry) {

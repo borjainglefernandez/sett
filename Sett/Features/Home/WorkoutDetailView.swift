@@ -17,6 +17,11 @@ struct WorkoutDetailView: View {
     /// celebrates, surfaced here where the user relives the workout.
     @Query private var badgeAwards: [BadgeAward]
 
+    /// Most-recent-first weigh-ins — used only to seed a sensible bodyweight when a
+    /// session that never captured one gets a value added in edit mode.
+    @Query(sort: [SortDescriptor(\BodyweightEntry.loggedAt, order: .reverse)])
+    private var bodyweightEntries: [BodyweightEntry]
+
     init(workout: Workout) {
         self.workout = workout
         let wid = workout.id
@@ -31,6 +36,7 @@ struct WorkoutDetailView: View {
     @State private var isPickingGym = false
     @State private var isRenaming = false
     @State private var isEditingNotes = false
+    @State private var isTypingBodyweight = false
     /// Net vs the previous same-exercise sessions — the same readout the history rows
     /// wear, so the detail answers "did I progress?" without going back.
     @State private var net: NetSummary?
@@ -91,6 +97,17 @@ struct WorkoutDetailView: View {
                 session.setWorkoutNotes(text, for: workout)
             }
         }
+        .sheet(isPresented: $isTypingBodyweight) {
+            NumericPadSheet(title: "Bodyweight (\(services.settings.unit.symbol))",
+                            initialText: BodyweightFormat.value(
+                                grams: workout.bodyweightGrams ?? seedBodyweightGrams,
+                                unit: services.settings.unit),
+                            keyboard: .decimalPad) { text in
+                let value = Double(text.replacingOccurrences(of: ",", with: ".")) ?? 0
+                guard value > 0 else { return }
+                setBodyweight(Units.grams(fromDisplay: value, unit: services.settings.unit))
+            }
+        }
     }
 
     /// A finished-workout correction should move the power level now, not on some later
@@ -111,6 +128,7 @@ struct WorkoutDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             if editing { titleRow }
             dateRow
+            if editing { endedRow }
             if let net, !workout.isCasual, !net.isNew {
                 HStack(spacing: 8) {
                     Eyebrow("NET VS LAST")
@@ -150,12 +168,13 @@ struct WorkoutDetailView: View {
                             .foregroundStyle(SettColor.ash)
                     }
                 }
-                if let bodyweight = workout.bodyweightGrams {
+                if !editing, let bodyweight = workout.bodyweightGrams {
                     stat(BodyweightFormat.valueWithUnit(grams: bodyweight,
                                                         unit: services.settings.unit),
                          caption: "bodyweight")
                 }
             }
+            if editing { bodyweightRow }
             locationRow
             if editing { casualToggle }
         }
@@ -229,6 +248,81 @@ struct WorkoutDetailView: View {
             Text(workout.startedAt.formatted(date: .complete, time: .shortened))
                 .font(.footnote)
                 .foregroundStyle(SettColor.ash)
+        }
+    }
+
+    /// End time — the session's clock-out, shown only in edit mode (the duration stat
+    /// carries it read-only). Constrained to ≥ the start so duration never goes
+    /// negative; moving it is how a wrong duration gets corrected. The start's own
+    /// picker (dateRow) shifts the end with it, so the two stay ordered either way.
+    private var endedRow: some View {
+        HStack {
+            Eyebrow("ENDED")
+            Spacer()
+            DatePicker("Workout end time",
+                       selection: Binding(
+                           get: { workout.endedAt ?? workout.startedAt },
+                           set: { date in
+                               withAnimation(.snappy) {
+                                   session.setEndDate(date, for: workout)
+                               }
+                           }),
+                       in: workout.startedAt...,
+                       displayedComponents: [.date, .hourAndMinute])
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .tint(SettColor.heroCyan)
+        }
+    }
+
+    /// Bodyweight snapshot — the effective load for bodyweight exercises, so it's
+    /// correctable here. Empty offers "Add bodyweight" (seeded from the latest weigh-in);
+    /// once set it's the log sheet's ±0.1-unit stepper with tap-to-type.
+    @ViewBuilder
+    private var bodyweightRow: some View {
+        HStack {
+            Eyebrow("BODYWEIGHT")
+            Spacer(minLength: 12)
+            if let grams = workout.bodyweightGrams {
+                ChamberStepControl(
+                    text: BodyweightFormat.valueWithUnit(grams: grams, unit: services.settings.unit),
+                    onDecrement: { setBodyweight(grams - bodyweightStepGrams) },
+                    onIncrement: { setBodyweight(grams + bodyweightStepGrams) },
+                    onTapValue: { isTypingBodyweight = true })
+                    .fixedSize(horizontal: true, vertical: false)
+            } else {
+                Button { setBodyweight(seedBodyweightGrams) } label: {
+                    HStack(spacing: 6) {
+                        Label("Add bodyweight", systemImage: "scalemass")
+                            .font(.footnote)
+                            .foregroundStyle(SettColor.heroCyan)
+                        Image(systemName: "plus")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(SettColor.iron)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add bodyweight")
+            }
+        }
+    }
+
+    /// 0.1 kg / 0.1 lb per tap, in grams — the bodyweight logger's step.
+    private var bodyweightStepGrams: Int { services.settings.unit == .kg ? 100 : 45 }
+
+    /// Seed for a first bodyweight value: the most recent weigh-in, else the engine's
+    /// neutral fallback so the stepper never starts at an absurd number.
+    private var seedBodyweightGrams: Int {
+        bodyweightEntries.first { $0.deletedAt == nil }?.weightGrams ?? LoadMath.defaultBodyweightGrams
+    }
+
+    /// Persist a bodyweight change and re-score — bodyweight is the effective load for
+    /// bodyweight-equipment sets, so a correction moves their output (and the net readout).
+    private func setBodyweight(_ grams: Int?) {
+        withAnimation(.snappy) {
+            session.setBodyweight(grams, for: workout)
+            recomputeAfterCorrection()
         }
     }
 
