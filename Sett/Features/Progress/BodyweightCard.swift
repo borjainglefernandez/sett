@@ -14,24 +14,50 @@ struct BodyweightCard: View {
     /// One-time on-appear grow: the line plots at zero until this flips.
     @State private var revealed = false
     @State private var isShowingEntries = false
+    /// The window the chart covers — 90 days by default, up to all-time.
+    @State private var range: BodyweightRange = .d90
 
-    /// Last 90 days, oldest first (chart order).
+    /// Which window the chart shows. `days == nil` ⇒ every weigh-in ever.
+    enum BodyweightRange: String, CaseIterable, Identifiable {
+        case d90, y1, all
+        var id: String { rawValue }
+        var days: Int? { switch self { case .d90: 90; case .y1: 365; case .all: nil } }
+        var chip: String { switch self { case .d90: "90D"; case .y1: "1Y"; case .all: "ALL" } }
+        var spoken: String { switch self { case .d90: "last 90 days"; case .y1: "last year"; case .all: "all time" } }
+    }
+
+    /// Entries inside the selected window, oldest first (chart order).
     private var recent: [BodyweightEntry] {
-        guard let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: .now) else { return [] }
-        return entries
-            .filter { $0.deletedAt == nil && $0.loggedAt >= cutoff }
-            .sorted { $0.loggedAt < $1.loggedAt }
+        let live = entries.filter { $0.deletedAt == nil }
+        let windowed: [BodyweightEntry]
+        if let days = range.days, let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: .now) {
+            windowed = live.filter { $0.loggedAt >= cutoff }
+        } else {
+            windowed = live
+        }
+        return windowed.sorted { $0.loggedAt < $1.loggedAt }
     }
 
     var body: some View {
         let recent = recent
-        Button {
-            isShowingEntries = true
-        } label: {
-            cardBody(recent)
+        VStack(alignment: .leading, spacing: 12) {
+            // Title + range switcher live OUTSIDE the tap area, so picking a window
+            // never also opens the entry list.
+            HStack {
+                CardTitle("Bodyweight")
+                Spacer()
+                rangePicker
+            }
+            Button {
+                isShowingEntries = true
+            } label: {
+                chartStats(recent)
+            }
+            .buttonStyle(PressableSlabStyle(haptic: .light))
+            .accessibilityHint("Opens the bodyweight entry list")
         }
-        .buttonStyle(PressableSlabStyle(haptic: .light))
-        .accessibilityHint("Opens the bodyweight entry list")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settCard()
         .onAppear {
             if reduceMotion {
                 revealed = true
@@ -44,12 +70,32 @@ struct BodyweightCard: View {
         }
     }
 
-    private func cardBody(_ recent: [BodyweightEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                CardTitle("Bodyweight")
-                Eyebrow("LAST 90 DAYS")
+    /// The compact 90D / 1Y / ALL window switcher.
+    private var rangePicker: some View {
+        HStack(spacing: 4) {
+            ForEach(BodyweightRange.allCases) { option in
+                Button {
+                    withAnimation(.snappy) { range = option }
+                    Haptics.selection()
+                } label: {
+                    Text(option.chip)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(range == option ? SettColor.etch : SettColor.ash)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(range == option ? AnyShapeStyle(SettColor.heroCyan)
+                                                    : AnyShapeStyle(SettColor.cardNested),
+                                    in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.spoken)
+                .accessibilityAddTraits(range == option ? [.isSelected] : [])
             }
+        }
+    }
+
+    private func chartStats(_ recent: [BodyweightEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             if let latest = recent.last {
                 Text(BodyweightFormat.valueWithUnit(grams: latest.weightGrams, unit: unit))
                     .font(.title2.bold())
@@ -86,7 +132,7 @@ struct BodyweightCard: View {
                 .scouterChart(xCount: 4, yCount: 4)
                 .opacity(revealed ? 1 : 0)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Bodyweight, last 90 days")
+                .accessibilityLabel("Bodyweight, \(range.spoken)")
                 .accessibilityValue(accessibilitySummary(recent, latest: latest))
                 if let footnote = minMaxFootnote(recent) {
                     Text(footnote)
@@ -103,7 +149,6 @@ struct BodyweightCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .settCard()
         .contentShape(Rectangle())
     }
 
@@ -115,8 +160,8 @@ struct BodyweightCard: View {
         let deltaGrams = latest.weightGrams - first.weightGrams
         let dir = deltaGrams > 0 ? "up" : (deltaGrams < 0 ? "down" : "no change")
         let deltaText = BodyweightFormat.value(grams: abs(deltaGrams), unit: unit)
-        return deltaGrams == 0 ? "\(now), \(dir) over 90 days"
-            : "\(now), \(dir) \(deltaText) \(unit.symbol) over 90 days"
+        return deltaGrams == 0 ? "\(now), \(dir) over the \(range.spoken)"
+            : "\(now), \(dir) \(deltaText) \(unit.symbol) over the \(range.spoken)"
     }
 
     private func displayValue(_ grams: Int) -> Double {
