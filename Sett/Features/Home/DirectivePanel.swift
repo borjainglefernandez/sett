@@ -253,7 +253,7 @@ private struct ClaimCapsule: View {
         .opacity(reduceMotion ? 1 : (pulsing ? 1 : 0.55))
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+            withAnimation(.easeOut(duration: 0.55)) {
                 pulsing = true
             }
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import SettCore
 
 // MARK: - Weekly volume vs. the hypertrophy landmarks (the prescriptive lens)
@@ -27,6 +28,8 @@ struct VolumeLandmarksCard: View {
     var projectedRemaining: [Muscle: Int] = [:]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppServices.self) private var services
+    @Environment(\.modelContext) private var modelContext
     /// One-time on-appear grow: bars render at zero width until this flips.
     @State private var revealed = false
     @State private var showingExplainer = false
@@ -39,6 +42,7 @@ struct VolumeLandmarksCard: View {
         /// Planned-but-not-yet-logged sets still scheduled this week (`.week` only).
         let projected: Int
         let landmarks: VolumeLandmarks?
+        let isTracked: Bool
         var id: Muscle { muscle }
     }
 
@@ -83,15 +87,25 @@ struct VolumeLandmarksCard: View {
         let weeks = weeksInPeriod
         // Projection only rides the week lens; longer windows pass `[:]` anyway.
         let projected = period == .week ? projectedRemaining : [:]
-        var rows = Muscle.volumeGroups.map {
+        let tracked = services.settings.trackedMuscleGroups
+        var rows = Muscle.volumeGroups.filter(tracked.contains).map {
             GroupRow(muscle: $0, sets: counts[$0] ?? 0, projected: projected[$0] ?? 0,
-                     landmarks: VolumeLandmarks.landmarks(for: $0).map { scaled($0, by: weeks) })
+                     landmarks: VolumeLandmarks.landmarks(for: $0).map { scaled($0, by: weeks) },
+                     isTracked: true)
+        }
+        // Work is never hidden: an opted-out group with logged effective volume stays
+        // visible in a quiet second block, but leaves the growth-zone denominator.
+        rows += Muscle.volumeGroups.filter { !tracked.contains($0) && (counts[$0] ?? 0) > 0 }.map {
+            GroupRow(muscle: $0, sets: counts[$0] ?? 0, projected: 0,
+                     landmarks: VolumeLandmarks.landmarks(for: $0).map { scaled($0, by: weeks) },
+                     isTracked: false)
         }
         for muscle in Muscle.allCases where VolumeLandmarks.landmarks(for: muscle) == nil {
             let sets = counts[muscle] ?? 0
             let proj = projected[muscle] ?? 0
             if sets > 0 || proj > 0 {
-                rows.append(GroupRow(muscle: muscle, sets: sets, projected: proj, landmarks: nil))
+                rows.append(GroupRow(muscle: muscle, sets: sets, projected: proj,
+                                     landmarks: nil, isTracked: false))
             }
         }
         return rows
@@ -220,6 +234,17 @@ struct VolumeLandmarksCard: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    if !row.isTracked && (index == 0 || rows[index - 1].isTracked) {
+                        HStack(spacing: 8) {
+                            Rectangle().fill(SettColor.cardBorder).frame(height: 1)
+                            Text("NOT TRACKED")
+                                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                .kerning(1)
+                                .foregroundStyle(SettColor.iron)
+                            Rectangle().fill(SettColor.cardBorder).frame(height: 1)
+                        }
+                        .accessibilityHidden(true)
+                    }
                     groupRow(row, index: index)
                 }
             }
@@ -286,7 +311,22 @@ struct VolumeLandmarksCard: View {
         // Zero-set groups the user has landmarks for stay on the card at reduced
         // opacity: the gap is visible, but quiet — never a red flag.
         .opacity(zone == .rest ? 0.45 : 1)
+        .opacity(row.isTracked ? 1 : 0.38)
         .frame(minHeight: 16)
+        .contextMenu {
+            if row.isTracked, Muscle.volumeGroups.contains(row.muscle) {
+                Button {
+                    if services.settings.setMuscle(row.muscle, tracked: false) == nil {
+                        services.progression.invalidate(context: modelContext)
+                        Haptics.selection()
+                    }
+                } label: {
+                    Label("Stop tracking \(row.muscle.displayName.lowercased())",
+                          systemImage: "eye.slash")
+                }
+                .disabled(!services.settings.canStopTracking(row.muscle))
+            }
+        }
     }
 
     /// The banded track: cardNested base, an iron floor→ceiling band (structure,
@@ -431,8 +471,9 @@ struct VolumeLandmarksCard: View {
     /// "6 of 10 groups in the growth zone" — the denominator is every landmark
     /// group, not just the trained ones, so the summary carries the gaps too.
     private func footerText(_ rows: [GroupRow]) -> String {
-        let inZone = rows.filter { zone(for: $0) == .sweet }.count
-        return "\(inZone) of \(Muscle.volumeGroups.count) groups in the growth zone"
+        let tracked = rows.filter(\.isTracked)
+        let inZone = tracked.filter { zone(for: $0) == .sweet }.count
+        return "\(inZone) of \(tracked.count) groups in the growth zone"
     }
 
     /// Spoken lede — matches the eyebrow so VoiceOver reads the same lens the
@@ -454,6 +495,7 @@ struct VolumeLandmarksCard: View {
         }
         let parts = active.map { row in
             "\(row.muscle.displayName) \(row.sets)\(zonePhrase(zone(for: row)))"
+                + (row.isTracked ? "" : ", not tracked")
         }
         let projectionNote = hasProjection ? " Your plan projects more sets still to come this week." : ""
         return "\(spokenLede): " + parts.joined(separator: ", ")

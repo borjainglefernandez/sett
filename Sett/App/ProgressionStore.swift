@@ -10,6 +10,28 @@ import SettCore
 public final class ProgressionStore {
     public private(set) var snapshot: ProgressionSnapshot?
     public private(set) var config: ProgressionConfig?
+    /// The most recent refresh failure. A failed refresh never clears `snapshot`, so
+    /// every surface can keep presenting the last coherent reading while a later
+    /// invalidation retries the calculation.
+    public private(set) var lastRecomputeErrorMessage: String?
+    /// Advances once whenever a newly reconciled, internally coherent snapshot is
+    /// published. Views can key small presentation caches to this scalar instead of
+    /// comparing or re-extracting the complete history arrays.
+    public private(set) var snapshotRevision: UInt64 = 0
+    /// The resolved weekly commitment used by the snapshot/streak surfaces. It is
+    /// captured with the same revision so Power does not maintain duplicate Goal and
+    /// Routine queries merely to rediscover this value during rendering.
+    public private(set) var plannedDaysPerWeek: Int = 3
+    private let settings: UserSettingsStore?
+    private var rivalState: RivalState?
+    private var rivalContext: ModelContext?
+    private var requestedRevision: UInt64 = 1
+    private var completedRevision: UInt64 = 0
+    private var pendingRecomputeTask: Task<Void, Never>?
+    private var progressionCalendar: Calendar = .settISO()
+    private static var canonicalTimeZone: TimeZone = .current
+    private var cachedRivalPace = 0
+    private var cachedRivalHasTrend = false
 
     public var snapshotPowerLevel: Int { snapshot?.powerLevel ?? 0 }
 
@@ -18,8 +40,9 @@ public final class ProgressionStore {
     /// pure function of history and backfills retroactively.
     public var powerLevelHistory: [PLPoint] { snapshot?.powerLevelHistory ?? [] }
 
-    /// What the CURRENT power level is made of — its strength / volume / streak-bonus
-    /// pieces. nil until there's a real PL to decompose (or before config loads).
+    /// What the CURRENT power level is made of. Strength and volume already include
+    /// the consistency multiplier; `streakBonusPL` explains the included lift and is
+    /// not a third value to add. nil until there's a real PL (or before config loads).
     public var powerLevelComposition: PLComposition? {
         guard let snapshot, snapshot.powerLevel > 0, let config else { return nil }
         return PowerLevelBreakdown.composition(
@@ -38,7 +61,7 @@ public final class ProgressionStore {
         guard let config else { return nil }
         let history = powerLevelHistory
         guard history.count >= 2, let latest = history.last else { return nil }
-        let cal = Calendar.current
+        let cal = progressionCalendar
         let cutoff = cal.date(byAdding: .day, value: -days, to: cal.startOfDay(for: .now)) ?? .now
         let baseline = history.last { $0.date <= cutoff } ?? history[0]
         guard baseline.date != latest.date else { return nil }
@@ -46,38 +69,132 @@ public final class ProgressionStore {
     }
 
     /// ISO calendar (Monday weeks) so the weekly buckets match the streak engine.
-    private static let isoWeekCalendar: Calendar = {
-        var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = .current
-        return cal
-    }()
-
     /// The PL change per ISO week over the trailing `weeks` — the week-by-week rhythm
     /// of the climb (rest weeks read as a flat 0). Derived from powerLevelHistory, so
     /// it stays retroactive and needs no stored series.
     public func powerLevelWeeklyChanges(weeks: Int = 12) -> [WeeklyPLChange] {
         PowerLevelBreakdown.weeklyChanges(history: powerLevelHistory,
-                                          calendar: Self.isoWeekCalendar, weeks: weeks)
+                                          calendar: progressionCalendar, weeks: weeks)
     }
 
-    public init() {
-        self.config = try? ProgressionConfig.load()
+    public init(settings: UserSettingsStore? = nil) {
+        self.settings = settings
+        do {
+            self.config = try ProgressionConfig.load()
+        } catch {
+            self.config = nil
+            self.lastRecomputeErrorMessage = String(describing: error)
+        }
     }
 
+    /// Force a fresh reading now. Mutation paths that require the result in the same
+    /// transaction (for example finishing a workout) use this API.
     public func recompute(context: ModelContext) {
+        pendingRecomputeTask?.cancel()
+        pendingRecomputeTask = nil
+        requestedRevision &+= 1
+        performRecompute(context: context, revision: requestedRevision)
+    }
+
+    /// Refresh only when no successful snapshot exists or a mutation invalidated it.
+    /// Long-lived tabs use this on entry so selecting Power/Progress does not repeat
+    /// the launch-time full-history reconciliation.
+    public func recomputeIfNeeded(context: ModelContext) {
+        guard snapshot == nil || completedRevision != requestedRevision else { return }
+        pendingRecomputeTask?.cancel()
+        pendingRecomputeTask = nil
+        performRecompute(context: context, revision: requestedRevision)
+    }
+
+    /// Mark progression inputs dirty and coalesce same-run-loop mutation bursts into
+    /// one reconciliation. The revision check prevents an older cancelled task from
+    /// publishing after a newer invalidation.
+    public func invalidate(context: ModelContext) {
+        requestedRevision &+= 1
+        let revision = requestedRevision
+        pendingRecomputeTask?.cancel()
+        pendingRecomputeTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled,
+                  revision == self.requestedRevision else { return }
+            self.pendingRecomputeTask = nil
+            self.performRecompute(context: context, revision: revision)
+        }
+    }
+
+    private func performRecompute(context: ModelContext, revision: UInt64) {
         guard let config else { return }
-        // Pass the rival high-water mark so the rival-facing badges (Rival Slayer,
-        // Singularity Witnessed) grant through the same config path. It's updated
-        // below in recordHighestSeenRivalForm(), so a form just beaten this recompute
-        // lands the badge on the next — acceptable for a milestone.
-        snapshot = try? ProgressionReconciler.reconcile(context: context, config: config,
-                                                        highestSeenRivalForm: highestSeenRivalForm)
-        refreshUnlockedPatrons(context: context)
-        seedPatronAcknowledgedIfNeeded()
-        recordWeeklyPLSample()
+        configureProgressionCalendar(context: context)
+        prepareRivalState(context: context)
+        let evaluatedForm = highestSeenRivalForm
+        let evaluatedCycles = max(0, rivalCycle - 1)
+        let planTarget = resolvedPlanTarget(context: context)
+        do {
+            // Publish only a complete reconciliation. In particular, never replace a
+            // valid snapshot with nil because a transient fetch/save failed.
+            snapshot = try reconcileSnapshot(context: context, config: config,
+                                              highestSeenRivalForm: evaluatedForm,
+                                              rivalCyclesCompleted: evaluatedCycles,
+                                              plannedDaysPerWeek: planTarget)
+            plannedDaysPerWeek = planTarget
+            snapshotRevision &+= 1
+            lastRecomputeErrorMessage = nil
+        } catch {
+            lastRecomputeErrorMessage = String(describing: error)
+            return
+        }
         advanceRival()
         recordHighestSeenRivalForm()
+        // Capture both closes after a possible surge/rebirth so the historical rival
+        // line preserves what the user actually faced at this week's close.
+        recordWeeklyPLSample()
+        // Rival transitions are born during this recompute. Reconcile once more only
+        // when one moved so Rival Slayer / Singularity Witnessed join the same finish
+        // ceremony instead of waiting for another workout or app launch.
+        let liveCycles = max(0, rivalCycle - 1)
+        if highestSeenRivalForm != evaluatedForm || liveCycles != evaluatedCycles {
+            do {
+                snapshot = try reconcileSnapshot(context: context, config: config,
+                                                  highestSeenRivalForm: highestSeenRivalForm,
+                                                  rivalCyclesCompleted: liveCycles,
+                                                  plannedDaysPerWeek: planTarget)
+            } catch {
+                // The first pass is still coherent and remains visible. Leave this
+                // revision unresolved so the next tab entry/invalidation retries.
+                lastRecomputeErrorMessage = String(describing: error)
+                return
+            }
+        }
+        refreshUnlockedPatrons(context: context)
+        seedPatronAcknowledgedIfNeeded()
         seedFormBaselineIfNeeded()
+        do {
+            try context.save()
+            completedRevision = revision
+        } catch {
+            lastRecomputeErrorMessage = String(describing: error)
+        }
+    }
+
+    private func reconcileSnapshot(context: ModelContext, config: ProgressionConfig,
+                                   highestSeenRivalForm: Int,
+                                   rivalCyclesCompleted: Int,
+                                   plannedDaysPerWeek: Int) throws -> ProgressionSnapshot {
+        try ProgressionReconciler.reconcile(
+            context: context, config: config,
+            highestSeenRivalForm: highestSeenRivalForm,
+            rivalCyclesCompleted: rivalCyclesCompleted,
+            trackedMuscleGroups: settings?.trackedMuscleGroups ?? Set(Muscle.volumeGroups),
+            muscleUntrackedSince: settings?.muscleUntrackedSince ?? [:],
+            plannedDaysPerWeek: plannedDaysPerWeek)
+    }
+
+    private func configureProgressionCalendar(context: ModelContext) {
+        let state = context.saiyanState()
+        let timeZone = state.progressionTimeZoneIdentifier
+            .flatMap(TimeZone.init(identifier:)) ?? .current
+        progressionCalendar = .settISO(timeZone: timeZone)
+        Self.canonicalTimeZone = timeZone
     }
 
     /// The USER's transformation frame (cast collapse: per-character tiers are gone;
@@ -90,7 +207,7 @@ public final class ProgressionStore {
     //
     // "He never trains, he responds." The engine hands us an absence-frozen, pace-aware
     // BASELINE (snapshot.rivalPL) and the qualifying day-starts; the STORE owns the
-    // per-cycle form machine — a real three-climb race — persisted in UserDefaults:
+    // per-cycle form machine — a real three-climb race — persisted in SwiftData:
     //   • Each form has a base PL (formStartPL) and a growth clock (formStartDate). His
     //     effective PL creeps up daily, but only across weeks the user actually trained.
     //   • Out-climb the current form and Vexeth SURGES: his base leaps ~6% clear of the
@@ -119,18 +236,92 @@ public final class ProgressionStore {
         static let startPL = "sett.rival.startPL"
         static let weeklyGrowth = "sett.rival.weeklyGrowth"
         static let cycleStart = "sett.rival.cycleStart"
+
+        static let migrated: [String] = [cycle, currentForm, formStartPL, formStartDate,
+                                         formReveal, announce, highestSeenForm, plHistory,
+                                         startPL, weeklyGrowth, cycleStart]
     }
 
-    public var rivalCycle: Int { max(1, UserDefaults.standard.integer(forKey: RivalKeys.cycle)) }
+    /// Resolve the same current weekly ask used by Home: frequency goal first;
+    /// in weekday mode the union of scheduled days caps it; otherwise the default is 3.
+    private func resolvedPlanTarget(context: ModelContext) -> Int {
+        let goals = (try? context.fetch(FetchDescriptor<Goal>())) ?? []
+        let goal = goals
+            .filter { $0.deletedAt == nil && $0.isActive && $0.kind == .frequency }
+            .sorted {
+                if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            .first?.targetValue ?? 3
+        guard settings?.scheduleMode == .weekday else { return max(1, min(7, goal)) }
+        let routines = (try? context.fetch(FetchDescriptor<Routine>())) ?? []
+        let mask = routines.filter { $0.deletedAt == nil && !$0.isArchived }
+            .reduce(0) { $0 | $1.daysOfWeekMask }
+        let scheduled = mask.nonzeroBitCount
+        return max(1, min(7, scheduled > 0 ? min(goal, scheduled) : goal))
+    }
+
+    /// One-shot migration of every legacy rival/defaults field into the SwiftData
+    /// singleton. Defaults are cleared only after the row saves successfully.
+    private func prepareRivalState(context: ModelContext) {
+        let state = context.rivalState()
+        rivalState = state
+        rivalContext = context
+        guard !state.migratedLegacyDefaults else {
+            refreshRivalPaceCache()
+            return
+        }
+
+        let defaults = UserDefaults.standard
+        let cycle = max(1, defaults.integer(forKey: RivalKeys.cycle))
+        state.cycle = cycle
+        state.currentForm = max(1, defaults.integer(forKey: RivalKeys.currentForm))
+        state.highestSeenForm = max(1, defaults.integer(forKey: RivalKeys.highestSeenForm))
+        state.pendingFormReveal = {
+            let value = defaults.integer(forKey: RivalKeys.formReveal)
+            return (value == 2 || value == 3) ? value : nil
+        }()
+        state.rebirthAnnounce = defaults.bool(forKey: RivalKeys.announce)
+
+        if defaults.object(forKey: RivalKeys.formStartPL) != nil {
+            state.formStartPL = defaults.integer(forKey: RivalKeys.formStartPL)
+            state.formStartDate = defaults.object(forKey: RivalKeys.formStartDate) as? Date
+        } else if cycle > 1, defaults.object(forKey: RivalKeys.startPL) != nil {
+            state.formStartPL = defaults.integer(forKey: RivalKeys.startPL)
+            state.formStartDate = defaults.object(forKey: RivalKeys.cycleStart) as? Date
+            state.currentForm = 1
+        }
+        state.weeklyPLHistory = defaults.dictionary(forKey: RivalKeys.plHistory) as? [String: Int] ?? [:]
+        state.migratedLegacyDefaults = true
+        state.updatedAt = .now
+        state.needsPush = true
+
+        do {
+            try context.save()
+            for key in RivalKeys.migrated { defaults.removeObject(forKey: key) }
+        } catch {
+            state.migratedLegacyDefaults = false
+        }
+        refreshRivalPaceCache()
+    }
+
+    private func touchRivalState() {
+        rivalState?.updatedAt = .now
+        rivalState?.needsPush = true
+        if let rivalContext { try? rivalContext.save() }
+        bumpRivalStateVersion()
+    }
+
+    public var rivalCycle: Int { max(1, rivalState?.cycle ?? 1) }
 
     /// True right after a rebirth until the UI acknowledges it.
     public var rivalRebirthAnnounce: Bool {
-        UserDefaults.standard.bool(forKey: RivalKeys.announce)
+        rivalState?.rebirthAnnounce ?? false
     }
 
     public func acknowledgeRivalRebirth() {
-        UserDefaults.standard.set(false, forKey: RivalKeys.announce)
-        bumpRivalStateVersion()
+        rivalState?.rebirthAnnounce = false
+        touchRivalState()
     }
 
     /// Vexeth's live PL and current form — the app-side authority for every rival
@@ -141,75 +332,88 @@ public final class ProgressionStore {
     /// `advanceRival()` during recompute.
     public var effectiveRival: (pl: Int, form: Int) {
         _ = rivalStateVersion   // observation hook
-        let defaults = UserDefaults.standard
         let startPL = (config?.rival["startPL"] as? Int) ?? 0
         guard let snapshot else { return (startPL, 1) }
-        guard defaults.object(forKey: RivalKeys.formStartPL) != nil,
-              let formStartDate = defaults.object(forKey: RivalKeys.formStartDate) as? Date else {
+        guard let state = rivalState, state.formStartPL > 0,
+              let formStartDate = state.formStartDate else {
             return (snapshot.rivalPL, snapshot.rivalForm)
         }
-        let base = defaults.integer(forKey: RivalKeys.formStartPL)
-        let form = max(1, defaults.integer(forKey: RivalKeys.currentForm))
         let weeks = ProgressionEngine.rivalEffectiveWeeks(
             qualifyingDayStarts: snapshot.qualifyingDayStarts,
             clockStart: formStartDate, asOf: .now,
-            calendar: Self.isoWeekCalendar, proRateCurrentWeek: true)
+            calendar: progressionCalendar, proRateCurrentWeek: true)
         let pl = ProgressionEngine.rivalEffectivePL(
-            base: base, weeklyGrowth: effectiveRivalGrowth, weeks: weeks)
-        return (pl, form)
+            base: state.formStartPL, weeklyGrowth: effectiveRivalGrowth, weeks: weeks)
+        return (pl, max(1, state.currentForm))
     }
 
-    /// Tracked so @Observable views refresh when UserDefaults-backed rival state moves.
+    /// Tracked so @Observable views refresh when the SwiftData rival row moves.
     private var rivalStateVersion = 0
     private func bumpRivalStateVersion() { rivalStateVersion += 1 }
 
     /// One PL sample per ISO week (overwritten within the week), trailing 8 kept —
     /// enough for the pace math without storing a real time series.
     private func recordWeeklyPLSample() {
-        guard let snapshot else { return }
-        let defaults = UserDefaults.standard
-        var history = defaults.dictionary(forKey: RivalKeys.plHistory) as? [String: Int] ?? [:]
-        history[Self.isoWeekKey(.now)] = snapshot.powerLevel
-        if history.count > 8 {
-            let sorted = history.keys.sorted()
-            for key in sorted.prefix(history.count - 8) { history.removeValue(forKey: key) }
+        guard let snapshot, let state = rivalState else { return }
+        let key = progressionCalendar.isoWeekKey(for: .now)
+        var userHistory = state.weeklyPLHistory
+        var rivalHistory = state.weeklyRivalPLHistory
+        userHistory[key] = snapshot.powerLevel
+        rivalHistory[key] = effectiveRival.pl
+        if userHistory.count > 8 {
+            let sorted = userHistory.keys.sorted()
+            for key in sorted.prefix(userHistory.count - 8) { userHistory.removeValue(forKey: key) }
         }
-        defaults.set(history, forKey: RivalKeys.plHistory)
+        if rivalHistory.count > 8 {
+            let sorted = rivalHistory.keys.sorted()
+            for key in sorted.prefix(rivalHistory.count - 8) { rivalHistory.removeValue(forKey: key) }
+        }
+        state.weeklyPLHistory = userHistory
+        state.weeklyRivalPLHistory = rivalHistory
+        state.updatedAt = .now
+        state.needsPush = true
+        refreshRivalPaceCache()
     }
 
     /// Mean weekly ΔPL over the trailing samples (0 when flat or insufficient data).
     public var trailingWeeklyPace: Int {
-        let history = UserDefaults.standard.dictionary(forKey: RivalKeys.plHistory) as? [String: Int] ?? [:]
-        let ordered = history.keys.sorted().suffix(5).compactMap { history[$0] }
-        guard ordered.count >= 2 else { return 0 }
-        let deltas = zip(ordered.dropFirst(), ordered).map { $0 - $1 }
-        return max(0, deltas.reduce(0, +) / deltas.count)
+        cachedRivalPace
     }
 
     /// True once there are >= 2 weekly PL samples — enough to read a pace. Before that
     /// Vexeth runs his scripted opening menace instead of the pace-aware cap.
     private var rivalHasTrend: Bool {
-        let history = UserDefaults.standard.dictionary(forKey: RivalKeys.plHistory) as? [String: Int] ?? [:]
-        return history.count >= 2
+        cachedRivalHasTrend
     }
 
-    /// Seed the form-machine state the first time the user has trained (or migrate an
-    /// in-flight legacy rebirth cycle into it). Idempotent — guarded on formStartPL.
+    private func refreshRivalPaceCache() {
+        let reading = ProgressionEngine.rivalTrailingWeeklyPace(
+            weeklyPLCloses: rivalState?.weeklyPLHistory ?? [:],
+            calendar: progressionCalendar, asOf: .now, window: 5)
+        cachedRivalPace = reading.pace
+        cachedRivalHasTrend = reading.hasTrend
+    }
+
+    /// Seed the form-machine state the first time the user has trained. Legacy cycle
+    /// migration has already run in `prepareRivalState`.
     private func seedRivalStateIfNeeded() {
-        let defaults = UserDefaults.standard
-        guard defaults.object(forKey: RivalKeys.formStartPL) == nil else { return }
-        guard let first = snapshot?.qualifyingDayStarts.first else { return }
-        if rivalCycle > 1,
-           let legacyStart = defaults.object(forKey: RivalKeys.startPL) as? Int,
-           let legacyStartDate = defaults.object(forKey: RivalKeys.cycleStart) as? Date {
-            defaults.set(legacyStart, forKey: RivalKeys.formStartPL)
-            defaults.set(legacyStartDate, forKey: RivalKeys.formStartDate)
-            defaults.set(1, forKey: RivalKeys.currentForm)
-        } else {
-            let startPL = (config?.rival["startPL"] as? Int) ?? 3000
-            defaults.set(startPL, forKey: RivalKeys.formStartPL)
-            defaults.set(first, forKey: RivalKeys.formStartDate)
-            defaults.set(1, forKey: RivalKeys.currentForm)
+        guard let state = rivalState,
+              let first = snapshot?.qualifyingDayStarts.first else { return }
+        var changed = false
+        if state.formStartPL <= 0 {
+            state.formStartPL = (config?.rival["startPL"] as? Int) ?? 3000
+            state.currentForm = 1
+            changed = true
+        }
+        // Defensive recovery for partial legacy defaults: a base without its clock
+        // must not leave the durable rival machine permanently unable to advance.
+        if state.formStartDate == nil {
+            state.formStartDate = first
+            changed = true
+        }
+        if changed {
+            state.updatedAt = .now
+            state.needsPush = true
         }
     }
 
@@ -220,25 +424,22 @@ public final class ProgressionStore {
     private func advanceRival() {
         guard let snapshot else { return }
         seedRivalStateIfNeeded()
-        let defaults = UserDefaults.standard
-        guard defaults.object(forKey: RivalKeys.formStartPL) != nil else { return }
+        guard let state = rivalState, state.formStartPL > 0 else { return }
         let eff = effectiveRival
         let surgeFactor = (config?.rival["surgeFactor"] as? Double) ?? 1.06
         let step = ProgressionEngine.rivalFormStep(
             currentForm: eff.form,
-            currentBasePL: defaults.integer(forKey: RivalKeys.formStartPL),
+            currentBasePL: state.formStartPL,
             effectivePL: eff.pl, userPL: snapshot.powerLevel, surgeFactor: surgeFactor)
         if step.rebirth {
             checkRivalRebirth()
         } else if let revealed = step.revealed {
-            defaults.set(step.form, forKey: RivalKeys.currentForm)
-            defaults.set(step.formBasePL, forKey: RivalKeys.formStartPL)
-            defaults.set(Date.now, forKey: RivalKeys.formStartDate)
-            defaults.set(revealed, forKey: RivalKeys.formReveal)   // 2 or 3 -> reveal banner
-            if step.form > defaults.integer(forKey: RivalKeys.highestSeenForm) {
-                defaults.set(step.form, forKey: RivalKeys.highestSeenForm)
-            }
-            bumpRivalStateVersion()
+            state.currentForm = step.form
+            state.formStartPL = step.formBasePL
+            state.formStartDate = .now
+            state.pendingFormReveal = revealed
+            state.highestSeenForm = max(state.highestSeenForm, step.form)
+            touchRivalState()
         }
     }
 
@@ -247,20 +448,20 @@ public final class ProgressionStore {
         let rival = effectiveRival
         // Rebirth fires only when the FINAL (surged) form has been out-climbed.
         guard rival.form >= 3, snapshot.powerLevel > rival.pl else { return }
-        let defaults = UserDefaults.standard
+        guard let state = rivalState else { return }
         // The user just BEAT form 3 — stamp the high-water mark before the new cycle
         // resets him to form 1, or the witness record would lose it.
-        defaults.set(3, forKey: RivalKeys.highestSeenForm)
+        state.highestSeenForm = max(3, state.highestSeenForm)
         // He returns ~10% above the user, rounded to a clean hundred, as a fresh Form 1;
         // growth stays live-adaptive (effectiveRivalGrowth), so the new cycle is winnable.
         let newStart = Int((Double(snapshot.powerLevel) * 1.10 / 100).rounded(.up)) * 100
-        defaults.set(rivalCycle + 1, forKey: RivalKeys.cycle)
-        defaults.set(1, forKey: RivalKeys.currentForm)
-        defaults.set(newStart, forKey: RivalKeys.formStartPL)
-        defaults.set(Date.now, forKey: RivalKeys.formStartDate)
-        defaults.removeObject(forKey: RivalKeys.formReveal)   // rebirth has its own banner
-        defaults.set(true, forKey: RivalKeys.announce)
-        bumpRivalStateVersion()
+        state.cycle = rivalCycle + 1
+        state.currentForm = 1
+        state.formStartPL = newStart
+        state.formStartDate = .now
+        state.pendingFormReveal = nil
+        state.rebirthAnnounce = true
+        touchRivalState()
     }
 
     // MARK: - Rival form reveal (S2 plays the transform, then acks)
@@ -270,14 +471,14 @@ public final class ProgressionStore {
     /// rivalRebirthAnnounce template.)
     public var pendingRivalFormReveal: Int? {
         _ = rivalStateVersion   // observation hook
-        let value = UserDefaults.standard.integer(forKey: RivalKeys.formReveal)
+        guard let value = rivalState?.pendingFormReveal else { return nil }
         return (value == 2 || value == 3) ? value : nil
     }
 
     /// The UI has played the reveal — clear it so it won't fire again until the next form.
     public func acknowledgeRivalFormReveal() {
-        UserDefaults.standard.removeObject(forKey: RivalKeys.formReveal)
-        bumpRivalStateVersion()
+        rivalState?.pendingFormReveal = nil
+        touchRivalState()
     }
 
     /// A single crimson-voiced line keyed to the current gap state — deterministic
@@ -290,7 +491,7 @@ public final class ProgressionStore {
         let pace = trailingWeeklyPace
         let growth = effectiveRivalGrowth
         // Stable within a week, varied across weeks/forms/cycles — no per-render flicker.
-        let weekOrdinal = Calendar.current.component(.weekOfYear, from: .now)
+        let weekOrdinal = progressionCalendar.component(.weekOfYear, from: .now)
         let seed = abs(rivalCycle &* 31 &+ eff.form &+ weekOrdinal)
 
         let bank: [String]
@@ -322,23 +523,23 @@ public final class ProgressionStore {
     /// are fewer than two weeks to plot.
     public func rivalRaceLines(weeks: Int) -> [(weekStart: Date, you: Int, rival: Int)] {
         let you = powerLevelWeeklyChanges(weeks: weeks)
-        guard you.count >= 2, let snapshot else { return [] }
-        let defaults = UserDefaults.standard
-        let base = defaults.object(forKey: RivalKeys.formStartPL) != nil
-            ? defaults.integer(forKey: RivalKeys.formStartPL)
-            : ((config?.rival["startPL"] as? Int) ?? 0)
-        let clockStart = (defaults.object(forKey: RivalKeys.formStartDate) as? Date)
-            ?? snapshot.qualifyingDayStarts.first ?? you[0].weekStart
-        let growth = effectiveRivalGrowth
-        let cal = Self.isoWeekCalendar
-        return you.map { week in
-            let weekEnd = cal.date(byAdding: .weekOfYear, value: 1, to: week.weekStart) ?? week.weekStart
-            let asOfWeek = min(weekEnd, .now)
-            let w = ProgressionEngine.rivalEffectiveWeeks(
-                qualifyingDayStarts: snapshot.qualifyingDayStarts,
-                clockStart: clockStart, asOf: asOfWeek, calendar: cal, proRateCurrentWeek: false)
-            let rivalPL = ProgressionEngine.rivalEffectivePL(base: base, weeklyGrowth: growth, weeks: w)
-            return (weekStart: week.weekStart, you: week.endPL, rival: rivalPL)
+        guard you.count >= 2 else { return [] }
+        let closes = (rivalState?.weeklyRivalPLHistory ?? [:]).compactMap {
+            key, value -> (date: Date, pl: Int)? in
+            guard let date = progressionCalendar.dateFromISOWeekKey(key) else { return nil }
+            return (date, value)
+        }.sorted { $0.date < $1.date }
+        guard !closes.isEmpty else { return [] }
+
+        var closeIndex = 0
+        var lastRivalClose: Int?
+        return you.compactMap { week in
+            while closeIndex < closes.count, closes[closeIndex].date <= week.weekStart {
+                lastRivalClose = closes[closeIndex].pl
+                closeIndex += 1
+            }
+            guard let rival = lastRivalClose else { return nil }
+            return (weekStart: week.weekStart, you: week.endPL, rival: rival)
         }
     }
 
@@ -348,24 +549,21 @@ public final class ProgressionStore {
     /// this getter is side-effect free.
     public var highestSeenRivalForm: Int {
         _ = rivalStateVersion   // observation hook
-        return max(1, UserDefaults.standard.integer(forKey: RivalKeys.highestSeenForm))
+        return max(1, rivalState?.highestSeenForm ?? 1)
     }
 
     /// Raise the high-water mark to the rival's current form (never regresses).
     private func recordHighestSeenRivalForm() {
-        let defaults = UserDefaults.standard
+        guard let state = rivalState else { return }
         let form = effectiveRival.form
-        if form > defaults.integer(forKey: RivalKeys.highestSeenForm) {
-            defaults.set(form, forKey: RivalKeys.highestSeenForm)
-            bumpRivalStateVersion()
+        if form > state.highestSeenForm {
+            state.highestSeenForm = form
+            touchRivalState()
         }
     }
 
     static func isoWeekKey(_ date: Date) -> String {
-        var calendar = Calendar(identifier: .iso8601)
-        calendar.timeZone = .current
-        let comps = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
-        return String(format: "%04d-%02d", comps.yearForWeekOfYear ?? 0, comps.weekOfYear ?? 0)
+        Calendar.settISO(timeZone: canonicalTimeZone).isoWeekKey(for: date)
     }
 
     /// The rival's CURRENT weekly growth — always capped near the user's own trailing
@@ -382,10 +580,10 @@ public final class ProgressionStore {
     /// Last completed week's ΔPL (last week's sample minus the week before's) —
     /// the Weekly Power Reading's headline. nil until two weekly samples exist.
     public var weeklyReadingDelta: Int? {
-        let history = UserDefaults.standard.dictionary(forKey: RivalKeys.plHistory) as? [String: Int] ?? [:]
-        let cal = Calendar.current
-        let lastWeek = Self.isoWeekKey(cal.date(byAdding: .day, value: -7, to: .now) ?? .now)
-        let weekBefore = Self.isoWeekKey(cal.date(byAdding: .day, value: -14, to: .now) ?? .now)
+        let history = rivalState?.weeklyPLHistory ?? [:]
+        let cal = progressionCalendar
+        let lastWeek = cal.isoWeekKey(for: cal.date(byAdding: .day, value: -7, to: .now) ?? .now)
+        let weekBefore = cal.isoWeekKey(for: cal.date(byAdding: .day, value: -14, to: .now) ?? .now)
         guard let a = history[lastWeek], let b = history[weekBefore] else { return nil }
         return a - b
     }
@@ -393,12 +591,23 @@ public final class ProgressionStore {
     /// This week's ΔPL so far (nil until last week has a sample) — the Weekly
     /// Power Reading's headline.
     public var plDeltaThisWeek: Int? {
-        let history = UserDefaults.standard.dictionary(forKey: RivalKeys.plHistory) as? [String: Int] ?? [:]
+        let history = rivalState?.weeklyPLHistory ?? [:]
         guard let snapshot else { return nil }
-        let lastWeekKey = Self.isoWeekKey(Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now)
+        let cal = progressionCalendar
+        let lastWeekKey = cal.isoWeekKey(for: cal.date(byAdding: .day, value: -7, to: .now) ?? .now)
         guard let lastWeekPL = history[lastWeekKey] else { return nil }
         return snapshot.powerLevel - lastWeekPL
     }
+
+    #if DEBUG
+    public func debugSeedWeeklyPLHistory(_ values: [String: Int]) {
+        guard let state = rivalState else { return }
+        var history = state.weeklyPLHistory
+        for (key, value) in values where history[key] == nil { history[key] = value }
+        state.weeklyPLHistory = history
+        touchRivalState()
+    }
+    #endif
 
     // MARK: - Form ascension surfacing (level-up banner + Power-tab odometer)
     //
@@ -462,14 +671,14 @@ public final class ProgressionStore {
         bumpFormStateVersion()
     }
 
-    /// The PL the Power tab last rolled the odometer to — the roll's START value on the
-    /// next appearance. Defaults to the current PL (so a first-ever view doesn't roll
-    /// from a stale/zero value).
+    /// The PL last acknowledged by either Home's scanner or the Power odometer — the
+    /// next readout's START value. Defaults to the current PL so a first-ever view
+    /// never rolls from a stale/zero value.
     public var lastViewedPowerLevel: Int {
         UserDefaults.standard.object(forKey: FormKeys.lastViewedPL) as? Int ?? snapshotPowerLevel
     }
 
-    /// Bank the current PL as "seen" on the Power tab (called once the roll kicks off).
+    /// Bank the current PL as seen by either readout.
     public func markPowerLevelViewed() {
         UserDefaults.standard.set(snapshotPowerLevel, forKey: FormKeys.lastViewedPL)
     }
@@ -573,4 +782,3 @@ public final class ProgressionStore {
     }
     #endif
 }
-

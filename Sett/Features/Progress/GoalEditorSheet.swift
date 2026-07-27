@@ -243,7 +243,13 @@ struct GoalEditorSheet: View {
         } else {
             insertNew()
         }
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+            services.progression.invalidate(context: modelContext)
+        } catch {
+            assertionFailure("Failed to save goal: \(error)")
+            return
+        }
         Haptics.success()
         dismiss()
     }

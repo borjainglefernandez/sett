@@ -187,9 +187,8 @@ struct ExerciseCard: View {
     private func resolveReferencesIfNeeded() {
         guard !referenceResolved else { return }
         referenceResolved = true
-        referenceCache = session.previousSets(
-            exerciseID: workoutExercise.exerciseID,
-            excluding: workoutExercise.workout?.id,
+        referenceCache = session.comparisonSets(
+            for: workoutExercise,
             before: mode.isLive ? nil : workoutExercise.workout?.startedAt)
     }
 

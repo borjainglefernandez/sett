@@ -112,7 +112,9 @@ struct RoutineListView: View {
             }
         }
         .sheet(isPresented: $isShowingScheduleSheet) {
-            ScheduleModeSheet(settings: services.settings)
+            ScheduleModeSheet(settings: services.settings) {
+                services.progression.invalidate(context: modelContext)
+            }
         }
     }
 
@@ -331,7 +333,7 @@ struct RoutineListView: View {
             r.updatedAt = .now
             r.needsPush = true
         }
-        try? modelContext.save()
+        saveAndInvalidate()
         Haptics.selection()
     }
 
@@ -396,7 +398,7 @@ struct RoutineListView: View {
         routine.isArchived = archived
         routine.updatedAt = .now
         routine.needsPush = true
-        try? modelContext.save()
+        saveAndInvalidate()
         Haptics.light()
     }
 
@@ -410,17 +412,24 @@ struct RoutineListView: View {
         let copy = Routine(name: "\(routine.name) copy", daysOfWeekMask: 0,
                            orderIndex: nextOrder, now: now)
         copy.domainRaw = routine.domainRaw
+        copy.patronKeyRaw = routine.patronKeyRaw
         copy.notes = routine.notes
         modelContext.insert(copy)
+        var copiedSupersetIDs: [String: String] = [:]
         for source in routine.orderedExercises {
             guard let exercise = catalogExercise(id: source.exerciseID) else { continue }
             let re = RoutineExercise(orderIndex: source.orderIndex, exercise: exercise,
                                      setCount: source.plannedSetCount, now: now)
             re.restSeconds = source.restSeconds
+            if let sourceGroup = source.supersetGroupRaw {
+                let copiedGroup = copiedSupersetIDs[sourceGroup] ?? UUID().uuidString
+                copiedSupersetIDs[sourceGroup] = copiedGroup
+                re.supersetGroupRaw = copiedGroup
+            }
             re.routine = copy
             modelContext.insert(re)
         }
-        try? modelContext.save()
+        saveAndInvalidate()
         Haptics.success()
     }
 
@@ -447,8 +456,17 @@ struct RoutineListView: View {
                 plannedSet.needsPush = true
             }
         }
-        try? modelContext.save()
+        saveAndInvalidate()
         Haptics.light()
+    }
+
+    private func saveAndInvalidate() {
+        do {
+            try modelContext.save()
+            services.progression.invalidate(context: modelContext)
+        } catch {
+            assertionFailure("Failed to save routine mutation: \(error)")
+        }
     }
 
     // MARK: Empty state
@@ -485,6 +503,7 @@ struct RoutineListView: View {
 /// flipping the mode reshapes the list behind it before the sheet is even dismissed.
 private struct ScheduleModeSheet: View {
     @Bindable var settings: UserSettingsStore
+    let onModeChange: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     private var isRotation: Bool { settings.scheduleMode == .rotation }
@@ -507,6 +526,7 @@ private struct ScheduleModeSheet: View {
             }
             ChamberSegments(selection: $settings.scheduleMode,
                             options: ScheduleMode.allCases.map { ($0, $0.title) })
+                .onChange(of: settings.scheduleMode) { _, _ in onModeChange() }
             Text(isRotation
                  ? "ROTATION — your split in order. Finish the next-up routine and the cycle advances; the day doesn't matter."
                  : "WEEKDAY — each routine runs on the days you assign it. Today's routine is the one that's up.")

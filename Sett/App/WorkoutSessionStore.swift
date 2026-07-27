@@ -18,17 +18,49 @@ public final class WorkoutSessionStore {
     /// The most recent log's readback payload, staged at LOG time for the REST
     /// overlay (or the zero-rest in-place overlay) to render. Internal — its type
     /// lives in the app module, not SettCore.
-    var lastReadback: LoggedReadback?
+    private(set) var lastReadback: LoggedReadback?
+    /// Monotonic trigger kept separate from payload equality: logging the exact same
+    /// numbers twice must still replay the overview's readback presentation.
+    private(set) var readbackSequence = 0
 
     // Rest timer (tenet 1: rest runs itself)
     public private(set) var restEndsAt: Date?
     public private(set) var restTotalSeconds: Int = 0
     public var isResting: Bool { restEndsAt.map { $0 > .now } ?? false }
+    /// Advances only when a countdown expires naturally. Manual skip keeps this
+    /// unchanged, letting the player distinguish "time is up, advance the queue"
+    /// from "the caller already handled where to go next."
+    public private(set) var restCompletionSequence = 0
     /// The label carried into the rest-complete notification, kept so a ±time
     /// adjustment can reschedule the alert without the caller re-supplying it.
-    private var restNextUp: String?
+    public private(set) var restNextUp: String?
     /// The live rest countdown on the Dynamic Island + lock screen (stage 2).
     private var restActivity: Activity<RestActivityAttributes>?
+
+    /// The wall-clock deadline is durable state; this task is only the inexpensive
+    /// in-process wake-up that clears an expired rest even when no TimelineView is
+    /// currently mounted (for example while the set list covers the scanner).
+    @ObservationIgnored private var restExpiryTask: Task<Void, Never>?
+
+    /// One history fetch feeds every ghost, comparison, readback, and prior-best
+    /// lookup for the lifetime of the active session. The old path fetched and walked
+    /// every workout independently for each slot (often three times while opening a
+    /// single set), all on the main actor.
+    private struct HistoricalExerciseReference {
+        let workoutID: UUID
+        let startedAt: Date
+        let gymID: UUID?
+        let workoutExercise: WorkoutExercise
+        let isSupersetted: Bool
+        let bestE1RMGrams: Int
+    }
+
+    private struct HistoryReferenceIndex {
+        var byExerciseID: [UUID: [HistoricalExerciseReference]]
+        var gymByWorkoutID: [UUID: UUID]
+    }
+
+    @ObservationIgnored private var historyReferenceIndex: HistoryReferenceIndex?
 
     private let container: ModelContainer
     private let settings: UserSettingsStore
@@ -96,16 +128,69 @@ public final class WorkoutSessionStore {
         return (try? context.fetch(descriptor))?.first?.weightGrams
     }
 
-    public func quickStart(title: String = "Workout") {
+    /// Resolve availability from the durable badge ledger instead of relying only on
+    /// ProgressionStore's launch-time cache. A workout can be started before the async
+    /// boot recompute finishes, and that race must never silently replace an awakened
+    /// planned patron with Vego.
+    private func unlockedPatronsFromLedger() -> Set<CharacterKey> {
+        let awards = (try? context.fetch(FetchDescriptor<BadgeAward>())) ?? []
+        let liveKeys = awards.lazy.filter { $0.deletedAt == nil }.map(\.badgeKey)
+        return PatronUnlocks.unlockedPatrons(badgeKeys: liveKeys)
+    }
+
+    /// A routine's explicit plan wins; legacy routines (nil) inherit the global Power
+    /// selection at start. Either way the result is snapshotted onto the Workout, so a
+    /// later global change cannot mutate a session already under way.
+    private func resolvedPatron(preferred: CharacterKey? = nil,
+                                for routine: Routine? = nil) -> CharacterKey {
+        let unlocked = unlockedPatronsFromLedger()
+        if let preferred, unlocked.contains(preferred) {
+            return preferred
+        }
+        if let planned = routine?.plannedPatron, unlocked.contains(planned) {
+            return planned
+        }
+        let selected = context.saiyanState().characterKey
+        return unlocked.contains(selected) ? selected : .vego
+    }
+
+    /// Resolve the rested surge at the moment a workout starts. Launch previously
+    /// raced ProgressionStore's asynchronous boot recompute, and the snapshot's
+    /// eligibility intentionally looks only at the prior trained day — so it stayed
+    /// true for a second workout on the same day. Ensure a launch-time snapshot exists,
+    /// then explicitly disarm once today already contains a qualifying session.
+    private func shouldArmRestedSurge(now: Date = .now) -> Bool {
+        // This is synchronous only when history is dirty or no snapshot exists; a
+        // clean start is a no-op. It closes both the boot race and an immediate
+        // start-after-delete/correction race.
+        progression.recomputeIfNeeded(context: context)
+        guard let snapshot = progression.snapshot, snapshot.restedBonusActive else {
+            return false
+        }
+        let calendar = canonicalProgressionCalendar
+        let todayKey = calendar.dateKey(for: now)
+        return !snapshot.qualifyingDayStarts.contains {
+            calendar.dateKey(for: $0) == todayKey
+        }
+    }
+
+    private var canonicalProgressionCalendar: Calendar {
+        let zone = context.saiyanState().progressionTimeZoneIdentifier
+            .flatMap(TimeZone.init(identifier:)) ?? .current
+        return Calendar.settISO(timeZone: zone)
+    }
+
+    public func quickStart(title: String = "Workout", patron: CharacterKey? = nil) {
         // Never orphan an in-progress workout: if one is live, resume it rather than
         // silently creating a second (which would vanish from every history query).
         if activeWorkout != nil { isPresentingWorkout = true; Haptics.medium(); return }
         let workout = Workout(title: title)
+        workout.patron = resolvedPatron(preferred: patron)
         workout.phaseRaw = settings.trainingPhase
         workout.bodyweightGrams = latestBodyweightGrams()
         // Arm the rested surge: this session's volume counts extra in the scanner
         // window (stamped once so recomputes stay reproducible).
-        workout.restedSurge = progression.snapshot?.restedBonusActive == true
+        workout.restedSurge = shouldArmRestedSurge()
         context.insert(workout)
         persist()
         activeWorkout = workout
@@ -113,25 +198,45 @@ public final class WorkoutSessionStore {
         Haptics.medium()
     }
 
+    /// Start the empty shell used by Workout History's repeat flow. Unlike quickStart,
+    /// this reports whether a new workout was actually created, so the caller never
+    /// appends historical exercises into an unrelated session that is already active.
+    @discardableResult
+    public func startRepeat(title: String, patron: CharacterKey) -> Bool {
+        guard activeWorkout == nil else {
+            isPresentingWorkout = true
+            Haptics.medium()
+            return false
+        }
+        quickStart(title: title, patron: patron)
+        return activeWorkout != nil
+    }
+
     public func start(routine: Routine) {
         if activeWorkout != nil { isPresentingWorkout = true; Haptics.medium(); return }
         let workout = Workout(title: routine.name)
         workout.routineID = routine.id
         workout.routineNameSnapshot = routine.name
+        workout.patron = resolvedPatron(for: routine)
         workout.domainRaw = routine.domainRaw   // the routine's realm (nil ⇒ app default)
         workout.gymID = routine.defaultGymID    // the routine's home gym (nil ⇒ unset)
-        workout.gymNameSnapshot = routine.defaultGymNameSnapshot
+        // Gym renames no longer rewrite every historical workout/routine on the UI
+        // actor. Resolve the current name when the planned session actually starts;
+        // retain the routine snapshot only as a sync/offline fallback.
+        workout.gymNameSnapshot = currentGymName(id: routine.defaultGymID)
+            ?? routine.defaultGymNameSnapshot
         workout.phaseRaw = settings.trainingPhase
         workout.bodyweightGrams = latestBodyweightGrams()
         // Arm the rested surge: this session's volume counts extra in the scanner
         // window (stamped once so recomputes stay reproducible).
-        workout.restedSurge = progression.snapshot?.restedBonusActive == true
+        workout.restedSurge = shouldArmRestedSurge()
         context.insert(workout)
 
         for (index, routineExercise) in routine.orderedExercises.enumerated() {
             guard let exercise = fetchExercise(id: routineExercise.exerciseID) else { continue }
             let workoutExercise = WorkoutExercise(orderIndex: index, exercise: exercise)
             workoutExercise.restSeconds = routineExercise.restSeconds
+            workoutExercise.supersetGroupRaw = routineExercise.supersetGroupRaw
             // Snapshot the routine's planned set count into a SESSION-OWNED target, so
             // adding/removing planned sets mid-workout never rewrites the routine template.
             workoutExercise.targetSets = routineExercise.plannedSetCount > 0
@@ -144,6 +249,14 @@ public final class WorkoutSessionStore {
         activeWorkout = workout
         isPresentingWorkout = true
         Haptics.medium()
+    }
+
+    private func currentGymName(id: UUID?) -> String? {
+        guard let id else { return nil }
+        var descriptor = FetchDescriptor<Gym>(
+            predicate: #Predicate { $0.id == id && $0.deletedAt == nil })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first?.name
     }
 
     /// Minimize the active workout: drop the full-screen cover but KEEP the session
@@ -349,13 +462,15 @@ public final class WorkoutSessionStore {
 
     /// Correct a finished workout's end time (the ENDED clock-out) — this is how the
     /// duration gets fixed. Clamped to never precede the start, so duration can't go
-    /// negative. No recompute needed: scoring keys off startedAt and per-set
-    /// timestamps, never endedAt beyond "is this workout finished". Guarded so it can
-    /// never turn an ongoing workout into a finished one from here.
+    /// negative. Duration is part of qualifying-workout evidence, so a correction must
+    /// invalidate Power immediately. Guarded so it can never turn an ongoing workout
+    /// into a finished one from here.
     public func setEndDate(_ date: Date, for workout: Workout) {
         guard workout.endedAt != nil else { return }
         workout.endedAt = max(date, workout.startedAt)
-        touchAndSave(workout)
+        if touchAndSave(workout) {
+            progression.invalidate(context: context)
+        }
         Haptics.selection()
     }
 
@@ -442,11 +557,34 @@ public final class WorkoutSessionStore {
         Haptics.selection()
     }
 
-    /// Reorder the exercise cards (`.onMove`). Same densify-and-stamp discipline over
-    /// `orderedExercises`.
+    /// Reorder exercise rows. When the source belongs to a superset, route the move
+    /// through the block API so native row reordering can never split the pair.
     public func moveExercise(in workout: Workout, from source: IndexSet, to destination: Int) {
-        var ordered = workout.orderedExercises
-        ordered.move(fromOffsets: source, toOffset: destination)
+        let ordered = workout.orderedExercises
+        let blocks = workout.supersetBlocks
+        guard let sourceRow = source.first, sourceRow < ordered.count,
+              let sourceBlock = blocks.firstIndex(where: { block in
+                  block.contains { $0.id == ordered[sourceRow].id }
+              }) else { return }
+        let destinationBlock: Int
+        if destination >= ordered.count {
+            destinationBlock = blocks.count
+        } else {
+            let targetID = ordered[max(0, destination)].id
+            let target = blocks.firstIndex { $0.contains { $0.id == targetID } } ?? blocks.count
+            destinationBlock = destination > sourceRow ? target + 1 : target
+        }
+        moveExerciseBlocks(in: workout, from: IndexSet(integer: sourceBlock), to: destinationBlock)
+    }
+
+    /// Reorder the overview's derived exercise blocks. Every member is flattened back
+    /// to dense order indexes in one save, preserving adjacency for pairs and future
+    /// giant sets alike.
+    public func moveExerciseBlocks(in workout: Workout, from source: IndexSet, to destination: Int) {
+        var blocks = workout.supersetBlocks
+        guard source.allSatisfy({ blocks.indices.contains($0) }) else { return }
+        blocks.move(fromOffsets: source, toOffset: min(max(0, destination), blocks.count))
+        let ordered = blocks.flatMap { $0 }
         for (index, exercise) in ordered.enumerated() where exercise.orderIndex != index {
             exercise.orderIndex = index
             exercise.updatedAt = .now
@@ -489,13 +627,16 @@ public final class WorkoutSessionStore {
         workout.deletedAt = now
         workout.updatedAt = now
         workout.needsPush = true
-        persist()
+        guard persist() else { return }
+        invalidateHistoryReferenceIndex()
+        progression.invalidate(context: context)
         Haptics.rigid()
     }
 
     public func startRest(seconds: Int, nextUp: String? = nil) {
-        restTotalSeconds = seconds
-        let ends = Date.now.addingTimeInterval(TimeInterval(seconds))
+        let duration = max(0, seconds)
+        restTotalSeconds = duration
+        let ends = Date.now.addingTimeInterval(TimeInterval(duration))
         restEndsAt = ends
         restNextUp = nextUp
         // Beyond the app boundary (tenet 1): schedule a lock-screen alert for when
@@ -503,7 +644,18 @@ public final class WorkoutSessionStore {
         RestNotifier.requestAuthorizationIfNeeded()
         RestNotifier.scheduleRestComplete(at: ends, nextUp: nextUp)
         startOrUpdateRestActivity(endsAt: ends, nextUp: nextUp)
+        armRestExpiry(at: ends)
         Haptics.rigid()
+    }
+
+    /// Retarget an already-running rest without restarting its clock. `logSet` must
+    /// arm rest immediately, before the view-layer queue has resolved whether B, A2,
+    /// an unequal tail, or the next exercise is actually next.
+    public func retargetRest(nextUp: String?) {
+        guard let ends = restEndsAt else { return }
+        restNextUp = nextUp
+        RestNotifier.scheduleRestComplete(at: ends, nextUp: nextUp)
+        startOrUpdateRestActivity(endsAt: ends, nextUp: nextUp)
     }
 
     // MARK: Rest Live Activity (Dynamic Island + lock-screen countdown)
@@ -534,13 +686,43 @@ public final class WorkoutSessionStore {
         restTotalSeconds = max(0, restTotalSeconds + delta)
         RestNotifier.scheduleRestComplete(at: newEnds, nextUp: restNextUp)   // reschedule
         startOrUpdateRestActivity(endsAt: newEnds, nextUp: restNextUp)
+        armRestExpiry(at: newEnds)
         Haptics.selection()
     }
 
     public func skipRest() {
+        clearRest(didComplete: false)
+    }
+
+    /// Called by the deadline task and may also be called by a visible countdown on
+    /// its zero frame. The expected deadline makes the operation idempotent when both
+    /// arrive together or when an adjustment replaced the old timer.
+    public func completeRestIfNeeded(expectedEnd: Date? = nil) {
+        guard let liveEnd = restEndsAt,
+              expectedEnd == nil || abs(liveEnd.timeIntervalSince(expectedEnd!)) < 0.001,
+              liveEnd <= .now else { return }
+        clearRest(didComplete: true)
+    }
+
+    private func armRestExpiry(at deadline: Date) {
+        restExpiryTask?.cancel()
+        let delay = max(0, deadline.timeIntervalSinceNow)
+        restExpiryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.completeRestIfNeeded(expectedEnd: deadline)
+        }
+    }
+
+    private func clearRest(didComplete: Bool) {
+        restExpiryTask?.cancel()
+        restExpiryTask = nil
         restEndsAt = nil
+        restTotalSeconds = 0
+        restNextUp = nil
         RestNotifier.cancelRestComplete()
         endRestActivity()
+        if didComplete { restCompletionSequence &+= 1 }
     }
 
     // MARK: Set Player queue support (v3.1 — all derived, nothing stored)
@@ -551,18 +733,7 @@ public final class WorkoutSessionStore {
     /// workout with this exercise), else the last set logged this session, else the
     /// last reference set, else a bare 0 g × 10 default. Nothing to beat but yourself.
     public func ghostValues(for workoutExercise: WorkoutExercise, slot: Int) -> (weightGrams: Int, reps: Int) {
-        let references = previousSets(exerciseID: workoutExercise.exerciseID,
-                                      excluding: workoutExercise.workout?.id)
-        if slot >= 0 && slot < references.count {
-            return (references[slot].weightGrams, references[slot].reps)
-        }
-        if let last = workoutExercise.orderedSets.last {
-            return (last.weightGrams, last.reps)
-        }
-        if let reference = references.last {
-            return (reference.weightGrams, reference.reps)
-        }
-        return (0, 10)
+        slotSetup(for: workoutExercise, slot: slot).ghost
     }
 
     /// Everything the Set Player needs about the previous session's set at this slot:
@@ -576,24 +747,57 @@ public final class WorkoutSessionStore {
         var note: String?
         var setting: String?
         var priorBestE1RMGrams: Int
-        var hasReference: Bool { weightGrams != nil }
+        var contextMatches: Bool = true
+        var hasReference: Bool { weightGrams != nil && contextMatches }
+    }
+
+    struct SlotSetup {
+        var reference: SlotReference
+        var ghost: (weightGrams: Int, reps: Int)
     }
 
     func slotReference(for workoutExercise: WorkoutExercise, slot: Int) -> SlotReference {
-        let references = previousSets(exerciseID: workoutExercise.exerciseID,
-                                      excluding: workoutExercise.workout?.id)
+        slotSetup(for: workoutExercise, slot: slot).reference
+    }
+
+    /// Resolve the live slot's comparison metadata and ghost input in one indexed
+    /// lookup. SetPlayer used to call slotReference and ghostValues back-to-back,
+    /// which duplicated the full-history fetch and relationship walk.
+    func slotSetup(for workoutExercise: WorkoutExercise, slot: Int) -> SlotSetup {
+        let candidate = previousReference(
+            exerciseID: workoutExercise.exerciseID,
+            excluding: workoutExercise.workout?.id)
+        let references = candidate?.workoutExercise.orderedSets.filter { !$0.isWarmup } ?? []
+        let contextMatches = candidate.map {
+            isEffectivelySupersetted(workoutExercise) == $0.isSupersetted
+        } ?? true
         let priorBest = bestPriorE1RMGrams(exerciseID: workoutExercise.exerciseID,
                                            excluding: workoutExercise.workout?.id)
+        let reference: SlotReference
         if slot >= 0 && slot < references.count {
             let r = references[slot]
-            return SlotReference(weightGrams: r.weightGrams, reps: r.reps,
-                                 note: r.notes, setting: r.setting,
-                                 priorBestE1RMGrams: priorBest)
+            reference = SlotReference(weightGrams: r.weightGrams, reps: r.reps,
+                                      note: r.notes, setting: r.setting,
+                                      priorBestE1RMGrams: priorBest,
+                                      contextMatches: contextMatches)
+        } else {
+            let last = references.last
+            reference = SlotReference(weightGrams: nil, reps: nil,
+                                      note: last?.notes, setting: last?.setting,
+                                      priorBestE1RMGrams: priorBest,
+                                      contextMatches: contextMatches)
         }
-        let last = references.last
-        return SlotReference(weightGrams: nil, reps: nil,
-                             note: last?.notes, setting: last?.setting,
-                             priorBestE1RMGrams: priorBest)
+        let ghost: (weightGrams: Int, reps: Int)
+        if slot >= 0 && slot < references.count {
+            ghost = (references[slot].weightGrams, references[slot].reps)
+        } else if let last = workoutExercise.orderedSets.last {
+            ghost = (last.weightGrams, last.reps)
+        } else if let last = references.last {
+            ghost = (last.weightGrams, last.reps)
+        } else {
+            ghost = (0, 10)
+        }
+        return SlotSetup(reference: reference, ghost: ghost)
     }
 
     /// The number of sets the source routine plans for this exercise — the authoritative
@@ -668,33 +872,50 @@ public final class WorkoutSessionStore {
     /// was logged since. nil (the live default) searches all history.
     public func previousSets(exerciseID: UUID, excluding workoutID: UUID?,
                              before: Date? = nil) -> [SetEntry] {
-        let descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
-        let workouts = (try? context.fetch(descriptor)) ?? []
-        let candidates = workouts.filter { workout in
-            workout.deletedAt == nil && workout.endedAt != nil && !workout.isCasual
-                && workout.id != workoutID
-                && (before == nil || workout.startedAt < before!)
+        previousReference(exerciseID: exerciseID, excluding: workoutID, before: before)?
+            .workoutExercise.orderedSets.filter { !$0.isWarmup } ?? []
+    }
+
+    /// Comparison references use the same history selection as ghost values, but they
+    /// disappear for the one transition session where paired/unpaired context changed.
+    /// The old numbers may still ghost-fill input; they simply cannot paint a false loss.
+    public func comparisonSets(for workoutExercise: WorkoutExercise,
+                               before: Date? = nil) -> [SetEntry] {
+        guard let reference = previousReference(
+            exerciseID: workoutExercise.exerciseID,
+            excluding: workoutExercise.workout?.id,
+            before: before),
+              isEffectivelySupersetted(workoutExercise) == reference.isSupersetted
+        else { return [] }
+        return reference.workoutExercise.orderedSets.filter { !$0.isWarmup }
+    }
+
+    /// A stored group id counts only when another live ADJACENT member shares it.
+    /// This makes a one-member group left by mid-session deletion behave normally.
+    public func isEffectivelySupersetted(_ workoutExercise: WorkoutExercise) -> Bool {
+        guard let workout = workoutExercise.workout else { return false }
+        return workout.supersetBlocks.contains { block in
+            block.count > 1 && block.contains { $0.id == workoutExercise.id }
         }
-        func firstMatch(in pool: [Workout]) -> [SetEntry]? {
-            for workout in pool {
-                if let match = workout.orderedExercises.first(where: { $0.exerciseID == exerciseID }) {
-                    let sets = match.orderedSets.filter { !$0.isWarmup }
-                    if !sets.isEmpty { return sets }
-                }
-            }
-            return nil
+    }
+
+    private func previousReference(exerciseID: UUID, excluding workoutID: UUID?,
+                                   before: Date? = nil) -> HistoricalExerciseReference? {
+        let index = referenceIndex()
+        let candidates = (index.byExerciseID[exerciseID] ?? []).filter {
+            $0.workoutID != workoutID && (before == nil || $0.startedAt < before!)
         }
         // The gym we're training at now. The activeWorkout fallback only covers a nil/unknown
         // workoutID on the LIVE path — a review lookup (`before` set) must never borrow the
         // live session's gym, or a reviewed workout with no gym would score against
         // gym-filtered history instead of the documented most-recent-regardless-of-gym path.
-        let currentGymID = workouts.first(where: { $0.id == workoutID })?.gymID
+        let currentGymID = workoutID.flatMap { index.gymByWorkoutID[$0] }
             ?? (before == nil ? activeWorkout?.gymID : nil)
         if let gym = currentGymID,
-           let sameGym = firstMatch(in: candidates.filter { $0.gymID == gym }) {
+           let sameGym = candidates.first(where: { $0.gymID == gym }) {
             return sameGym
         }
-        return firstMatch(in: candidates) ?? []
+        return candidates.first
     }
 
     // MARK: Set readback (item 4 — delta vs the reference set at the same slot)
@@ -714,46 +935,140 @@ public final class WorkoutSessionStore {
         let priorBest = bestPriorE1RMGrams(exerciseID: workoutExercise.exerciseID,
                                            excluding: workoutExercise.workout?.id)
         let isPR = e1RM > priorBest
-        let references = previousSets(exerciseID: workoutExercise.exerciseID,
-                                      excluding: workoutExercise.workout?.id)
+        let reference = previousReference(
+            exerciseID: workoutExercise.exerciseID,
+            excluding: workoutExercise.workout?.id)
+        let references = reference?.workoutExercise.orderedSets.filter { !$0.isWarmup } ?? []
+        guard let reference else {
+            return SetReadback(weightDeltaGrams: nil, repsDelta: nil, isBaseline: true,
+                               e1RMGrams: e1RM, referenceE1RMGrams: nil,
+                               e1RMDeltaGrams: nil, isPersonalBest: isPR,
+                               baselineReason: .noReference)
+        }
+        guard isEffectivelySupersetted(workoutExercise) == reference.isSupersetted else {
+            return SetReadback(weightDeltaGrams: nil, repsDelta: nil, isBaseline: true,
+                               e1RMGrams: e1RM, referenceE1RMGrams: nil,
+                               e1RMDeltaGrams: nil, isPersonalBest: isPR,
+                               baselineReason: .supersetContextChanged)
+        }
         guard slot >= 0 && slot < references.count else {
             return SetReadback(weightDeltaGrams: nil, repsDelta: nil, isBaseline: true,
                                e1RMGrams: e1RM, referenceE1RMGrams: nil,
-                               e1RMDeltaGrams: nil, isPersonalBest: isPR)
+                               e1RMDeltaGrams: nil, isPersonalBest: isPR,
+                               baselineReason: .noReference)
         }
-        let reference = references[slot]
-        let refEquip = reference.workoutExercise?.equipment ?? equipment
-        let refBW = reference.workoutExercise?.workout?.bodyweightGrams ?? bw
+        let referenceSet = references[slot]
+        let refEquip = referenceSet.workoutExercise?.equipment ?? equipment
+        let refBW = referenceSet.workoutExercise?.workout?.bodyweightGrams ?? bw
         let refE1RM = ProgressEngine.e1RMGrams(
-            weightGrams: LoadMath.effectiveWeightGrams(addedGrams: reference.weightGrams, equipment: refEquip, bodyweightGrams: refBW),
-            reps: reference.reps)
-        return SetReadback(weightDeltaGrams: weightGrams - reference.weightGrams,
-                           repsDelta: reps - reference.reps,
+            weightGrams: LoadMath.effectiveWeightGrams(addedGrams: referenceSet.weightGrams, equipment: refEquip, bodyweightGrams: refBW),
+            reps: referenceSet.reps)
+        return SetReadback(weightDeltaGrams: weightGrams - referenceSet.weightGrams,
+                           repsDelta: reps - referenceSet.reps,
                            isBaseline: false,
                            e1RMGrams: e1RM, referenceE1RMGrams: refE1RM,
                            e1RMDeltaGrams: e1RM - refE1RM, isPersonalBest: isPR)
+    }
+
+    /// The single readback construction path for scanner and overview commits.
+    /// Call before `logSet` so slot comparison cannot see the set being committed;
+    /// the deterministic message seed includes that imminent write.
+    func loggedReadback(for workoutExercise: WorkoutExercise, slot: Int,
+                        weightGrams: Int, reps: Int, isWarmup: Bool,
+                        patron: CharacterKey?, isSupersetSecond: Bool) -> LoggedReadback {
+        let comparison = readback(for: workoutExercise, slot: slot,
+                                  weightGrams: weightGrams, reps: reps)
+        let phase = activeWorkout?.phase ?? .maintaining
+        let outcome = LogOutcome.classify(
+            readback: comparison,
+            phase: phase,
+            isWarmup: isWarmup,
+            isCasual: activeWorkout?.isCasual ?? false)
+        let loggedSetCount = (activeWorkout?.orderedExercises.reduce(0) {
+            $0 + $1.orderedSets.count
+        } ?? 0) + 1
+        let message = ScannerMessages.line(
+            for: outcome,
+            phase: phase,
+            loggedSetCount: loggedSetCount,
+            patron: patron,
+            baselineReason: comparison.baselineReason,
+            isSupersetSecond: isSupersetSecond)
+        return LoggedReadback(weightGrams: weightGrams, reps: reps,
+                              readback: comparison, outcome: outcome,
+                              message: message, phase: phase)
+    }
+
+    func stageReadback(_ payload: LoggedReadback) {
+        lastReadback = payload
+        readbackSequence &+= 1
     }
 
     /// Best e1RM ever recorded for this exercise across finished, non-casual,
     /// non-warmup sets (excluding the in-progress workout) — the PR baseline.
     /// 0 when the exercise has no prior history.
     private func bestPriorE1RMGrams(exerciseID: UUID, excluding workoutID: UUID?) -> Int {
-        let descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.startedAt)])
-        let workouts = (try? context.fetch(descriptor)) ?? []
-        var best = 0
-        for workout in workouts
-        where workout.deletedAt == nil && workout.endedAt != nil
-            && !workout.isCasual && workout.id != workoutID {
-            for we in workout.orderedExercises where we.exerciseID == exerciseID {
-                for set in we.orderedSets where !set.isWarmup {
-                    let eff = LoadMath.effectiveWeightGrams(
-                        addedGrams: set.weightGrams, equipment: we.equipment,
+        (referenceIndex().byExerciseID[exerciseID] ?? [])
+            .lazy
+            .filter { $0.workoutID != workoutID }
+            .map(\.bestE1RMGrams)
+            .max() ?? 0
+    }
+
+    /// Build the session-scoped history index in one fetch and one relationship pass.
+    /// Candidates stay newest-first, with UUID as a stable tie-breaker so equal
+    /// timestamps cannot change the chosen reference between launches.
+    private func referenceIndex() -> HistoryReferenceIndex {
+        if let historyReferenceIndex { return historyReferenceIndex }
+
+        let descriptor = FetchDescriptor<Workout>(
+            sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        let workouts = ((try? context.fetch(descriptor)) ?? [])
+            .filter { $0.deletedAt == nil && $0.endedAt != nil && !$0.isCasual }
+            .sorted {
+                if $0.startedAt != $1.startedAt { return $0.startedAt > $1.startedAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+        var byExerciseID: [UUID: [HistoricalExerciseReference]] = [:]
+        var gymByWorkoutID: [UUID: UUID] = [:]
+        byExerciseID.reserveCapacity(workouts.count * 2)
+        gymByWorkoutID.reserveCapacity(workouts.count)
+
+        for workout in workouts {
+            if let gymID = workout.gymID { gymByWorkoutID[workout.id] = gymID }
+            let supersettedIDs = Set(workout.supersetBlocks
+                .filter { $0.count > 1 }
+                .flatMap { $0.map(\.id) })
+            for workoutExercise in workout.orderedExercises {
+                let working = workoutExercise.orderedSets.filter { !$0.isWarmup }
+                guard !working.isEmpty else { continue }
+                var best = 0
+                for set in working {
+                    let effective = LoadMath.effectiveWeightGrams(
+                        addedGrams: set.weightGrams,
+                        equipment: workoutExercise.equipment,
                         bodyweightGrams: workout.bodyweightGrams)
-                    best = max(best, ProgressEngine.e1RMGrams(weightGrams: eff, reps: set.reps))
+                    best = max(best, ProgressEngine.e1RMGrams(
+                        weightGrams: effective, reps: set.reps))
                 }
+                byExerciseID[workoutExercise.exerciseID, default: []].append(
+                    HistoricalExerciseReference(
+                        workoutID: workout.id,
+                        startedAt: workout.startedAt,
+                        gymID: workout.gymID,
+                        workoutExercise: workoutExercise,
+                        isSupersetted: supersettedIDs.contains(workoutExercise.id),
+                        bestE1RMGrams: best))
             }
         }
-        return best
+        let built = HistoryReferenceIndex(byExerciseID: byExerciseID,
+                                          gymByWorkoutID: gymByWorkoutID)
+        historyReferenceIndex = built
+        return built
+    }
+
+    private func invalidateHistoryReferenceIndex() {
+        historyReferenceIndex = nil
     }
 
     // MARK: Motivation context (between-exercise quotes)
@@ -821,6 +1136,18 @@ public final class WorkoutSessionStore {
 
     // MARK: Off the record (item 6 — casual toggle)
 
+    /// Change the scanner chassis + voice for this workout only. The global Power-tab
+    /// selection and the source routine stay untouched, which makes an in-session switch
+    /// reversible and keeps the next planned workout predictable.
+    func setPatron(_ patron: CharacterKey) {
+        guard unlockedPatronsFromLedger().contains(patron),
+              let workout = activeWorkout,
+              workout.patron != patron else { return }
+        workout.patron = patron
+        touchAndSave(workout)
+        Haptics.selection()
+    }
+
     /// Flip the active workout's casual flag under the standard sync rules. Turning
     /// on is confirmed by the caller; turning off is silent.
     func setCasual(_ isCasual: Bool) {
@@ -875,6 +1202,14 @@ public final class WorkoutSessionStore {
                                    completedGoalCount: Int) -> CharacterKey {
         let awake = progression.unlockedPatrons
         func ready(_ patron: CharacterKey) -> Bool { awake.contains(patron) }
+
+        // New workouts carry an explicit operator chosen before or during the session.
+        // Keep the older domain-routing rules below for migration-era rows whose raw
+        // value is nil; they preserve historical behavior without overriding a choice.
+        if let raw = workout.patronKeyRaw,
+           let selected = CharacterKey(rawValue: raw), ready(selected) {
+            return selected
+        }
 
         // A comeback after 21+ days is the biggest story in the room — Zyn owns the return.
         if let prevEnd = lastFinishedWorkoutEnd(before: workout),
@@ -951,6 +1286,10 @@ public final class WorkoutSessionStore {
         workout.updatedAt = .now
         workout.needsPush = true
         guard persist() else { return }
+        // This sealed session becomes the reference for the next workout. Drop the
+        // session-scoped index now; any finish-time narration still excludes this
+        // workout explicitly, while the next session rebuilds with it included.
+        invalidateHistoryReferenceIndex()
         advanceRotationIfNeeded(finished: workout)
 
         // Cast collapse: the ceiling-break stage now keys off the USER's Forms
@@ -958,12 +1297,14 @@ public final class WorkoutSessionStore {
         let formBefore = UserForm.form(forPL: plBefore).index
 
         let badgesBefore = earnedBadgeKeys()
+        // Stamp goals this workout completed (completedAt/updatedAt/needsPush) — the
+        // evaluator honors completedAt, and goal-completion badges require the stamp
+        // to exist before reconciliation. This ordering lets finish run one complete
+        // history pass instead of recomputing once before and once after goal stamps.
+        let completedGoals = stampCompletedGoals(among: openGoalsBefore)
         progression.recompute(context: context)
         let badgesAfter = earnedBadgeKeys()
         let newBadges = badgesAfter.subtracting(badgesBefore).sorted()
-        // Stamp goals this workout completed (completedAt/updatedAt/needsPush) — the
-        // evaluator honors completedAt, and the goal-completion badges require it.
-        let completedGoals = stampCompletedGoals(among: openGoalsBefore)
         let formAfter = UserForm.form(forPL: progression.snapshotPowerLevel).index
         let xpEarned: [CharacterKey: Int] = [:]   // the XP economy is gone
 
@@ -986,11 +1327,13 @@ public final class WorkoutSessionStore {
             netIsNew = net.isNew
         }
 
-        // Domain-routed voice: a casual session is Vego's alone; otherwise the patron
-        // whose badge domain owns this session's headline event narrates (else Vego).
-        let persona: CharacterKey = isCasual
+        // An explicitly selected workout patron owns its scanner AND its voice, even
+        // off the record. Migration-era casual rows have no saved operator, so they
+        // retain the original Vego fallback.
+        let persona: CharacterKey = isCasual && workout.patronKeyRaw == nil
             ? .vego
-            : commentaryPersona(for: workout, newBadges: newBadges, completedGoalCount: completedGoals.count)
+            : commentaryPersona(for: workout, newBadges: newBadges,
+                                completedGoalCount: completedGoals.count)
 
         let facts = CommentaryFacts(
             title: workout.title,
@@ -1046,9 +1389,7 @@ public final class WorkoutSessionStore {
         // (presented from ActiveWorkoutView), so Home never flashes in the gap between
         // the cover dismissing and the sheet appearing. dismissSummary() closes the
         // cover once the ritual's Done.
-        restEndsAt = nil
-        RestNotifier.cancelRestComplete()
-        endRestActivity()
+        clearRest(didComplete: false)
         Haptics.success()
     }
 
@@ -1070,7 +1411,9 @@ public final class WorkoutSessionStore {
     /// for scoring, this is the receipt's plain-language check.
     private func workoutQualifies(_ workout: Workout) -> Bool {
         guard let config = progression.config else { return true }
-        let minutes = Int((workout.endedAt ?? .now).timeIntervalSince(workout.startedAt)) / 60
+        let activeSeconds = max(0, Int((workout.endedAt ?? .now)
+            .timeIntervalSince(workout.startedAt)) - workout.pausedSeconds)
+        let minutes = activeSeconds / 60
         guard minutes >= config.qualifyingWorkout.minDurationMinutes else { return false }
         let band = config.effectiveSet.minReps ... config.effectiveSet.maxReps
         let effectiveish = workout.orderedExercises
@@ -1084,7 +1427,8 @@ public final class WorkoutSessionStore {
     /// Active, uncompleted goals (the "before" set for completion detection).
     private func openGoals() -> [Goal] {
         let descriptor = FetchDescriptor<Goal>(
-            predicate: #Predicate { $0.deletedAt == nil && $0.isActive && $0.completedAt == nil })
+            predicate: #Predicate { $0.deletedAt == nil && $0.isActive && $0.completedAt == nil },
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         return (try? context.fetch(descriptor)) ?? []
     }
 
@@ -1102,9 +1446,11 @@ public final class WorkoutSessionStore {
                                     completedAt: goal.completedAt, createdAt: goal.createdAt)
             let progress = GoalEvaluator.progress(goal: sample, setSamples: setSamples,
                                                   workoutSamples: workoutSamples,
-                                                  calendar: .current, asOf: .now)
+                                                  calendar: canonicalProgressionCalendar,
+                                                  asOf: .now)
             guard progress.isComplete else { continue }
             goal.completedAt = .now
+            goal.isActive = false
             goal.updatedAt = .now
             goal.needsPush = true
             titles.append(goalTitle(goal))
@@ -1127,9 +1473,7 @@ public final class WorkoutSessionStore {
         touchAndSave(workout)
         activeWorkout = nil
         isPresentingWorkout = false
-        restEndsAt = nil
-        RestNotifier.cancelRestComplete()
-        endRestActivity()
+        clearRest(didComplete: false)
     }
 
     // MARK: Helpers
@@ -1147,10 +1491,15 @@ public final class WorkoutSessionStore {
         return Set(awards.filter { $0.deletedAt == nil }.map(\.badgeKey))
     }
 
-    private func touchAndSave(_ workout: Workout) {
+    @discardableResult
+    private func touchAndSave(_ workout: Workout) -> Bool {
         workout.updatedAt = .now
         workout.needsPush = true
-        persist()
+        let saved = persist()
+        if saved, workout.endedAt != nil {
+            invalidateHistoryReferenceIndex()
+        }
+        return saved
     }
 
     /// Save, surfacing failures instead of swallowing them (the old `try? save()` let
@@ -1177,6 +1526,13 @@ public final class WorkoutSessionStore {
 
 // MARK: - Set readback payload
 
+enum ReadbackBaselineReason: Equatable {
+    case noReference
+    /// Paired now vs unpaired in the reference session, or the inverse. The first
+    /// session in a new context calibrates instead of reporting an artificial loss.
+    case supersetContextChanged
+}
+
 /// A logged set's comparison against the reference set at the same slot.
 ///
 /// Per-set SCORING is driven by `e1RMDeltaGrams` — the single combined number that
@@ -1196,4 +1552,18 @@ struct SetReadback: Equatable {
     /// This set's e1RM strictly exceeds the best PRIOR e1RM for this exercise
     /// (finished, non-casual, non-warmup sets). Drives the crit / gold PR moment.
     let isPersonalBest: Bool
+    let baselineReason: ReadbackBaselineReason?
+
+    init(weightDeltaGrams: Int?, repsDelta: Int?, isBaseline: Bool,
+         e1RMGrams: Int, referenceE1RMGrams: Int?, e1RMDeltaGrams: Int?,
+         isPersonalBest: Bool, baselineReason: ReadbackBaselineReason? = nil) {
+        self.weightDeltaGrams = weightDeltaGrams
+        self.repsDelta = repsDelta
+        self.isBaseline = isBaseline
+        self.e1RMGrams = e1RMGrams
+        self.referenceE1RMGrams = referenceE1RMGrams
+        self.e1RMDeltaGrams = e1RMDeltaGrams
+        self.isPersonalBest = isPersonalBest
+        self.baselineReason = baselineReason
+    }
 }

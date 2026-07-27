@@ -536,7 +536,7 @@ struct HomeConceptChamberView: View {
     private func enter() {
         assembled = true // each block animates via its own ChamberRiseIn
         guard !reduceMotion else { return }
-        withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) {
+        withAnimation(.easeOut(duration: 1.2)) {
             breathe = true
         }
     }
@@ -700,6 +700,13 @@ private struct ChamberRealmScene: View {
 
     @State private var drift = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
+
+    private var motionEnabled: Bool {
+        !reduceMotion && tabIsActive && scenePhase == .active
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -709,21 +716,26 @@ private struct ChamberRealmScene: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .scaleEffect(reduceMotion ? 1.08 : (drift ? 1.1 : 1.06))
+                    .scaleEffect(motionEnabled ? (drift ? 1.1 : 1.06) : 1.08)
                     .clipped()
                 scrims(in: geo.size)
-                MoteField(tier: .dormant, maxCount: 12)
+                MoteField(tier: .dormant, maxCount: 12, motionEnabled: motionEnabled)
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 24).repeatForever(autoreverses: true)) {
-                drift = true
-            }
+            startDriftIfNeeded()
         }
+        .onChange(of: motionEnabled) { _, _ in startDriftIfNeeded() }
+    }
+
+    /// A finite establishing move supplies depth without leaving a permanent Core
+    /// Animation loop running whenever this alternate Home concept is selected.
+    private func startDriftIfNeeded() {
+        guard motionEnabled, !drift else { return }
+        withAnimation(.easeInOut(duration: 24)) { drift = true }
     }
 
     private func scrims(in size: CGSize) -> some View {

@@ -31,10 +31,70 @@ private struct RoutineDraftExercise: Identifiable {
     /// Per-exercise rest override, seeded from the persisted row. nil ⇒ no override:
     /// Save falls back to the routine's default-rest control.
     var restSeconds: Int? = nil
+    /// UUID string shared with the adjacent partner. The editor only creates pairs,
+    /// while the stored shape remains ready for larger adjacent groups later.
+    var supersetGroupRaw: String? = nil
     /// Display mirror of the catalog `Exercise.instructions` (the machine-setup
     /// field app-wide). Edits go through the shared `MachineSetupSheet`, which
     /// writes the Exercise directly; this mirror keeps the row current.
     var machineSetup: String? = nil
+}
+
+private struct RoutineDraftBlock: Identifiable {
+    let memberIDs: [RoutineDraftExercise.ID]
+    var id: RoutineDraftExercise.ID { memberIDs[0] }
+    var isSuperset: Bool { memberIDs.count > 1 }
+}
+
+/// Shared pair chrome used by the routine editor, live overview, and history. The
+/// left rail is structural (not palette-specific), while the chain glyph names the
+/// relationship for VoiceOver and at a glance.
+struct SupersetBracketBlock<Content: View>: View {
+    var tint: Color = SettColor.heroCyan
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "link")
+                Text("SUPERSET")
+                    .kerning(2)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+            .foregroundStyle(tint)
+            .accessibilityElement(children: .combine)
+            content()
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 10)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(TimeChamber.void.opacity(0.42))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(tint.opacity(0.26), lineWidth: 1)
+        }
+        .overlay(alignment: .leading) {
+            SupersetBracketShape()
+                .stroke(tint.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round,
+                                                               lineJoin: .round))
+                .frame(width: 11)
+                .padding(.leading, 5)
+                .padding(.vertical, 14)
+        }
+    }
+}
+
+private struct SupersetBracketShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        return path
+    }
 }
 
 // MARK: - Editor
@@ -48,6 +108,7 @@ struct RoutineEditorView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.activeSettCharacter) private var activeCharacter
 
     @State private var name = ""
     @State private var daysOfWeekMask = 0
@@ -70,12 +131,18 @@ struct RoutineEditorView: View {
     @State private var setupDraftID: RoutineDraftExercise.ID?
     /// This routine's Time Chamber realm (ChamberBackground.rawValue); nil ⇒ default.
     @State private var domainRaw: String?
+    /// The patron this routine will snapshot into each workout it starts.
+    @State private var plannedPatron: CharacterKey = .vego
+    /// nil on the model is meaningful: resolve whichever Power patron is active when
+    /// the workout starts. Keep that option explicit so editing a legacy plan never
+    /// silently pins today's character forever.
+    @State private var followsActivePatron = true
     /// This routine's default gym (stamped onto every workout it starts).
     @State private var defaultGymID: UUID?
     @State private var defaultGymName: String?
     @State private var isPickingGym = false
     /// The exercise row lifted for a long-press drag reorder.
-    @State private var draggingDraft: RoutineDraftExercise?
+    @State private var draggingDraft: RoutineDraftBlock?
     @State private var hasLoadedDraft = false
     @State private var editMode: EditMode = .inactive
 
@@ -115,6 +182,15 @@ struct RoutineEditorView: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
 
             Section {
+                patronControl
+            } header: {
+                Eyebrow("PATRON")
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+
+            Section {
                 ChamberDomainStrip(selection: $domainRaw, allowsDefault: true, circular: true)
             } header: {
                 Eyebrow("REALM")
@@ -133,34 +209,31 @@ struct RoutineEditorView: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
 
             Section {
-                ForEach($drafts) { $draft in
-                    exerciseRow($draft)
-                        .listRowBackground(Color.clear.nestedSlab(radius: 14))
+                ForEach(draftBlocks) { block in
+                    draftBlock(block)
+                        .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                        .opacity(draggingDraft?.id == draft.id ? 0.35 : 1)
+                        .opacity(draggingDraft?.id == block.id ? 0.35 : 1)
                         // Long-press lifts a row to reorder live (no edit mode needed).
                         // Suppressed while edit mode is active so the native .onMove grips
                         // own the drag and the two systems never fight.
                         .if(!editMode.isEditing) {
                             $0.onDrag {
-                                draggingDraft = draft
-                                return NSItemProvider(object: draft.id.uuidString as NSString)
+                                draggingDraft = block
+                                return NSItemProvider(object: block.id.uuidString as NSString)
                             }
                             .onDrop(of: [.text], delegate: ReorderDropDelegate(
-                                target: draft, items: drafts, dragging: $draggingDraft,
-                                move: { from, to in drafts.move(fromOffsets: from, toOffset: to) }))
+                                target: block, items: draftBlocks, dragging: $draggingDraft,
+                                move: moveDraftBlocks))
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) { remove(draft) } label: {
+                            Button(role: .destructive) { removeBlock(block) } label: {
                                 Label("Delete", systemImage: "trash")
                             }
                         }
                 }
-                .onMove { from, to in
-                    drafts.move(fromOffsets: from, toOffset: to)
-                    Haptics.selection()
-                }
+                .onMove(perform: moveDraftBlocks)
                 addExerciseButton
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -184,13 +257,13 @@ struct RoutineEditorView: View {
         // Deleting down to one row while reordering would strand edit mode (the toggle
         // button hides at <2 rows) — drop out of edit mode so it can't get stuck.
         .onChange(of: drafts.count) { _, newCount in
-            if newCount <= 1 && editMode.isEditing { withAnimation { editMode = .inactive } }
+            if draftBlocks.count <= 1 && editMode.isEditing { withAnimation { editMode = .inactive } }
         }
         .navigationTitle(routine == nil ? "New Routine" : "Edit Routine")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                if drafts.count > 1 {
+                if draftBlocks.count > 1 {
                     Button(editMode.isEditing ? "Done" : "Reorder") {
                         withAnimation { editMode = editMode.isEditing ? .inactive : .active }
                     }
@@ -222,16 +295,15 @@ struct RoutineEditorView: View {
         }
         .sheet(item: $restTarget) { target in
             ChamberSheet(title: "Rest Time") {
-                if let idx = drafts.firstIndex(where: { $0.id == target.id }) {
-                    drafts[idx].restSeconds = restDraftSeconds
-                }
+                setRest(restDraftSeconds, for: target)
             } content: {
                 VStack(alignment: .leading, spacing: 12) {
-                    Eyebrow(target.name.uppercased())
+                    Eyebrow(restTitle(for: target))
                     ChamberStepper(value: $restDraftSeconds, in: RestTuning.range,
                                    step: RestTuning.step)
                         .frame(maxWidth: .infinity)
-                    Text("SECONDS BETWEEN SETS · THIS EXERCISE ONLY")
+                    Text(isLinked(target) ? "SECONDS AFTER EACH ROUND · SHARED BY THE PAIR"
+                                          : "SECONDS BETWEEN SETS · THIS EXERCISE ONLY")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .kerning(1)
                         .foregroundStyle(SettColor.iron)
@@ -290,6 +362,87 @@ struct RoutineEditorView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    // MARK: Planned patron (snapshotted when the routine starts)
+
+    private var patronControl: some View {
+        let displayedPatron = followsActivePatron ? availableActivePatron : plannedPatron
+        return VStack(alignment: .leading, spacing: 7) {
+            Menu {
+                Button {
+                    followsActivePatron = true
+                    plannedPatron = availableActivePatron
+                    Haptics.selection()
+                } label: {
+                    Label("Current Power patron",
+                          systemImage: followsActivePatron
+                              ? "checkmark.circle.fill" : "circle")
+                }
+                Divider()
+                ForEach(CharacterKey.allCases, id: \.self) { patron in
+                    let unlocked = services.progression.unlockedPatrons.contains(patron)
+                    Button {
+                        followsActivePatron = false
+                        plannedPatron = patron
+                        Haptics.selection()
+                    } label: {
+                        Label(patron.displayName,
+                              systemImage: !followsActivePatron && patron == plannedPatron
+                                  ? "checkmark.circle.fill"
+                                  : (unlocked ? "circle" : "lock.fill"))
+                    }
+                    .disabled(!unlocked)
+                }
+            } label: {
+                HStack(spacing: 11) {
+                    CharacterAvatarView(character: displayedPatron,
+                                        tier: services.progression.userFormTier,
+                                        size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(followsActivePatron ? "Follow Power selection"
+                                                : displayedPatron.displayName)
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .foregroundStyle(SettColor.bone)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(followsActivePatron
+                             ? "\(displayedPatron.displayName.uppercased()) NOW · SCANNER + VOICE"
+                             : "SCANNER CHASSIS + VOICE")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .kerning(1.2)
+                            .foregroundStyle(SettColor.ash)
+                    }
+                    Spacer(minLength: 8)
+                    Text("CHANGE")
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .kerning(1)
+                        .foregroundStyle(SettColor.heroCyan)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(SettColor.iron)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 58)
+                .background(SettColor.cardNested,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(SettColor.cardBorder, lineWidth: 1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(followsActivePatron
+                                ? "Planned patron follows the current Power selection, currently \(displayedPatron.displayName)"
+                                : "Planned patron: \(displayedPatron.displayName)")
+            .accessibilityHint("Choose the scanner and voice for workouts started from this routine")
+
+            Text("Follow your Power selection or pin an awakened patron. You can still switch during the workout.")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(SettColor.iron)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: Default gym (stamped onto every workout this routine starts)
@@ -359,77 +512,204 @@ struct RoutineEditorView: View {
 
     // MARK: Exercise row
 
+    private var draftBlocks: [RoutineDraftBlock] {
+        var blocks: [RoutineDraftBlock] = []
+        for draft in drafts {
+            if let group = draft.supersetGroupRaw, !group.isEmpty,
+               let previousID = blocks.last?.memberIDs.first,
+               let previous = drafts.first(where: { $0.id == previousID }),
+               previous.supersetGroupRaw == group {
+                blocks[blocks.count - 1] = RoutineDraftBlock(
+                    memberIDs: blocks[blocks.count - 1].memberIDs + [draft.id])
+            } else {
+                blocks.append(RoutineDraftBlock(memberIDs: [draft.id]))
+            }
+        }
+        return blocks
+    }
+
+    @ViewBuilder
+    private func draftBlock(_ block: RoutineDraftBlock) -> some View {
+        if block.isSuperset {
+            SupersetBracketBlock {
+                draftRows(block)
+            }
+        } else {
+            draftRows(block)
+                .background(Color.clear.nestedSlab(radius: 14))
+        }
+    }
+
+    private func draftRows(_ block: RoutineDraftBlock) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(block.memberIDs.enumerated()), id: \.element) { offset, id in
+                if let index = drafts.firstIndex(where: { $0.id == id }) {
+                    exerciseRow($drafts[index])
+                    if offset < block.memberIDs.count - 1 {
+                        HStack(spacing: 8) {
+                            Text(offset == 0 ? "A" : "B")
+                            Rectangle().frame(height: 0.5)
+                        }
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(SettColor.heroCyan.opacity(0.55))
+                        .padding(.horizontal, 12)
+                        .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+    }
+
     private func exerciseRow(_ draft: Binding<RoutineDraftExercise>) -> some View {
-        HStack(spacing: 12) {
-            ExerciseIcon(name: draft.wrappedValue.name, equipment: draft.wrappedValue.equipment,
-                         muscle: Muscle(rawValue: draft.wrappedValue.muscleRaw) ?? .other,
-                         size: 40, color: SettColor.heroCyan)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(draft.wrappedValue.name)
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                    .foregroundStyle(SettColor.bone)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(draft.wrappedValue.equipment.rawValue.capitalized)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(SettColor.ash)
-                setupLine(draft.wrappedValue)
-            }
-            Spacer(minLength: 6)
-            setCountControl(draft)
-            let index = drafts.firstIndex { $0.id == draft.wrappedValue.id } ?? 0
-            let hasSetup = !(draft.wrappedValue.machineSetup ?? "").isEmpty
-            Menu {
-                Button {
-                    move(fromIndex: index, by: -1)
-                } label: { Label("Move up", systemImage: "arrow.up") }
-                    .disabled(index == 0)
-                Button {
-                    move(fromIndex: index, by: 1)
-                } label: { Label("Move down", systemImage: "arrow.down") }
-                    .disabled(index >= drafts.count - 1)
-                Divider()
-                Button {
-                    openSetup(for: draft.wrappedValue)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                ExerciseIcon(name: draft.wrappedValue.name, equipment: draft.wrappedValue.equipment,
+                             muscle: Muscle(rawValue: draft.wrappedValue.muscleRaw) ?? .other,
+                             size: 40, color: SettColor.heroCyan)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(draft.wrappedValue.name)
+                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .foregroundStyle(SettColor.bone)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(draft.wrappedValue.equipment.rawValue.capitalized)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(SettColor.ash)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    setupLine(draft.wrappedValue)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                setCountControl(draft)
+                let blockIndex = draftBlocks.firstIndex { $0.memberIDs.contains(draft.wrappedValue.id) } ?? 0
+                let hasSetup = !(draft.wrappedValue.machineSetup ?? "").isEmpty
+                Menu {
+                    Button {
+                        moveBlock(fromIndex: blockIndex, by: -1)
+                    } label: { Label("Move up", systemImage: "arrow.up") }
+                        .disabled(blockIndex == 0)
+                    Button {
+                        moveBlock(fromIndex: blockIndex, by: 1)
+                    } label: { Label("Move down", systemImage: "arrow.down") }
+                        .disabled(blockIndex >= draftBlocks.count - 1)
+                    Divider()
+                    if isLinked(draft.wrappedValue) {
+                        Button {
+                            unlink(draft.wrappedValue)
+                        } label: { Label("Unlink superset", systemImage: "link.badge.minus") }
+                    } else {
+                        Button {
+                            linkWithNext(draft.wrappedValue)
+                        } label: { Label("Link with next", systemImage: "link.badge.plus") }
+                            .disabled(!canLinkWithNext(draft.wrappedValue))
+                    }
+                    Button {
+                        openSetup(for: draft.wrappedValue)
+                    } label: {
+                        Label(hasSetup ? "Edit machine setup" : "Add machine setup",
+                              systemImage: "gearshape")
+                    }
+                    Button {
+                        openRest(for: draft.wrappedValue)
+                    } label: { Label("Rest time…", systemImage: "timer") }
+                    Button {
+                        replacingDraftID = draft.wrappedValue.id
+                        isShowingExercisePicker = true
+                    } label: { Label("Replace exercise", systemImage: "arrow.triangle.2.circlepath") }
+                    Button(role: .destructive) { remove(draft.wrappedValue) } label: {
+                        Label("Remove", systemImage: "trash")
+                    }
                 } label: {
-                    Label(hasSetup ? "Edit machine setup" : "Add machine setup",
-                          systemImage: "gearshape")
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(SettColor.ash)
+                        .frame(width: 26, height: 40)
+                        .contentShape(Rectangle())
                 }
-                Button {
-                    restDraftSeconds = draft.wrappedValue.restSeconds ?? defaultRestSeconds
-                    restTarget = draft.wrappedValue
-                } label: { Label("Rest time…", systemImage: "timer") }
-                Button {
-                    replacingDraftID = draft.wrappedValue.id
-                    isShowingExercisePicker = true
-                } label: { Label("Replace exercise", systemImage: "arrow.triangle.2.circlepath") }
-                Button(role: .destructive) { remove(draft.wrappedValue) } label: {
-                    Label("Remove", systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(SettColor.ash)
-                    .frame(width: 26, height: 40)
-                    .contentShape(Rectangle())
+                .accessibilityLabel("Exercise options")
             }
-            .accessibilityLabel("Exercise options")
+            restLine(draft.wrappedValue)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
     }
 
-    /// Swap an exercise up or down the list (menu reorder — always available,
-    /// no edit mode needed). `by` is −1 (up) or +1 (down).
-    private func move(fromIndex index: Int, by offset: Int) {
+    /// Swap a block up or down the list. Linked movements always move together.
+    private func moveBlock(fromIndex index: Int, by offset: Int) {
         let target = index + offset
-        guard index >= 0, index < drafts.count, target >= 0, target < drafts.count else { return }
-        withAnimation { drafts.swapAt(index, target) }
+        guard index >= 0, index < draftBlocks.count,
+              target >= 0, target < draftBlocks.count else { return }
+        var blocks = draftBlocks
+        blocks.swapAt(index, target)
+        withAnimation { applyBlockOrder(blocks) }
         Haptics.selection()
     }
 
+    private func moveDraftBlocks(from source: IndexSet, to destination: Int) {
+        var blocks = draftBlocks
+        blocks.move(fromOffsets: source, toOffset: destination)
+        withAnimation { applyBlockOrder(blocks) }
+        Haptics.selection()
+    }
+
+    private func applyBlockOrder(_ blocks: [RoutineDraftBlock]) {
+        let rows = Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0) })
+        drafts = blocks.flatMap(\.memberIDs).compactMap { rows[$0] }
+    }
+
     // MARK: Machine setup (Exercise.instructions — what to set the machine to)
+
+    /// Rest is primary plan data, so every row gets a dedicated, full-width readout.
+    /// The effective seconds are always the largest text, with the source underneath;
+    /// this remains useful when a plan inherits its routine default and avoids the old
+    /// cramped equipment-line label being elided to only a timer glyph.
+    private func restLine(_ draft: RoutineDraftExercise) -> some View {
+        let seconds = draft.restSeconds ?? defaultRestSeconds
+        let source = isLinked(draft)
+            ? "SUPERSET REST"
+            : (draft.restSeconds == nil ? "ROUTINE DEFAULT" : "THIS EXERCISE")
+        return Button { openRest(for: draft) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "timer")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(SettColor.heroCyan)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(seconds) SEC REST")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(SettColor.bone)
+                        .lineLimit(1)
+                    Text(source)
+                        .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                        .kerning(0.7)
+                        .foregroundStyle(SettColor.ash)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 3)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .heavy))
+                    .foregroundStyle(SettColor.heroCyan.opacity(0.8))
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(SettColor.heroCyan.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(SettColor.heroCyan.opacity(0.28), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Rest time, \(seconds) seconds")
+        .accessibilityHint(isLinked(draft) ? "Changes rest for this superset" : "Changes rest for this exercise")
+    }
+
+    private func openRest(for draft: RoutineDraftExercise) {
+        restDraftSeconds = draft.restSeconds ?? defaultRestSeconds
+        restTarget = draft
+    }
 
     /// At-a-glance setup caption under the name: the saved setup (tappable to
     /// edit) if one exists, else a quiet "Add setup" prompt. Shown for EVERY
@@ -539,19 +819,28 @@ struct RoutineEditorView: View {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var availableActivePatron: CharacterKey {
+        services.progression.unlockedPatrons.contains(activeCharacter) ? activeCharacter : .vego
+    }
+
     private func loadDraftIfNeeded() {
         guard !hasLoadedDraft else { return }
         hasLoadedDraft = true
         guard let routine else {
             defaultRestSeconds = services.settings.defaultRestSeconds
             loadedRestSeconds = defaultRestSeconds
+            followsActivePatron = true
+            plannedPatron = availableActivePatron
             return
         }
         name = routine.name
         daysOfWeekMask = routine.daysOfWeekMask
         domainRaw = routine.domainRaw
+        followsActivePatron = routine.plannedPatron == nil
+        plannedPatron = routine.plannedPatron ?? availableActivePatron
         defaultGymID = routine.defaultGymID
-        defaultGymName = routine.defaultGymNameSnapshot
+        defaultGymName = currentGymName(id: routine.defaultGymID,
+                                        fallback: routine.defaultGymNameSnapshot)
         drafts = routine.orderedExercises.map { re in
             let catalog = catalogExercise(forID: re.exerciseID)
             return RoutineDraftExercise(
@@ -562,13 +851,34 @@ struct RoutineEditorView: View {
                 equipment: catalog?.equipment ?? .machine,
                 setCount: re.plannedSetCount > 0 ? re.plannedSetCount : max(1, re.orderedPlannedSets.count),
                 restSeconds: re.restSeconds,
+                supersetGroupRaw: re.supersetGroupRaw,
                 machineSetup: catalog?.instructions
             )
+        }
+        // One rest value governs a linked block. If an early/broken build persisted
+        // divergent values, the first member is authoritative and Save self-heals it.
+        for index in drafts.indices where index > 0 {
+            if let group = drafts[index].supersetGroupRaw,
+               drafts[index - 1].supersetGroupRaw == group {
+                drafts[index].restSeconds = drafts[index - 1].restSeconds
+            }
         }
         // The control is a broadcast tool, not a mirror of any one row — seeding it
         // from the first override (the v1 read) misrepresented mixed-rest routines.
         defaultRestSeconds = services.settings.defaultRestSeconds
         loadedRestSeconds = defaultRestSeconds
+    }
+
+    /// Gym names are live template data, unlike completed-workout snapshots. Resolve
+    /// one row by identity when opening the editor instead of forcing a rename to
+    /// rewrite every routine and historical workout in the store.
+    private func currentGymName(id: UUID?, fallback: String?) -> String? {
+        guard let id else { return fallback }
+        var descriptor = FetchDescriptor<Gym>(
+            predicate: #Predicate { $0.id == id && $0.deletedAt == nil }
+        )
+        descriptor.fetchLimit = 1
+        return (try? modelContext.fetch(descriptor))?.first?.name ?? fallback
     }
 
     /// Fetch the catalog Exercise behind a loose `exerciseID` (equipment + machine
@@ -604,8 +914,75 @@ struct RoutineEditorView: View {
         replacingDraftID = nil
     }
 
+    private func block(containing draft: RoutineDraftExercise) -> RoutineDraftBlock? {
+        draftBlocks.first { $0.memberIDs.contains(draft.id) }
+    }
+
+    private func isLinked(_ draft: RoutineDraftExercise) -> Bool {
+        (block(containing: draft)?.memberIDs.count ?? 0) > 1
+    }
+
+    private func canLinkWithNext(_ draft: RoutineDraftExercise) -> Bool {
+        guard draft.supersetGroupRaw == nil,
+              let index = drafts.firstIndex(where: { $0.id == draft.id }),
+              drafts.indices.contains(index + 1) else { return false }
+        return drafts[index + 1].supersetGroupRaw == nil
+    }
+
+    /// v1 creates a PAIR and synchronizes only its initial set count. The two controls
+    /// remain independent afterward, enabling unequal round counts by design.
+    private func linkWithNext(_ draft: RoutineDraftExercise) {
+        guard canLinkWithNext(draft),
+              let index = drafts.firstIndex(where: { $0.id == draft.id }) else { return }
+        let group = UUID().uuidString
+        let sharedRest = drafts[index].restSeconds ?? drafts[index + 1].restSeconds ?? defaultRestSeconds
+        withAnimation(.snappy) {
+            drafts[index].supersetGroupRaw = group
+            drafts[index + 1].supersetGroupRaw = group
+            drafts[index + 1].setCount = drafts[index].setCount
+            drafts[index].restSeconds = sharedRest
+            drafts[index + 1].restSeconds = sharedRest
+        }
+        Haptics.medium()
+    }
+
+    private func unlink(_ draft: RoutineDraftExercise) {
+        guard let group = draft.supersetGroupRaw else { return }
+        withAnimation(.snappy) {
+            for index in drafts.indices where drafts[index].supersetGroupRaw == group {
+                drafts[index].supersetGroupRaw = nil
+            }
+        }
+        Haptics.selection()
+    }
+
+    private func setRest(_ seconds: Int, for draft: RoutineDraftExercise) {
+        let memberIDs = block(containing: draft)?.memberIDs ?? [draft.id]
+        for index in drafts.indices where memberIDs.contains(drafts[index].id) {
+            drafts[index].restSeconds = seconds
+        }
+    }
+
+    private func restTitle(for draft: RoutineDraftExercise) -> String {
+        guard let block = block(containing: draft), block.isSuperset else {
+            return draft.name.uppercased()
+        }
+        return block.memberIDs.compactMap { id in drafts.first { $0.id == id }?.name }
+            .joined(separator: " + ").uppercased()
+    }
+
     private func remove(_ draft: RoutineDraftExercise) {
+        if let block = block(containing: draft) {
+            removeBlock(block)
+            return
+        }
         drafts.removeAll { $0.id == draft.id }
+        Haptics.light()
+    }
+
+    private func removeBlock(_ block: RoutineDraftBlock) {
+        let ids = Set(block.memberIDs)
+        withAnimation(.snappy) { drafts.removeAll { ids.contains($0.id) } }
         Haptics.light()
     }
 
@@ -617,6 +994,7 @@ struct RoutineEditorView: View {
             routine.name = trimmedName
             routine.daysOfWeekMask = daysOfWeekMask
             routine.domainRaw = domainRaw
+            routine.plannedPatron = followsActivePatron ? nil : plannedPatron
             routine.defaultGymID = defaultGymID
             routine.defaultGymNameSnapshot = defaultGymName
             reconcileExercises(into: routine, now: now)
@@ -626,6 +1004,7 @@ struct RoutineEditorView: View {
             let created = Routine(name: trimmedName, daysOfWeekMask: daysOfWeekMask,
                                   orderIndex: nextOrderIndex(), now: now)
             created.domainRaw = domainRaw
+            created.plannedPatron = followsActivePatron ? nil : plannedPatron
             created.defaultGymID = defaultGymID
             created.defaultGymNameSnapshot = defaultGymName
             modelContext.insert(created)
@@ -635,7 +1014,13 @@ struct RoutineEditorView: View {
                                       exercise: exercise, now: now)
             }
         }
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+            services.progression.invalidate(context: modelContext)
+        } catch {
+            assertionFailure("Failed to save routine: \(error)")
+            return
+        }
         Haptics.success()
         dismiss()
     }
@@ -666,6 +1051,9 @@ struct RoutineEditorView: View {
                     existing.restSeconds = defaultRestSeconds; changed = true
                 }
                 if existing.plannedSetCount != draft.setCount { existing.plannedSetCount = draft.setCount; changed = true }
+                if existing.supersetGroupRaw != draft.supersetGroupRaw {
+                    existing.supersetGroupRaw = draft.supersetGroupRaw; changed = true
+                }
                 if existing.exerciseID != draft.exerciseID {
                     existing.exerciseID = draft.exerciseID
                     existing.exerciseNameSnapshot = draft.name
@@ -689,6 +1077,7 @@ struct RoutineEditorView: View {
         let re = RoutineExercise(orderIndex: index, exercise: exercise,
                                  setCount: draft.setCount, now: now)
         re.restSeconds = draft.restSeconds ?? defaultRestSeconds
+        re.supersetGroupRaw = draft.supersetGroupRaw
         re.routine = routine
         modelContext.insert(re)
     }

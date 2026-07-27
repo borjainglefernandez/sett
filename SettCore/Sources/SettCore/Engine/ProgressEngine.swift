@@ -17,8 +17,17 @@ public enum ProgressEngine {
 
     /// Epley with reps capped: `w * (1 + min(r, cap) / 30)`, rounded to Int grams.
     public static func e1RMGrams(weightGrams: Int, reps: Int) -> Int {
-        let cappedReps = min(max(reps, 0), e1rmRepCap)
-        let estimate = Double(weightGrams) * (1.0 + Double(cappedReps) / 30.0)
+        e1RMGrams(weightGrams: weightGrams, reps: reps,
+                  repCap: e1rmRepCap, divisor: 30)
+    }
+
+    /// Configurable Epley calculation used by the progression engine. The public
+    /// two-argument overload remains the stable scanner/default contract.
+    public static func e1RMGrams(weightGrams: Int, reps: Int,
+                                 repCap: Int, divisor: Int) -> Int {
+        let cappedReps = min(max(reps, 0), max(0, repCap))
+        let safeDivisor = max(1, divisor)
+        let estimate = Double(weightGrams) * (1.0 + Double(cappedReps) / Double(safeDivisor))
         return Int(estimate.rounded())
     }
 
@@ -29,8 +38,14 @@ public enum ProgressEngine {
     /// as `e1RMGrams`. e.g. 250 lb × 3 → ~7.6 lb per rep. This is why a set can be
     /// scored by e1RM alone: the weight↔reps trade is priced automatically.
     public static func oneRepEquivalentGrams(weightGrams: Int, reps: Int) -> Int {
-        let cappedReps = min(max(reps, 0), e1rmRepCap)
-        return Int((Double(weightGrams) / Double(30 + cappedReps)).rounded())
+        oneRepEquivalentGrams(weightGrams: weightGrams, reps: reps,
+                              repCap: e1rmRepCap, divisor: 30)
+    }
+
+    public static func oneRepEquivalentGrams(weightGrams: Int, reps: Int,
+                                              repCap: Int, divisor: Int) -> Int {
+        let cappedReps = min(max(reps, 0), max(0, repCap))
+        return Int((Double(weightGrams) / Double(max(1, divisor) + cappedReps)).rounded())
     }
 
     // MARK: - Buckets
@@ -119,16 +134,29 @@ public enum ProgressEngine {
         let previousDate = dateInPreviousBucket(of: date, period: period, calendar: calendar)
         let previousKey = bucketKey(for: previousDate, period: period, calendar: calendar)
 
-        var involved: Set<UUID> = []
+        struct Totals { var reps = 0, volume = 0, count = 0 }
+        var current: [UUID: Totals] = [:]
+        var previous: [UUID: Totals] = [:]
         for sample in samples where !sample.isWarmup && !sample.isCasual {
             let key = bucketKey(for: sample.completedAt, period: period, calendar: calendar)
-            if key == currentKey || key == previousKey { involved.insert(sample.exerciseID) }
+            guard key == currentKey || key == previousKey else { continue }
+            var value = key == currentKey
+                ? (current[sample.exerciseID] ?? Totals())
+                : (previous[sample.exerciseID] ?? Totals())
+            value.reps += sample.reps
+            value.volume += sample.weightGrams * sample.reps
+            value.count += 1
+            if key == currentKey { current[sample.exerciseID] = value }
+            else { previous[sample.exerciseID] = value }
         }
 
         var nets: [UUID: NetSummary] = [:]
-        for id in involved {
-            let working = samples.filter { !$0.isWarmup && !$0.isCasual && $0.exerciseID == id }
-            nets[id] = netBetweenBuckets(working, period: period, containing: date, calendar: calendar)
+        for id in Set(current.keys).union(previous.keys) {
+            let lhs = current[id] ?? Totals()
+            let rhs = previous[id] ?? Totals()
+            nets[id] = NetSummary(reps: lhs.reps - rhs.reps,
+                                  volumeGrams: lhs.volume - rhs.volume,
+                                  isNew: rhs.count == 0 && lhs.count > 0)
         }
         return nets
     }
@@ -211,33 +239,67 @@ public enum ProgressEngine {
     /// Called ON a casual workout's ID this returns NetSummary(0, 0, false) via the
     /// empty guard below — callers should not display it.
     public static func workoutNet(samples: [SetSample], workoutID: UUID) -> NetSummary {
+        workoutNets(samples: samples)[workoutID]
+            ?? NetSummary(reps: 0, volumeGrams: 0, isNew: false)
+    }
+
+    /// Every workout net in one chronological/indexed pass. This is equivalent to
+    /// calling `workoutNet` for each id, but avoids filtering the full set history once
+    /// per session (the old Power/history hot path was O(workouts × sets)).
+    public static func workoutNets(samples: [SetSample]) -> [UUID: NetSummary] {
         let working = samples.filter { !$0.isWarmup && !$0.isCasual }
-        let thisWorkout = working.filter { $0.workoutID == workoutID }
-        guard let workoutStart = thisWorkout.map(\.completedAt).min() else {
-            return NetSummary(reps: 0, volumeGrams: 0, isNew: false)
+        guard !working.isEmpty else { return [:] }
+
+        struct Totals {
+            var reps = 0
+            var volume = 0
+        }
+        var totals: [UUID: [UUID: Totals]] = [:]
+        var starts: [UUID: Date] = [:]
+        for sample in working {
+            starts[sample.workoutID] = min(starts[sample.workoutID] ?? sample.completedAt,
+                                           sample.completedAt)
+            var value = totals[sample.workoutID]?[sample.exerciseID] ?? Totals()
+            value.reps += sample.reps
+            value.volume += sample.weightGrams * sample.reps
+            totals[sample.workoutID, default: [:]][sample.exerciseID] = value
         }
 
-        var netReps = 0
-        var netVolume = 0
-        var allNew = true
-        let byExercise = Dictionary(grouping: thisWorkout, by: \.exerciseID)
-        for (exerciseID, sets) in byExercise {
-            netReps += sets.reduce(0) { $0 + $1.reps }
-            netVolume += sets.reduce(0) { $0 + $1.weightGrams * $1.reps }
-
-            // Reference workout: the most recent prior workout containing this exercise.
-            let priorSets = working.filter {
-                $0.exerciseID == exerciseID && $0.workoutID != workoutID && $0.completedAt < workoutStart
-            }
-            guard let referenceID = priorSets.max(by: { $0.completedAt < $1.completedAt })?.workoutID else {
-                continue
-            }
-            allNew = false
-            let referenceSets = priorSets.filter { $0.workoutID == referenceID }
-            netReps -= referenceSets.reduce(0) { $0 + $1.reps }
-            netVolume -= referenceSets.reduce(0) { $0 + $1.weightGrams * $1.reps }
+        let targets = starts.map { (id: $0.key, start: $0.value) }.sorted {
+            if $0.start != $1.start { return $0.start < $1.start }
+            return $0.id.uuidString < $1.id.uuidString
         }
-        return NetSummary(reps: netReps, volumeGrams: netVolume, isNew: allNew)
+        let events = working.sorted(by: SampleExtractor.setSampleComesBefore)
+        var eventIndex = 0
+        var latestReference: [UUID: UUID] = [:]
+        var result: [UUID: NetSummary] = [:]
+
+        for target in targets {
+            // Match the legacy strict `< workoutStart` reference rule. Consuming set
+            // events means each exercise lookup is O(1), even with long history.
+            while eventIndex < events.count, events[eventIndex].completedAt < target.start {
+                let event = events[eventIndex]
+                latestReference[event.exerciseID] = event.workoutID
+                eventIndex += 1
+            }
+
+            var netReps = 0
+            var netVolume = 0
+            var allNew = true
+            for (exerciseID, current) in totals[target.id] ?? [:] {
+                netReps += current.reps
+                netVolume += current.volume
+                guard let referenceID = latestReference[exerciseID],
+                      referenceID != target.id,
+                      let reference = totals[referenceID]?[exerciseID] else { continue }
+                allNew = false
+                netReps -= reference.reps
+                netVolume -= reference.volume
+            }
+            result[target.id] = NetSummary(reps: netReps, volumeGrams: netVolume,
+                                           isNew: allNew)
+        }
+        return result
     }
 
     // MARK: - Chart series

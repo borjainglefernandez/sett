@@ -31,8 +31,7 @@ struct StreakSheet: View {
     private var reforgedQualifies: Bool { (daysSinceLastWorkout ?? 0) >= 21 }
 
     @State private var flameScale: CGFloat = 1
-    /// A separate idle loop so the repeatForever breath never collides with the
-    /// one-shot extend spring on flameScale — the two scaleEffects multiply.
+    /// A finite establishing breath kept separate from the one-shot extension spring.
     @State private var flameBreath: CGFloat = 1
     /// False until the This Week card appears — flips true to charge the banked
     /// day-dots up in a staggered spring (instant under Reduce Motion).
@@ -82,10 +81,9 @@ struct StreakSheet: View {
                 }
                 .onAppear {
                     guard !reduceMotion else { return }
-                    // Idle breath — a fire that holds perfectly still reads as an icon.
-                    withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                        flameBreath = 1.035
-                    }
+                    // One inhale leaves the flame subtly alive without keeping the
+                    // sheet's render loop active forever.
+                    withAnimation(.easeOut(duration: 0.8)) { flameBreath = 1.025 }
                     // A week just extended: one celebratory punch on top of the breath.
                     guard state.extendedThisWeek else { return }
                     flameScale = 1.15

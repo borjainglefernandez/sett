@@ -11,13 +11,17 @@ struct ChamberDomainStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            // Only decode/render the realm previews close to the viewport. Several
+            // source images are full-screen illustrations; eagerly constructing all
+            // eleven at once produced a visible hitch when this picker opened.
+            LazyHStack(spacing: 12) {
                 if allowsDefault {
                     thumb(raw: nil, title: "Default", asset: nil, selected: selection == nil)
                 }
                 ForEach(ChamberBackground.available) { background in
                     thumb(raw: background.rawValue, title: background.title,
-                          asset: background.assetName, selected: selection == background.rawValue)
+                          asset: background.thumbnailAssetName,
+                          selected: selection == background.rawValue)
                 }
             }
             .padding(.vertical, 6)

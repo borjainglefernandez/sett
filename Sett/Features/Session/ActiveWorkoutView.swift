@@ -27,7 +27,8 @@ struct ActiveWorkoutView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(AppServices.self) private var services
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.activeSettCharacter) private var activeCharacter
+    @Environment(\.activeSettCharacter) private var globalCharacter
+    @Environment(\.scenePhase) private var scenePhase
 
     init(startsInOverview: Bool = false) {
         self.startsInOverview = startsInOverview
@@ -55,6 +56,15 @@ struct ActiveWorkoutView: View {
     /// Set when finishing an exercise: shows the recap + motivation transition
     /// INSTEAD of a rest countdown (no rest between different exercises).
     @State private var exerciseSummary: ExerciseSummaryData?
+    /// The no-rest A→B beat. It replaces the scanner for one second, names the next
+    /// movement, then advances without ever arming the round rest timer.
+    @State private var supersetHandoff: SupersetHandoffData?
+    @State private var supersetHandoffTask: Task<Void, Never>?
+    @State private var inPlaceReadbackTask: Task<Void, Never>?
+    @State private var restOverlayHoldTask: Task<Void, Never>?
+    /// A round-major queue would otherwise revisit an explicitly skipped movement on
+    /// the next round. This caps its target at the work already logged for this view.
+    @State private var skippedExerciseIDs: Set<UUID> = []
 
     /// Ambient aura tier for the shared cosmic backdrop — normally `.base`, jumps
     /// to the last log's outcome tier so the whole chamber glows with the reading,
@@ -65,6 +75,7 @@ struct ActiveWorkoutView: View {
     /// so a PR reads bigger than the transformation burst a normal win gets.
     @State private var prShockToken = 0
     @State private var ambientDecayTask: Task<Void, Never>?
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     @State private var isShowingOverview = false
     @State private var isConfirmingFinish = false
@@ -89,7 +100,15 @@ struct ActiveWorkoutView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TimeChamberBackground(tier: ambientTier, assetName: sessionDomainAsset).animation(.easeInOut(duration: 0.6), value: ambientTier).allowsHitTesting(false))
+        // The saved workout patron, not the mutable Power-tab selection, owns every
+        // descendant scanner/list glyph and voice for the lifetime of this session.
+        .environment(\.activeSettCharacter, activeWorkoutPatron)
+        .background(TimeChamberBackground(
+            tier: ambientTier,
+            assetName: sessionDomainAsset,
+            motionEnabled: backgroundMotionEnabled)
+            .animation(.easeInOut(duration: 0.6), value: ambientTier)
+            .allowsHitTesting(false))
         .overlay(TransformationBurst(tier: ambientTier, token: transformationToken).allowsHitTesting(false))
         // PR-exclusive: each new token re-triggers the one-shot expanding gold ring
         // (defaults to saiyanGold, RM-safe). The shell holds REST ~650 ms on gold logs,
@@ -137,6 +156,23 @@ struct ActiveWorkoutView: View {
         } message: {
             Text("This session won't count toward net progress. Everything else still counts.")
         }
+        // Pane switches must not cancel the one-second A→B handoff. Tear it down
+        // only when the active-workout shell itself actually leaves the hierarchy.
+        .onChange(of: session.restCompletionSequence) { _, _ in
+            guard session.activeWorkout != nil else { return }
+            Haptics.success()
+            advanceCursor()
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name.NSProcessInfoPowerStateDidChange)) { _ in
+                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+        .onDisappear {
+            supersetHandoffTask?.cancel()
+            inPlaceReadbackTask?.cancel()
+            restOverlayHoldTask?.cancel()
+            ambientDecayTask?.cancel()
+        }
     }
 
     // MARK: Shell
@@ -145,12 +181,27 @@ struct ActiveWorkoutView: View {
         session.restEndsAt != nil && !isHoldingRestOverlay
     }
 
+    /// Full-screen motes are useful only while the scanner itself is visible. The
+    /// list is opaque, the summary covers the session, and background/Low Power Mode
+    /// should never keep a 20 FPS canvas alive.
+    private var backgroundMotionEnabled: Bool {
+        scenePhase == .active && !reduceMotion && !lowPowerMode
+            && !isShowingOverview && session.completedSummary == nil
+    }
+
     /// The realm this session runs in: the workout's snapshotted domain, else the
     /// app's default realm from Settings.
     private var sessionDomainAsset: String {
         ChamberBackground.resolve(
             session.activeWorkout?.domainRaw ?? services.settings.chamberBackground
         ).assetName
+    }
+
+    /// New workouts always carry an explicit value. The global fallback only covers the
+    /// transient frame after a workout is cleared for the summary sheet; legacy ongoing
+    /// rows deliberately resolve through Workout.patron's migration-safe Vego default.
+    private var activeWorkoutPatron: CharacterKey {
+        session.activeWorkout?.patron ?? globalCharacter
     }
 
     private func player(_ workout: Workout) -> some View {
@@ -166,6 +217,8 @@ struct ActiveWorkoutView: View {
                 offTheRecordPill
                     .opacity(isRestOverlayVisible && !isShowingOverview ? 0.55 : 1)
             }
+            patronBar(workout)
+                .opacity(isRestOverlayVisible && !isShowingOverview ? 0.55 : 1)
             // Scanner and list are SIBLING panes that swap in place — never a sheet,
             // so switching is a crossfade with no blank frame and no slide-up.
             ZStack {
@@ -190,7 +243,7 @@ struct ActiveWorkoutView: View {
                 .transition(paneTransition)
                 // Hide the SET pane while resting or between exercises so the
                 // overlay's translucent scrim reveals only the cosmic backdrop.
-                .opacity(isRestOverlayVisible || exerciseSummary != nil ? 0 : 1)
+                .opacity(isRestOverlayVisible || exerciseSummary != nil || supersetHandoff != nil ? 0 : 1)
             if isShowingInPlaceReadback, let readback = session.lastReadback {
                 ReadbackBlock(payload: readback, unit: services.settings.unit)
                     .padding(.horizontal, 24)
@@ -211,10 +264,15 @@ struct ActiveWorkoutView: View {
                 }
                 .transition(.opacity)
             }
+            if let handoff = supersetHandoff {
+                SupersetHandoffView(data: handoff, unit: services.settings.unit)
+                    .transition(.opacity)
+            }
         }
         .animation(.easeInOut(duration: 0.25), value: isRestOverlayVisible)
         .animation(.easeInOut(duration: 0.2), value: isShowingInPlaceReadback)
         .animation(.easeInOut(duration: 0.3), value: exerciseSummary?.id)
+        .animation(.easeInOut(duration: 0.2), value: supersetHandoff?.id)
         // `.gesture` (not `.simultaneousGesture`): descendant button taps take
         // priority, so LOG SET / numerals / chips receive taps; only a clearly
         // horizontal drag (gated in swipeGesture) falls through to page the queue.
@@ -265,9 +323,21 @@ struct ActiveWorkoutView: View {
             endPane(workout)
         } else {
             let exercise = exercises[position.exerciseIndex]
+            let displayedWorkingOrdinal = SupersetTraversal.workingOrdinal(
+                forRawSlot: position.slotIndex, in: exercise)
+            let round = displayedWorkingOrdinal.flatMap {
+                SupersetTraversal.roundInfo(
+                    exerciseIndex: position.exerciseIndex,
+                    exercises: exercises,
+                    workingOrdinal: $0,
+                    targetCount: targetWorkingCount)
+            }
             SetPlayerView(workoutExercise: exercise,
                           slotIndex: position.slotIndex,
                           slotCount: slotCount(for: exercise),
+                          supersetRound: round?.round,
+                          supersetRoundCount: round?.count,
+                          isSupersetSecond: round?.isFatiguedSecond == true,
                           onLogged: { outcome in handleLogged(on: exercise, outcome: outcome) },
                           onSkip: { skipCurrentExercise() })
                 .id("\(exercise.id)-\(position.slotIndex)")
@@ -275,6 +345,58 @@ struct ActiveWorkoutView: View {
     }
 
     // MARK: Top bar (discard · elapsed mono iron · sets · FINISH — labeled, not mystery-meat)
+
+    /// A single, high-contrast identity rail shared by scanner and overview. Keeping it
+    /// in the shell guarantees both modes expose the same saved patron without forcing
+    /// either dense child layout to sacrifice numeral or set-row readability.
+    private func patronBar(_ workout: Workout) -> some View {
+        Menu {
+            ForEach(CharacterKey.allCases, id: \.self) { patron in
+                let unlocked = services.progression.unlockedPatrons.contains(patron)
+                Button {
+                    session.setPatron(patron)
+                } label: {
+                    Label(patron.displayName,
+                          systemImage: patron == workout.patron
+                              ? "checkmark.circle.fill"
+                              : (unlocked ? "circle" : "lock.fill"))
+                }
+                .disabled(!unlocked)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                CharacterAvatarView(character: workout.patron,
+                                    tier: services.progression.userFormTier,
+                                    size: 34)
+                Text(workout.patron.displayName)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(SettColor.bone)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                Spacer(minLength: 6)
+                Text("SWITCH")
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .kerning(1)
+                    .foregroundStyle(SettColor.heroCyan)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(SettColor.iron)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(TimeChamber.void.opacity(0.7))
+            .overlay(alignment: .top) {
+                Rectangle().fill(SettColor.cardBorder.opacity(0.65)).frame(height: 0.5)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(SettColor.cardBorder.opacity(0.65)).frame(height: 0.5)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Workout patron: \(workout.patron.displayName)")
+        .accessibilityHint("Switches this workout's scanner and voice")
+    }
 
     private func topBar(_ workout: Workout) -> some View {
         // Timer in a top-aligned overlay pinned to the 44pt glyph band so it stays at
@@ -451,12 +573,9 @@ struct ActiveWorkoutView: View {
                     .kerning(3)
                     .foregroundStyle(SettColor.iron)
                     .accessibilityHidden(true)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(elapsedText(from: workout.startedAt, at: context.date))
-                        .font(.system(size: endNumeralSize, weight: .heavy, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(SettColor.bone)
-                }
+                Text("READY")
+                    .font(.system(size: endNumeralSize, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(SettColor.bone)
                 Text(setsLogged == 1 ? "1 SET LOGGED" : "\(setsLogged) SETS LOGGED")
                     .font(.system(.caption, design: .monospaced))
                     .kerning(2)
@@ -510,6 +629,13 @@ struct ActiveWorkoutView: View {
         min(exercise.orderedSets.count, slotCount(for: exercise) - 1)
     }
 
+    private func targetWorkingCount(for exercise: WorkoutExercise) -> Int {
+        if skippedExerciseIDs.contains(exercise.id) { return workingLogged(exercise) }
+        let planned = session.plannedSetCount(for: exercise)
+        return planned > 0 ? max(planned, workingLogged(exercise))
+                           : max(1, workingLogged(exercise) + 1)
+    }
+
     /// Scanner ⇄ list. Leaving the list reconciles the cursor FIRST, so the scanner's
     /// first revealed frame already points at the next open slot.
     private func toggleOverview() {
@@ -525,12 +651,7 @@ struct ActiveWorkoutView: View {
     private func reconcileCursor() {
         guard let workout = session.activeWorkout else { return }
         let exercises = workout.orderedExercises
-        let pos = clamped(cursor, in: exercises)
-        guard pos.exerciseIndex < exercises.count else { return }
-        let open = nextOpenSlot(of: exercises[pos.exerciseIndex])
-        if open != pos.slotIndex {
-            cursor = QueuePosition(exerciseIndex: pos.exerciseIndex, slotIndex: open)
-        }
+        cursor = firstPendingPosition(in: exercises) ?? endPosition(exercises)
     }
 
     private func endPosition(_ exercises: [WorkoutExercise]) -> QueuePosition {
@@ -551,27 +672,38 @@ struct ActiveWorkoutView: View {
     }
 
     private func queueLength(_ exercises: [WorkoutExercise]) -> Int {
-        exercises.reduce(0) { $0 + slotCount(for: $1) }
+        queuePositions(exercises).count
     }
 
     private func flatIndex(of position: QueuePosition,
                            in exercises: [WorkoutExercise]) -> Int {
         guard position.exerciseIndex < exercises.count else { return queueLength(exercises) }
-        let before = exercises.prefix(position.exerciseIndex).reduce(0) { $0 + slotCount(for: $1) }
-        return before + position.slotIndex
+        return queuePositions(exercises).firstIndex(of: position) ?? queueLength(exercises)
     }
 
     private func position(atFlatIndex index: Int,
                           in exercises: [WorkoutExercise]) -> QueuePosition {
-        var remaining = index
-        for (exerciseIndex, exercise) in exercises.enumerated() {
-            let slots = slotCount(for: exercise)
-            if remaining < slots {
-                return QueuePosition(exerciseIndex: exerciseIndex, slotIndex: remaining)
+        let positions = queuePositions(exercises)
+        return positions.indices.contains(index) ? positions[index] : endPosition(exercises)
+    }
+
+    private func queuePositions(_ exercises: [WorkoutExercise]) -> [QueuePosition] {
+        SupersetTraversal.positions(exercises: exercises, slotCount: slotCount)
+    }
+
+    private func plannedSteps(_ exercises: [WorkoutExercise]) -> [SupersetTraversal.Step] {
+        SupersetTraversal.steps(exercises: exercises, targetCount: targetWorkingCount)
+    }
+
+    private func firstPendingPosition(in exercises: [WorkoutExercise]) -> QueuePosition? {
+        for step in plannedSteps(exercises) {
+            let exercise = exercises[step.exerciseIndex]
+            if workingLogged(exercise) <= step.workingOrdinal {
+                return QueuePosition(exerciseIndex: step.exerciseIndex,
+                                     slotIndex: nextOpenSlot(of: exercise))
             }
-            remaining -= slots
         }
-        return endPosition(exercises)
+        return nil
     }
 
     /// Start on the first exercise with fewer logged sets than planned (resumed
@@ -579,38 +711,43 @@ struct ActiveWorkoutView: View {
     private func initializeCursorIfNeeded(_ exercises: [WorkoutExercise]) {
         guard !hasInitializedCursor else { return }
         hasInitializedCursor = true
-        if let index = exercises.firstIndex(where: { exercise in
-            let planned = session.plannedSetCount(for: exercise)
-            return planned > 0 && workingLogged(exercise) < planned
-        }) {
-            cursor = QueuePosition(exerciseIndex: index,
-                                   slotIndex: nextOpenSlot(of: exercises[index]))
+        if let pending = firstPendingPosition(in: exercises) {
+            cursor = pending
         } else if let first = exercises.first {
             cursor = QueuePosition(exerciseIndex: 0, slotIndex: nextOpenSlot(of: first))
         }
     }
 
-    /// Advance policy (spec): planned sets exhaust → next exercise's first open slot;
-    /// plan-less → next set of the same exercise until the user swipes.
+    /// Advance through the derived WORKING-set queue. A paired block's steps are
+    /// A1/B1, A2/B2…; unequal tails naturally continue as ordinary single steps.
     private func advanceTarget(from position: QueuePosition,
-                               in exercises: [WorkoutExercise]) -> QueuePosition {
+                               in exercises: [WorkoutExercise],
+                               outcome: LogOutcome? = nil) -> QueuePosition {
         guard position.exerciseIndex < exercises.count else { return position }
         let exercise = exercises[position.exerciseIndex]
-        let planned = session.plannedSetCount(for: exercise)
-        if planned > 0 && workingLogged(exercise) >= planned {
-            let nextIndex = position.exerciseIndex + 1
-            guard nextIndex < exercises.count else { return endPosition(exercises) }
-            return QueuePosition(exerciseIndex: nextIndex,
-                                 slotIndex: nextOpenSlot(of: exercises[nextIndex]))
+        // Warm-ups do not consume a round; stay on this movement's next raw slot.
+        if outcome == .warmup {
+            return QueuePosition(exerciseIndex: position.exerciseIndex,
+                                 slotIndex: nextOpenSlot(of: exercise))
         }
-        return QueuePosition(exerciseIndex: position.exerciseIndex,
-                             slotIndex: nextOpenSlot(of: exercise))
+        let completedOrdinal = max(0, workingLogged(exercise) - 1)
+        if let step = SupersetTraversal.nextPendingStep(
+            afterExerciseIndex: position.exerciseIndex,
+            completedOrdinal: completedOrdinal,
+            exercises: exercises,
+            targetCount: targetWorkingCount,
+            workingLogged: workingLogged) {
+            return QueuePosition(exerciseIndex: step.exerciseIndex,
+                                 slotIndex: nextOpenSlot(of: exercises[step.exerciseIndex]))
+        }
+        return endPosition(exercises)
     }
 
     private func advanceCursor() {
         guard let workout = session.activeWorkout else { return }
         let exercises = workout.orderedExercises
-        move(to: advanceTarget(from: clamped(cursor, in: exercises), in: exercises),
+        move(to: advanceTarget(from: clamped(cursor, in: exercises), in: exercises,
+                               outcome: session.lastReadback?.outcome),
              forward: true)
     }
 
@@ -622,10 +759,8 @@ struct ActiveWorkoutView: View {
         let exercises = workout.orderedExercises
         let pos = clamped(cursor, in: exercises)
         guard pos.exerciseIndex < exercises.count else { return }
-        let nextIndex = pos.exerciseIndex + 1
-        let target = nextIndex < exercises.count
-            ? QueuePosition(exerciseIndex: nextIndex, slotIndex: nextOpenSlot(of: exercises[nextIndex]))
-            : endPosition(exercises)
+        skippedExerciseIDs.insert(exercises[pos.exerciseIndex].id)
+        let target = firstPendingPosition(in: exercises) ?? endPosition(exercises)
         Haptics.selection()
         move(to: target, forward: true)
     }
@@ -659,18 +794,38 @@ struct ActiveWorkoutView: View {
             withAnimation(.easeInOut(duration: 1.2)) { ambientTier = .base }
         }
 
-        // Finished this exercise? Then the next set is a DIFFERENT exercise — no rest
-        // between them. Show a quick recap + a motivational line instead.
+        // Superset A→B: cancel the store's eager rest and run the one-second handoff.
+        // Every other set in the linked block keeps the pair rest, including unequal
+        // tails and the final round before the next exercise.
         if let workout = session.activeWorkout {
             let exercises = workout.orderedExercises
             let pos = clamped(cursor, in: exercises)
-            let target = advanceTarget(from: pos, in: exercises)
-            if target.exerciseIndex != pos.exerciseIndex {
+            let target = advanceTarget(from: pos, in: exercises, outcome: outcome)
+            let completedOrdinal = max(0, workingLogged(exercise) - 1)
+            if outcome != .warmup,
+               SupersetTraversal.isDirectHandoff(from: pos.exerciseIndex,
+                                                  to: target.exerciseIndex,
+                                                  completedOrdinal: completedOrdinal,
+                                                  exercises: exercises,
+                                                  targetWorkingLogged: workingLogged) {
+                session.skipRest()
+                showSupersetHandoff(to: target, exercises: exercises)
+                return
+            }
+            let isSupersetMember = SupersetTraversal.groupIndices(
+                containing: pos.exerciseIndex, exercises: exercises).count > 1
+            if !isSupersetMember && target.exerciseIndex != pos.exerciseIndex {
                 session.skipRest()   // cancel the auto-started rest
                 exerciseSummary = buildExerciseSummary(finished: exercise, target: target,
                                                        exercises: exercises, tier: tier)
                 return
             }
+            // `logSet` arms rest before the queue target is known. Retarget the
+            // pending notification + Live Activity to the actual next movement.
+            let nextUp = exercises.indices.contains(target.exerciseIndex)
+                ? exercises[target.exerciseIndex].exerciseNameSnapshot
+                : nil
+            session.retargetRest(nextUp: nextUp)
         }
 
         let restSeconds = exercise.restSeconds ?? services.settings.defaultRestSeconds
@@ -679,8 +834,10 @@ struct ActiveWorkoutView: View {
             // the in-place readback before advancing.
             session.skipRest()
             isShowingInPlaceReadback = true
-            Task { @MainActor in
+            inPlaceReadbackTask?.cancel()
+            inPlaceReadbackTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled else { return }
                 isShowingInPlaceReadback = false
                 advanceCursor()
             }
@@ -688,10 +845,48 @@ struct ActiveWorkoutView: View {
             // Beat/crit: hold the REST overlay so the SET-state gather→release burst
             // + overload flash complete on the scouter before REST takes over.
             isHoldingRestOverlay = true
-            Task { @MainActor in
+            restOverlayHoldTask?.cancel()
+            restOverlayHoldTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(650))
+                guard !Task.isCancelled else { return }
                 isHoldingRestOverlay = false
             }
+        }
+    }
+
+    private func showSupersetHandoff(to target: QueuePosition,
+                                     exercises: [WorkoutExercise]) {
+        guard exercises.indices.contains(target.exerciseIndex) else {
+            move(to: target, forward: true)
+            return
+        }
+        let next = exercises[target.exerciseIndex]
+        let workingSlot = workingLogged(next)
+        let ghost = session.ghostValues(for: next, slot: workingSlot)
+        let round = SupersetTraversal.roundInfo(exerciseIndex: target.exerciseIndex,
+                                                exercises: exercises,
+                                                workingOrdinal: workingSlot,
+                                                targetCount: targetWorkingCount)
+        let data = SupersetHandoffData(
+            exerciseName: next.exerciseNameSnapshot,
+            weightGrams: ghost.weightGrams,
+            reps: ghost.reps,
+            round: round?.round ?? workingSlot + 1,
+            roundCount: round?.count ?? targetWorkingCount(for: next))
+        supersetHandoffTask?.cancel()
+        supersetHandoff = data
+        supersetHandoffTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, supersetHandoff?.id == data.id else { return }
+            supersetHandoff = nil
+            // Overview stays usable during the handoff. It may log/delete/reorder the
+            // captured target, so resolve the next pending step from live models at
+            // fire time instead of restoring a stale exercise index/slot.
+            guard let workout = session.activeWorkout else { return }
+            let liveExercises = workout.orderedExercises
+            let liveTarget = firstPendingPosition(in: liveExercises)
+                ?? endPosition(liveExercises)
+            move(to: liveTarget, forward: true)
         }
     }
 
@@ -702,8 +897,7 @@ struct ActiveWorkoutView: View {
         let phase = session.activeWorkout?.phase ?? .maintaining
         let ordered = finished.orderedSets
         let working = ordered.filter { !$0.isWarmup }
-        let refs = session.previousSets(exerciseID: finished.exerciseID,
-                                        excluding: session.activeWorkout?.id)
+        let refs = session.comparisonSets(for: finished)
         // Effective load per set (bodyweight adds the lifter's bodyweight) — each set
         // uses its OWN workout's equipment + bodyweight.
         let curBW = session.activeWorkout?.bodyweightGrams
@@ -753,7 +947,7 @@ struct ActiveWorkoutView: View {
         // to the identical line every session — deterministic within a session (no
         // .random, recompute-safe) but walks the pool session to session.
         let quote = MotivationQuotes.line(for: session.motivationContext(),
-                                          patron: activeCharacter,
+                                          patron: activeWorkoutPatron,
                                           seed: finished.orderIndex &+ finished.exerciseID.stableSeed
                                               &+ (session.activeWorkout?.id.stableSeed ?? 0))
         let isFinal = target.exerciseIndex >= exercises.count
@@ -781,7 +975,8 @@ struct ActiveWorkoutView: View {
 
     private func nextPreviewLabel(_ exercises: [WorkoutExercise],
                                   from position: QueuePosition) -> String {
-        let target = advanceTarget(from: position, in: exercises)
+        let target = advanceTarget(from: position, in: exercises,
+                                   outcome: session.lastReadback?.outcome)
         guard target.exerciseIndex < exercises.count else { return "NEXT · END READING" }
         let exercise = exercises[target.exerciseIndex]
         let setLabel = "SET \(target.slotIndex + 1)/\(slotCount(for: exercise))"
@@ -802,7 +997,7 @@ struct ActiveWorkoutView: View {
                 // Also block paging while the zero-rest in-place readback is on screen,
                 // so a swipe->move() can't race the pending 1.2 s auto-advance Task and
                 // jump the cursor twice.
-                guard session.restEndsAt == nil, exerciseSummary == nil,
+                guard session.restEndsAt == nil, exerciseSummary == nil, supersetHandoff == nil,
                       !isShowingInPlaceReadback else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
@@ -839,7 +1034,202 @@ struct ActiveWorkoutView: View {
 
 /// A position in the derived session queue: (exercise index, set slot index).
 /// `exerciseIndex == orderedExercises.count` is the END pane.
-struct QueuePosition: Equatable {
+struct QueuePosition: Equatable, Hashable {
     var exerciseIndex: Int
     var slotIndex: Int
+}
+
+/// Pure derivation of the player order. Keeping this independent from view state makes
+/// equal/unequal rounds and deletion fallback directly testable.
+enum SupersetTraversal {
+    struct Step: Equatable {
+        let exerciseIndex: Int
+        let workingOrdinal: Int
+    }
+
+    struct RoundInfo: Equatable {
+        let round: Int
+        let count: Int
+        let memberIndex: Int
+        /// True only when movement B follows movement A in THIS round. A longer B
+        /// tail is ordinary work, not pre-fatigued superset work.
+        let isFatiguedSecond: Bool
+    }
+
+    static func positions(exercises: [WorkoutExercise],
+                          slotCount: (WorkoutExercise) -> Int) -> [QueuePosition] {
+        var result: [QueuePosition] = []
+        var start = 0
+        while start < exercises.count {
+            let block = groupIndices(startingAt: start, exercises: exercises)
+            if block.count > 1 {
+                let counts = block.map { max(0, slotCount(exercises[$0])) }
+                for round in 0..<(counts.max() ?? 0) {
+                    for (offset, exerciseIndex) in block.enumerated() where round < counts[offset] {
+                        result.append(QueuePosition(exerciseIndex: exerciseIndex, slotIndex: round))
+                    }
+                }
+            } else {
+                let count = max(0, slotCount(exercises[start]))
+                result.append(contentsOf: (0..<count).map {
+                    QueuePosition(exerciseIndex: start, slotIndex: $0)
+                })
+            }
+            start = (block.last ?? start) + 1
+        }
+        return result
+    }
+
+    static func steps(exercises: [WorkoutExercise],
+                      targetCount: (WorkoutExercise) -> Int) -> [Step] {
+        var result: [Step] = []
+        var start = 0
+        while start < exercises.count {
+            let block = groupIndices(startingAt: start, exercises: exercises)
+            if block.count > 1 {
+                let counts = block.map { max(0, targetCount(exercises[$0])) }
+                for round in 0..<(counts.max() ?? 0) {
+                    for (offset, exerciseIndex) in block.enumerated() where round < counts[offset] {
+                        result.append(Step(exerciseIndex: exerciseIndex, workingOrdinal: round))
+                    }
+                }
+            } else {
+                let count = max(0, targetCount(exercises[start]))
+                result.append(contentsOf: (0..<count).map {
+                    Step(exerciseIndex: start, workingOrdinal: $0)
+                })
+            }
+            start = (block.last ?? start) + 1
+        }
+        return result
+    }
+
+    static func groupIndices(containing index: Int,
+                             exercises: [WorkoutExercise]) -> [Int] {
+        guard exercises.indices.contains(index),
+              let group = exercises[index].supersetGroupRaw, !group.isEmpty else { return [index] }
+        var lower = index
+        var upper = index
+        while lower > 0 && exercises[lower - 1].supersetGroupRaw == group { lower -= 1 }
+        while upper + 1 < exercises.count && exercises[upper + 1].supersetGroupRaw == group { upper += 1 }
+        let indices = Array(lower...upper)
+        return indices.count > 1 ? indices : [index]
+    }
+
+    static func roundInfo(exerciseIndex: Int, exercises: [WorkoutExercise],
+                          workingOrdinal: Int,
+                          targetCount: ((WorkoutExercise) -> Int)? = nil) -> RoundInfo? {
+        let block = groupIndices(containing: exerciseIndex, exercises: exercises)
+        guard block.count > 1,
+              let member = block.firstIndex(of: exerciseIndex) else { return nil }
+        let counts = block.map { index in
+            let exercise = exercises[index]
+            let logged = exercise.orderedSets.filter { !$0.isWarmup }.count
+            return max(targetCount?(exercise) ?? exercise.targetSets, logged, 1)
+        }
+        let count = counts.max() ?? 1
+        return RoundInfo(round: min(max(workingOrdinal + 1, 1), count),
+                         count: count,
+                         memberIndex: member,
+                         isFatiguedSecond: member == 1 && workingOrdinal < counts[0])
+    }
+
+    /// Maps the Set Player's RAW slot cursor onto a working-set ordinal. A committed
+    /// slot counts only preceding working sets; an open slot counts all working sets.
+    /// Warm-up slots have no superset round header.
+    static func workingOrdinal(forRawSlot rawSlot: Int,
+                               in exercise: WorkoutExercise) -> Int? {
+        guard rawSlot >= 0 else { return nil }
+        let sets = exercise.orderedSets
+        if sets.indices.contains(rawSlot), sets[rawSlot].isWarmup { return nil }
+        return sets.prefix(min(rawSlot, sets.count)).filter { !$0.isWarmup }.count
+    }
+
+    /// First still-open planned step after a completed working set. This is shared by
+    /// scanner advancement and overview logging so system rest UI names the same next
+    /// movement even when a pair is completed out of order.
+    static func nextPendingStep(
+        afterExerciseIndex exerciseIndex: Int,
+        completedOrdinal: Int,
+        exercises: [WorkoutExercise],
+        targetCount: (WorkoutExercise) -> Int,
+        workingLogged: (WorkoutExercise) -> Int
+    ) -> Step? {
+        let planned = steps(exercises: exercises, targetCount: targetCount)
+        guard let completedIndex = planned.firstIndex(where: {
+            $0.exerciseIndex == exerciseIndex && $0.workingOrdinal == completedOrdinal
+        }) else {
+            return planned.first { step in
+                workingLogged(exercises[step.exerciseIndex]) <= step.workingOrdinal
+            }
+        }
+        return planned.suffix(from: completedIndex + 1).first { step in
+            workingLogged(exercises[step.exerciseIndex]) <= step.workingOrdinal
+        }
+    }
+
+    static func isDirectHandoff(from source: Int, to target: Int,
+                                completedOrdinal: Int,
+                                exercises: [WorkoutExercise],
+                                targetWorkingLogged: (WorkoutExercise) -> Int) -> Bool {
+        let block = groupIndices(containing: source, exercises: exercises)
+        guard block.count > 1,
+              let sourceMember = block.firstIndex(of: source),
+              sourceMember + 1 < block.count,
+              block[sourceMember + 1] == target else { return false }
+        return targetWorkingLogged(exercises[target]) == completedOrdinal
+    }
+
+    private static func groupIndices(startingAt start: Int,
+                                     exercises: [WorkoutExercise]) -> [Int] {
+        guard exercises.indices.contains(start),
+              let group = exercises[start].supersetGroupRaw, !group.isEmpty else { return [start] }
+        var end = start
+        while end + 1 < exercises.count && exercises[end + 1].supersetGroupRaw == group { end += 1 }
+        return end > start ? Array(start...end) : [start]
+    }
+}
+
+private struct SupersetHandoffData: Identifiable, Equatable {
+    let id = UUID()
+    let exerciseName: String
+    let weightGrams: Int
+    let reps: Int
+    let round: Int
+    let roundCount: Int
+}
+
+private struct SupersetHandoffView: View {
+    let data: SupersetHandoffData
+    let unit: WeightUnit
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 8) {
+                Image(systemName: "link")
+                Text("SUPERSET  ▸")
+            }
+            .font(.system(size: 12, weight: .heavy, design: .monospaced))
+            .kerning(2)
+            .foregroundStyle(SettColor.heroCyan)
+            Text(data.exerciseName.uppercased())
+                .font(.system(.title2, design: .monospaced).weight(.heavy))
+                .kerning(1.5)
+                .foregroundStyle(SettColor.bone)
+                .multilineTextAlignment(.center)
+            Text("\(WeightFormat.compactWithUnit(grams: data.weightGrams, unit: unit)) × \(data.reps)")
+                .font(.system(.title3, design: .monospaced).weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(SettColor.ash)
+            Text("ROUND \(data.round) / \(data.roundCount)")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .kerning(2)
+                .foregroundStyle(SettColor.iron)
+        }
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.36))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Superset, next \(data.exerciseName), round \(data.round) of \(data.roundCount), \(WeightFormat.compactWithUnit(grams: data.weightGrams, unit: unit)) by \(data.reps)")
+    }
 }

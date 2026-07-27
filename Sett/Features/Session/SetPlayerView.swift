@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import SettCore
 
 /// SET state of the Set Player — the logging scanner, rebuilt as a Time Chamber
@@ -15,6 +16,9 @@ struct SetPlayerView: View {
     let workoutExercise: WorkoutExercise
     let slotIndex: Int
     let slotCount: Int
+    let supersetRound: Int?
+    let supersetRoundCount: Int?
+    let isSupersetSecond: Bool
     /// Called after a successful commit; the shell owns the REST/advance transition.
     /// Carries the classified outcome so the shell can tint the transition.
     let onLogged: (_ outcome: LogOutcome) -> Void
@@ -29,6 +33,7 @@ struct SetPlayerView: View {
     /// Injected by ActiveWorkoutView (`.environment(combatText)`); optional so the
     /// pane still renders outside an active-session context (previews).
     @Environment(CombatTextEmitter.self) private var combatText: CombatTextEmitter?
+    @Query private var badgeAwards: [BadgeAward]
 
     @State private var weightGrams = 0
     @State private var reps = 0
@@ -67,15 +72,15 @@ struct SetPlayerView: View {
     /// The gauge tick (0…17) to brighten for the current milestone; −1 = none.
     @State private var milestoneTick: Int = -1
 
-    // Scanner acquisition: on every new slot, a deterministic digit scramble + the
-    // lens's one-shot acquisition sweep. `acquiring` gates the scramble and drives the
-    // lens sweep (ScouterLens owns the sweep visuals now). Reduce Motion: stays false.
-    @State private var acquiring = false
-    @State private var acquireFrame = 0
-    @State private var acquireTask: Task<Void, Never>?
-
     /// The app's largest numeral — the one fixed-size exception granted to the player.
     @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 40
+
+    private var currentBadgeCount: Int {
+        let keys = Set(services.progression.config?.badges.map(\.key) ?? [])
+        return badgeAwards.lazy.filter {
+            $0.deletedAt == nil && keys.contains($0.badgeKey)
+        }.count
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,8 +97,7 @@ struct SetPlayerView: View {
                 .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { load(); startAcquisition() }
-        .onDisappear { acquireTask?.cancel() }
+        .onAppear { load() }
         .sheet(item: $padField) { field in
             numericPad(for: field)
         }
@@ -160,26 +164,8 @@ struct SetPlayerView: View {
         acquireSeed &* 0x9E37_79B9_7F4A_7C15 &+ UInt64(burstToken + 1)
     }
 
-    private func startAcquisition() {
-        acquireTask?.cancel()
-        guard !reduceMotion else {
-            acquiring = false
-            return
-        }
-        acquiring = true
-        acquireFrame = 0
-        acquireTask = Task { @MainActor in
-            for step in 1 ... 7 {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled else { return }
-                acquireFrame = step
-            }
-            guard !Task.isCancelled else { return }
-            acquiring = false
-        }
-    }
-
-    private func scanned(_ text: String, salt: UInt64) -> String {
+    private func scanned(_ text: String, salt: UInt64,
+                         acquiring: Bool, acquireFrame: Int) -> String {
         guard acquiring else { return text }
         var state = acquireSeed &+ salt &+ UInt64(acquireFrame + 1) &* 0x9E37_79B9_7F4A_7C15
         var out = ""
@@ -225,11 +211,10 @@ struct SetPlayerView: View {
             pendingSetting = committed.setting
             return
         }
-        let ref = session.slotReference(for: workoutExercise, slot: workingSlot)
-        reference = ref
-        let ghost = session.ghostValues(for: workoutExercise, slot: workingSlot)
-        weightGrams = ghost.weightGrams
-        reps = ghost.reps
+        let setup = session.slotSetup(for: workoutExercise, slot: workingSlot)
+        reference = setup.reference
+        weightGrams = setup.ghost.weightGrams
+        reps = setup.ghost.reps
         isGhost = true
         // If we open onto a set already above the ceiling, reflect that in the
         // initial state (the crossing kick/haptic only fire on a live edge later).
@@ -241,7 +226,7 @@ struct SetPlayerView: View {
         // the NOTE does not — last time's note shows as a ghost PREVIEW on the row and
         // is never committed unless the lifter writes one for THIS set.
         pendingNote = nil
-        pendingSetting = ref.setting ?? exercise?.instructions
+        pendingSetting = setup.reference.setting ?? exercise?.instructions
     }
 
     // MARK: Header (exercise · SET n/m)
@@ -269,10 +254,17 @@ struct SetPlayerView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
             }
-            Text("SET \(slotIndex + 1) / \(slotCount)")
-                .font(.system(.caption, design: .monospaced).weight(.semibold))
-                .kerning(2)
-                .foregroundStyle(SettColor.bone)
+            HStack(spacing: 9) {
+                Text("SET \(slotIndex + 1) / \(slotCount)")
+                if let round = supersetRound, let count = supersetRoundCount {
+                    Image(systemName: "link")
+                        .foregroundStyle(SettColor.heroCyan)
+                    Text("ROUND \(round) / \(count)")
+                }
+            }
+            .font(.system(.caption, design: .monospaced).weight(.semibold))
+            .kerning(2)
+            .foregroundStyle(SettColor.bone)
         }
         .padding(.horizontal, 24)
         // A tight dark halo keeps the header crisp over ANY realm (incl. the bright
@@ -306,33 +298,41 @@ struct SetPlayerView: View {
     /// The scouter reads top-to-bottom: WEIGHT + its picker up top, the PWR power
     /// level dead centre, REPS + its picker at the bottom.
     private var scouterCore: some View {
-        ZStack {
-            ScouterLens(tier: isCommitted ? .base : liveTier, burstToken: burstToken,
-                        charge: liveCharge, ceilingFrac: ceilingFrac, lastWeekFrac: isCommitted ? -1 : lastWeekFrac,
-                        atCeiling: overCeiling,
-                        acquiring: acquiring,
-                        overload: isCommitted ? 0 : liveOverload, crackSeed: acquireSeed,
-                        milestoneTick: milestoneTick, milestoneGlow: Double(milestoneGlow))
-                .frame(width: 344, height: 236)
-                .animation(.easeInOut(duration: 0.35), value: liveTier)
-                .animation(.easeOut(duration: 0.3), value: liveCharge)
-                .animation(.easeOut(duration: 0.3), value: liveOverload)
-            KiConvergence(tier: isCommitted ? .base : liveTier,
-                          burstToken: burstToken, seed: convergeSeed)
-                .frame(width: 344, height: 236)
-            VStack(spacing: 0) {
-                fieldRow(text: WeightFormat.compact(grams: displayedWeightGrams,
-                                                    unit: services.settings.unit),
-                         unit: services.settings.unit.symbol.uppercased(),
-                         field: .weight, salt: 0x11, accessibility: "Weight",
-                         spokenUnit: spokenWeightUnit, locksWhenCommitted: true)
-                Spacer(minLength: 6)
-                powerReadout
-                Spacer(minLength: 6)
-                fieldRow(text: "\(displayedReps)", unit: "REPS",
-                         field: .reps, salt: 0x77, accessibility: "Reps")
+        ScannerAcquisitionPhase(seed: acquireSeed, enabled: !reduceMotion) {
+            acquiring, acquireFrame in
+            ZStack {
+                ScouterLens(tier: isCommitted ? .base : liveTier,
+                            skin: ScouterSkin.skin(for: activeCharacter), burstToken: burstToken,
+                            telemetry: scannerTelemetry,
+                            atCeiling: overCeiling,
+                            acquiring: acquiring,
+                            overload: isCommitted ? 0 : liveOverload, crackSeed: acquireSeed,
+                            milestoneTick: milestoneTick, milestoneGlow: Double(milestoneGlow),
+                            etchedBadgeCount: currentBadgeCount)
+                    .frame(width: 344, height: 236)
+                    .animation(.easeInOut(duration: 0.35), value: liveTier)
+                    .animation(.easeOut(duration: 0.3), value: scannerTelemetry)
+                    .animation(.easeOut(duration: 0.3), value: liveOverload)
+                KiConvergence(tier: isCommitted ? .base : liveTier,
+                              burstToken: burstToken, seed: convergeSeed)
+                    .frame(width: 344, height: 236)
+                    .mask(ScannerPerimeterMask(layout: .full))
+                VStack(spacing: 0) {
+                    fieldRow(text: WeightFormat.compact(grams: displayedWeightGrams,
+                                                        unit: services.settings.unit),
+                             unit: services.settings.unit.symbol.uppercased(),
+                             field: .weight, salt: 0x11, accessibility: "Weight",
+                             spokenUnit: spokenWeightUnit, locksWhenCommitted: true,
+                             acquiring: acquiring, acquireFrame: acquireFrame)
+                    Spacer(minLength: 6)
+                    powerReadout
+                    Spacer(minLength: 6)
+                    fieldRow(text: "\(displayedReps)", unit: "REPS",
+                             field: .reps, salt: 0x77, accessibility: "Reps",
+                             acquiring: acquiring, acquireFrame: acquireFrame)
+                }
+                .frame(width: 300, height: 150)
             }
-            .frame(width: 300, height: 150)
         }
         .frame(minHeight: 248)
         .onChange(of: powerReading) { old, new in handlePowerChange(old: old, new: new) }
@@ -421,7 +421,8 @@ struct SetPlayerView: View {
     /// reading is sealed — not broken — without tapping to find out.
     private func fieldRow(text: String, unit: String, field: NumericField,
                           salt: UInt64, accessibility: String, spokenUnit: String? = nil,
-                          locksWhenCommitted: Bool = false) -> some View {
+                          locksWhenCommitted: Bool = false,
+                          acquiring: Bool, acquireFrame: Int) -> some View {
         HStack(spacing: 12) {
             if !isCommitted {
                 stepCircle("minus") { step(field, -1) }
@@ -429,7 +430,9 @@ struct SetPlayerView: View {
                 lockBadge
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                numeralText(text, field: field, salt: salt, accessibility: accessibility, spokenUnit: spokenUnit)
+                numeralText(text, field: field, salt: salt, accessibility: accessibility,
+                            spokenUnit: spokenUnit, acquiring: acquiring,
+                            acquireFrame: acquireFrame)
                 unitCaption(unit)
             }
             if !isCommitted {
@@ -517,6 +520,14 @@ struct SetPlayerView: View {
     private var repCapAccessibilityLabel: String {
         var label = overCeiling ? "Power reading \(powerReading), over the ceiling"
                                 : "Power reading \(powerReading)"
+        if ceilingPwr > 0 {
+            if lastWeekPwr > 0 {
+                label += ". Last session \(lastWeekPwr)"
+            }
+            label += ". All-time ceiling \(ceilingPwr)"
+        } else {
+            label += ". Baseline scan; no prior ceiling yet"
+        }
         if reps > ProgressEngine.e1rmRepCap {
             label += ". Power caps at \(ProgressEngine.e1rmRepCap) reps; extra reps count toward volume"
         }
@@ -538,16 +549,15 @@ struct SetPlayerView: View {
         return Int(Units.pounds(fromGrams: ref.priorBestE1RMGrams).rounded())
     }
 
-    /// Gauge fill (0…1): the live reading against the ceiling, compressed so the
-    /// ceiling notch sits at 0.82 of the strip — leaving headroom to sweep visibly
-    /// PAST it on a PR. With no ceiling yet, a calm mid-fill. Pure state.
-    private var liveCharge: Double {
-        guard ceilingPwr > 0 else { return 0.55 }
-        return min(1.0, Double(powerReading) / Double(ceilingPwr) * 0.82)
+    /// Honest scanner rail mapping. A first-ever set is explicitly BASE/calibrating;
+    /// it never pretends to be halfway toward a ceiling that does not exist yet.
+    private var scannerTelemetry: ScannerTelemetry {
+        ScannerTelemetry.workout(
+            current: powerReading,
+            previous: lastWeekPwr > 0 ? lastWeekPwr : nil,
+            ceiling: ceilingPwr > 0 ? ceilingPwr : nil
+        )
     }
-
-    /// Where the ceiling notch sits on the gauge (−1 = no ceiling → no notch).
-    private var ceilingFrac: Double { ceilingPwr > 0 ? 0.82 : -1 }
 
     /// Last week's output at this slot as a power level (0 = none) — the NEAR target.
     /// Most sessions you beat THIS long before the all-time ceiling, so it's a
@@ -562,13 +572,6 @@ struct SetPlayerView: View {
     private var vsLastDelta: Int? {
         guard lastWeekPwr > 0 else { return nil }
         return powerReading - lastWeekPwr
-    }
-
-    /// Where last week's reading sits on the gauge (−1 = none). Same 0.82 compression
-    /// as the ceiling, so LAST sits at or before the CEILING notch.
-    private var lastWeekFrac: Double {
-        guard ceilingPwr > 0, lastWeekPwr > 0 else { return -1 }
-        return min(0.82, Double(lastWeekPwr) / Double(ceilingPwr) * 0.82)
     }
 
     /// Colour for the vs-last delta, on the scouter ramp (this is the incognito pane, so
@@ -627,8 +630,10 @@ struct SetPlayerView: View {
     }
 
     private func numeralText(_ text: String, field: NumericField, salt: UInt64,
-                             accessibility: String, spokenUnit: String? = nil) -> some View {
-        Text(scanned(text, salt: salt))
+                             accessibility: String, spokenUnit: String? = nil,
+                             acquiring: Bool, acquireFrame: Int) -> some View {
+        Text(scanned(text, salt: salt, acquiring: acquiring,
+                     acquireFrame: acquireFrame))
             .font(.system(size: numeralSize, weight: .heavy, design: .monospaced))
             .monospacedDigit()
             .contentTransition(.numericText())
@@ -839,28 +844,33 @@ struct SetPlayerView: View {
         }
     }
 
-    /// Small WARM-UP toggle — a chip, not a slab. FILLED teal (void ink) when a warm-up
-    /// is staged, a quiet ash stroke when off, so its selected state is unmistakable and
-    /// it no longer competes with LOG SET for "primary" weight.
+    /// Small WARM-UP toggle — a chip, not a slab. Its inactive state still uses bone
+    /// text and a real nested fill so it remains readable over every chamber realm;
+    /// teal fill + an explicit checkmark make the selected state unmistakable.
     private var warmupChip: some View {
         Button {
             isWarmup.toggle()
             Haptics.selection()
         } label: {
-            Text("WARM-UP")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .kerning(1.5)
-                .foregroundStyle(isWarmup ? TimeChamber.void : SettColor.ash)
-                .padding(.horizontal, 11)
-                .frame(height: 26)
+            HStack(spacing: 6) {
+                Image(systemName: isWarmup ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 11, weight: .bold))
+                Text(isWarmup ? "WARM-UP ON" : "WARM-UP")
+                    .kerning(1.1)
+            }
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(isWarmup ? TimeChamber.void : SettColor.bone)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
                 .background {
-                    Capsule().fill(isWarmup ? TimeChamber.teal : Color.clear)
-                    Capsule().strokeBorder(isWarmup ? Color.clear : SettColor.cardBorder, lineWidth: 1)
+                    Capsule().fill(isWarmup ? TimeChamber.teal : SettColor.cardNested.opacity(0.96))
+                    Capsule().strokeBorder(isWarmup ? Color.clear : SettColor.iron.opacity(0.72), lineWidth: 1)
                 }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isWarmup ? "Warm-up set, on" : "Warm-up set, off")
+        .accessibilityAddTraits(isWarmup ? .isSelected : [])
     }
 
     // MARK: The LOG slab
@@ -887,12 +897,17 @@ struct SetPlayerView: View {
         // matching previousSets — not the raw logged count, which warm-ups inflate.
         // (A warm-up classifies as .warmup regardless, so its slot is immaterial.)
         let index = workingSlot
-        let isCasual = session.activeWorkout?.isCasual ?? false
-        let readback = session.readback(for: workoutExercise, slot: index,
-                                        weightGrams: weightGrams, reps: reps)
-        let phase = activePhase
-        let outcome = LogOutcome.classify(readback: readback, phase: phase,
-                                          isWarmup: isWarmup, isCasual: isCasual)
+        let payload = session.loggedReadback(
+            for: workoutExercise,
+            slot: index,
+            weightGrams: weightGrams,
+            reps: reps,
+            isWarmup: isWarmup,
+            patron: activeCharacter,
+            isSupersetSecond: isSupersetSecond)
+        let readback = payload.readback
+        let phase = payload.phase
+        let outcome = payload.outcome
 
         session.logSet(on: workoutExercise, weightGrams: weightGrams, reps: reps,
                        isWarmup: isWarmup, notes: pendingNote, setting: pendingSetting)
@@ -900,13 +915,7 @@ struct SetPlayerView: View {
         pendingSetting = nil
         burstToken += 1
 
-        let loggedSetCount = session.activeWorkout?.orderedExercises
-            .reduce(0) { $0 + $1.orderedSets.count } ?? 0
-        let message = ScannerMessages.line(for: outcome, phase: phase, loggedSetCount: loggedSetCount,
-                                           patron: activeCharacter)
-        session.lastReadback = LoggedReadback(weightGrams: weightGrams, reps: reps,
-                                              readback: readback, outcome: outcome,
-                                              message: message, phase: phase)
+        session.stageReadback(payload)
 
         let e1RMLb = Int(Units.pounds(fromGrams: readback.e1RMGrams).rounded())
         switch outcome {
@@ -957,6 +966,40 @@ struct SetPlayerView: View {
         case .warmup, .casual:
             Haptics.selection()
         }
+    }
+}
+
+/// Owns the seven-frame acquisition sequence inside the scanner subtree. Keeping
+/// these 50 ms state writes out of SetPlayerView means the header, note/settings
+/// controls, query-derived badge count, and LOG slab do not rebuild for each frame.
+private struct ScannerAcquisitionPhase<Content: View>: View {
+    let seed: UInt64
+    let enabled: Bool
+    @ViewBuilder let content: (_ acquiring: Bool, _ frame: Int) -> Content
+
+    @State private var acquiring = false
+    @State private var frame = 0
+
+    private var taskID: String { "\(seed)-\(enabled)" }
+
+    var body: some View {
+        content(acquiring, frame)
+            .task(id: taskID) {
+                guard enabled else {
+                    acquiring = false
+                    frame = 0
+                    return
+                }
+                acquiring = true
+                frame = 0
+                for step in 1 ... 7 {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard !Task.isCancelled else { return }
+                    frame = step
+                }
+                guard !Task.isCancelled else { return }
+                acquiring = false
+            }
     }
 }
 

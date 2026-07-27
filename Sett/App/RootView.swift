@@ -3,6 +3,19 @@ import SwiftData
 import UIKit
 import SettCore
 
+private struct SettTabIsActiveKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// `TabView` keeps inactive tabs mounted. Long-lived visual effects use this
+    /// signal to stop their clocks when their tab is not actually visible.
+    var settTabIsActive: Bool {
+        get { self[SettTabIsActiveKey.self] }
+        set { self[SettTabIsActiveKey.self] = newValue }
+    }
+}
+
 struct RootView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(AppServices.self) private var services
@@ -18,15 +31,19 @@ struct RootView: View {
         @Bindable var session = session
         TabView(selection: $selectedTab) {
             HomeTabView()
+                .environment(\.settTabIsActive, selectedTab == .home)
                 .tabItem { tabLabel("Home", tab: .home, asset: "Tab_home", systemFallback: "house.fill") }
                 .tag(Tab.home)
             TrainTabView()
+                .environment(\.settTabIsActive, selectedTab == .train)
                 .tabItem { tabLabel("Train", tab: .train, asset: "Tab_train", systemFallback: "dumbbell.fill") }
                 .tag(Tab.train)
             ProgressTabView()
+                .environment(\.settTabIsActive, selectedTab == .progress)
                 .tabItem { tabLabel("Progress", tab: .progress, asset: "Tab_progress", systemFallback: "chart.line.uptrend.xyaxis") }
                 .tag(Tab.progress)
             PowerTabView()
+                .environment(\.settTabIsActive, selectedTab == .power)
                 .tabItem { tabLabel("Power", tab: .power, asset: "Tab_power", systemFallback: "bolt.fill") }
                 .tag(Tab.power)
         }
@@ -126,40 +143,52 @@ struct RootView: View {
     /// tab-bar point size at the native screen scale, kept as a template so the bar tints
     /// it (cyan selected / gray otherwise). Missing asset → nil, caller uses the SF glyph.
     private static func tabIcon(_ name: String) -> Image? {
-        guard let source = UIImage(named: name) else { return nil }
-        let side: CGFloat = 26
-        let scaled = UIGraphicsImageRenderer(size: CGSize(width: side, height: side),
-                                             format: .preferred())
-            .image { _ in source.draw(in: CGRect(x: 0, y: 0, width: side, height: side)) }
-            .withRenderingMode(.alwaysTemplate)
-        return Image(uiImage: scaled)
+        tabIconCache[name]
     }
 
+    /// Build each commissioned tab glyph once. `tabLabel` participates in every
+    /// `TabView` body update, so rasterizing here on every update caused avoidable
+    /// main-thread work while timers and workout state were changing.
+    @MainActor private static let tabIconCache: [String: Image] = {
+        let names = ["Tab_home", "Tab_train", "Tab_progress", "Tab_power"]
+            .flatMap { ["\($0)_fill", "\($0)_outline"] }
+        let side: CGFloat = 26
+        return Dictionary(uniqueKeysWithValues: names.compactMap { name in
+            guard let source = UIImage(named: name) else { return nil }
+            let scaled = UIGraphicsImageRenderer(size: CGSize(width: side, height: side),
+                                                 format: .preferred())
+                .image { _ in source.draw(in: CGRect(x: 0, y: 0, width: side, height: side)) }
+                .withRenderingMode(.alwaysTemplate)
+            return (name, Image(uiImage: scaled))
+        })
+    }()
+
     private var activeIconCharacter: CharacterKey {
-        #if DEBUG
-        if let raw = ProcessInfo.processInfo.environment["SETT_DEBUG_CHARACTER"],
-           let character = CharacterKey(rawValue: raw) {
-            return character
-        }
-        #endif
         // Mirror PowerTabView.activeCharacter's unlock guard: if the persisted
         // selection is a patron who has RE-LOCKED (their earning badge was revoked
         // when its evidence was edited/deleted), fall back to Vego. Without this, the
         // app-wide art identity (which feeds every exercise/muscle icon) could strand
         // a sealed patron, disagreeing with the Power hero which already guards.
-        let stored = characterStates.first?.characterKey ?? .vego
+        let state = characterStates.first { $0.id == SaiyanState.singletonID }
+            ?? characterStates.sorted {
+                if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }.first
+        let stored = state?.characterKey ?? .vego
         return services.progression.unlockedPatrons.contains(stored) ? stored : .vego
     }
 
     #if DEBUG
     private static let debugGlyphs = ProcessInfo.processInfo.environment["SETT_DEBUG_GLYPHS"] ?? ""
     private static let debugIconLab = ProcessInfo.processInfo.environment["SETT_DEBUG_ICONLAB"] ?? ""
+    private static let debugScannerSkin = ProcessInfo.processInfo.environment["SETT_DEBUG_SCANNERSKIN"] ?? ""
     private static let debugSurface = ProcessInfo.processInfo.environment["SETT_DEBUG_SURFACE"] ?? ""
 
     @ViewBuilder
     private var debugOverlays: some View {
         if !Self.debugGlyphs.isEmpty { ExerciseGlyphContactSheet() }
         if !Self.debugIconLab.isEmpty { IconLabSheet() }
+        if !Self.debugScannerSkin.isEmpty { ScannerSkinLab() }
         if !Self.debugSurface.isEmpty { DebugSurfaceHost(surface: Self.debugSurface) }
     }
     #endif
@@ -260,7 +289,7 @@ private struct PulseDot: View {
             .opacity(on ? 1 : 0.5)
             .onAppear {
                 guard !reduceMotion else { on = true; return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { on = true }
+                withAnimation(.easeOut(duration: 0.55)) { on = true }
             }
     }
 }

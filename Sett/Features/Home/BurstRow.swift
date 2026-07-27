@@ -233,7 +233,7 @@ private struct BurstSlot: View {
         .onAppear {
             if isFilled { popSigil(after: cascadeDelay) }
             if isToday, !reduceMotion {
-                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                withAnimation(.easeOut(duration: 0.7)) {
                     ringPulse = true
                 }
             }

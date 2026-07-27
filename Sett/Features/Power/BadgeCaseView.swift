@@ -1,7 +1,25 @@
 import SwiftUI
 import SwiftData
-import UIKit
 import SettCore
+
+/// Shared dimensions for each Power badge context. Earned and sealed badges use
+/// the same medallion/sigil pair within a context; only the surrounding treatment
+/// changes. This prevents progress rings and lock treatments from changing the
+/// apparent size of the trophy itself.
+enum PowerBadgeSizing {
+    static let caseMedallion: CGFloat = 64
+    static let caseSigil: CGFloat = 56
+    static let previewCardWidth: CGFloat = 72
+    static let previewCardHeight: CGFloat = 108
+    static let previewMedallion: CGFloat = 52
+    static let previewSigil: CGFloat = 44
+    static let previewLabelWidth: CGFloat = 60
+    static let previewLabelHeight: CGFloat = 34
+    static let detailMedallion: CGFloat = 108
+    static let detailSigil: CGFloat = 96
+    static let haloMedallion: CGFloat = 20
+    static let haloSigil: CGFloat = 18
+}
 
 /// Commissioned badge art, keyed one-to-one with progression_config.json.
 /// The full-bleed square is clipped back into the existing medallion geometry so
@@ -10,22 +28,75 @@ struct BadgeSigilView: View {
     let key: String
     var size: CGFloat
 
-    /// Only a subset of the 30 progression badges have commissioned `Badge_<key>`
-    /// art so far. Anything without art falls back to the SF medal so the case
-    /// never renders an empty medallion — the same "never show an empty icon" rule
-    /// the exercise art follows. Locked cells desaturate this view via `.grayscale`,
-    /// which dims either the sigil or the fallback medal into a silhouette.
+    /// Asset availability is catalog metadata, not render-time state. Keeping this
+    /// immutable avoids constructing/probing a `UIImage` from every badge cell on
+    /// every SwiftUI body evaluation. Unknown imported keys still get a safe medal.
+    private static let commissionedArtKeys: Set<String> = [
+        "atlas_month", "bottomless", "bounce_back", "called_shot",
+        "chamber_resident", "dawn_patrol", "deload_discipline", "explorer",
+        "full_arsenal", "goal_getter", "heavy_day", "ignition", "in_the_zone",
+        "limit_break", "marksman", "midnight_oil", "million_pound_club",
+        "momentum", "new_ceiling", "peak_week", "perfect_form", "phoenix",
+        "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
+        "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
+        "singularity_witness", "steady_flame", "surge_rider", "ten_million",
+        "triple_threat", "twenty_ton_day", "unbroken_year",
+    ]
+
     private var hasCommissionedArt: Bool {
-        UIImage(named: "Badge_\(key)") != nil
+        Self.commissionedArtKeys.contains(key)
+    }
+
+    /// The commissioned files share a square canvas, but the visible emblems do
+    /// not occupy the same amount of it. Normalize the smaller drawings up to a
+    /// common optical footprint while retaining enough breathing room for wide or
+    /// tall silhouettes. We only zoom (never shrink), so the opaque navy canvas
+    /// cannot reveal a hard square edge inside the circular crop.
+    private var artNormalization: (scale: CGFloat, x: CGFloat, y: CGFloat) {
+        switch key {
+        case "atlas_month": (1.05, 0, 0)
+        case "bottomless": (1.09, 0, 0)
+        case "bounce_back": (1.12, 0, 0)
+        case "chamber_resident": (1.12, 0, 0)
+        case "dawn_patrol": (1.01, 0, 0)
+        case "deload_discipline": (1.11, 0, 0)
+        case "full_arsenal": (1.04, 0, 0.02)
+        case "goal_getter": (1.12, -0.04, 0.03)
+        case "heavy_day": (1.07, 0, 0)
+        case "ignition": (1.05, 0, 0)
+        case "marksman": (1.12, 0.01, 0)
+        case "midnight_oil": (1.12, 0, 0)
+        case "momentum": (1.12, 0, 0)
+        case "new_ceiling": (1.01, 0, 0)
+        case "peak_week": (1.02, 0, 0)
+        case "perfect_form": (1.03, 0, 0)
+        case "phoenix": (1.04, 0, 0.02)
+        case "power_to_weight": (1.07, 0, 0)
+        case "recovery_protocol": (1.12, 0, 0)
+        case "rested_edge": (1.07, 0, 0)
+        case "rival_slayer": (1.02, -0.02, 0)
+        case "scanner_breaker": (1.04, 0, 0.02)
+        case "second_wind": (1.07, 0, 0.05)
+        case "serial_achiever": (1.01, 0, 0.02)
+        case "singularity_witness": (1.12, 0, 0)
+        case "surge_rider": (1.12, 0, 0)
+        case "triple_threat": (1.12, 0, 0.05)
+        case "unbroken_year": (1.04, 0, 0.02)
+        default: (1, 0, 0)
+        }
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if hasCommissionedArt {
                 Image("Badge_\(key)")
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
+                    .frame(width: size, height: size)
+                    .scaleEffect(artNormalization.scale)
+                    .offset(x: artNormalization.x * size,
+                            y: artNormalization.y * size)
             } else {
                 Image(systemName: "medal.fill")
                     .resizable()
@@ -107,16 +178,26 @@ struct BadgeCaseView: View {
     ]
 
     var body: some View {
+        // Materialize the query once for this render. Looking up awards through
+        // the @Query getter from every shelf and cell can otherwise trigger many
+        // redundant SwiftData fetches during a single SwiftUI update pass.
+        let badges = allBadges
+        let awardsByKey = Dictionary(
+            awards.map { ($0.badgeKey, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let caseShelves = shelves(for: badges)
+
         ScrollView {
-            if allBadges.isEmpty {
+            if badges.isEmpty {
                 EmptyChamber(title: "Trophy case unavailable",
                              message: "Couldn't load the trophy room — try again shortly.")
                     .frame(maxWidth: .infinity, minHeight: 400)
             } else {
-                VStack(alignment: .leading, spacing: 26) {
-                    caseHeader
-                    ForEach(shelves, id: \.rarity) { shelf in
-                        shelfSection(shelf)
+                LazyVStack(alignment: .leading, spacing: 26) {
+                    caseHeader(badges: badges, awardsByKey: awardsByKey)
+                    ForEach(caseShelves, id: \.rarity) { shelf in
+                        shelfSection(shelf, awardsByKey: awardsByKey)
                     }
                 }
                 .padding(16)
@@ -142,26 +223,24 @@ struct BadgeCaseView: View {
     private struct Shelf { let rarity: BadgeRarity; let badges: [ProgressionConfig.BadgeDef] }
 
     /// One shelf per rarity that has any badge, legendary → bronze, names sorted.
-    private var shelves: [Shelf] {
+    private func shelves(for badges: [ProgressionConfig.BadgeDef]) -> [Shelf] {
         BadgeRarity.allCases.reversed().compactMap { rarity in
-            let group = allBadges.filter { $0.rarity == rarity }.sorted { $0.name < $1.name }
+            let group = badges.filter { $0.rarity == rarity }.sorted { $0.name < $1.name }
             return group.isEmpty ? nil : Shelf(rarity: rarity, badges: group)
         }
     }
 
-    private func award(for key: String) -> BadgeAward? {
-        awards.first { $0.badgeKey == key }
-    }
-
-    private func earnedCount(_ badges: [ProgressionConfig.BadgeDef]) -> Int {
-        badges.filter { award(for: $0.key) != nil }.count
+    private func earnedCount(_ badges: [ProgressionConfig.BadgeDef],
+                             awardsByKey: [String: BadgeAward]) -> Int {
+        badges.lazy.filter { awardsByKey[$0.key] != nil }.count
     }
 
     // MARK: Header — the case's overall completion
 
-    private var caseHeader: some View {
-        let total = allBadges.count
-        let earned = earnedCount(allBadges)
+    private func caseHeader(badges: [ProgressionConfig.BadgeDef],
+                            awardsByKey: [String: BadgeAward]) -> some View {
+        let total = badges.count
+        let earned = earnedCount(badges, awardsByKey: awardsByKey)
         return VStack(alignment: .leading, spacing: 8) {
             Text("\(earned) OF \(total) CLAIMED")
                 .font(.system(size: 13, weight: .heavy, design: .monospaced))
@@ -177,23 +256,41 @@ struct BadgeCaseView: View {
             }
             .frame(height: 4)
             .accessibilityLabel("\(earned) of \(total) trophies claimed")
+            if let count = progression.snapshot?.badgeCounts["million_pound_club"], count > 0 {
+                HStack(spacing: 10) {
+                    BadgeSigilView(key: "million_pound_club", size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Eyebrow("CAREER ODOMETER")
+                        Text("MILLION-POUND CLUB ×\(count)")
+                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(SettColor.bone)
+                    }
+                    Spacer()
+                }
+                .padding(10)
+                .background(SettColor.cardNested, in: RoundedRectangle(cornerRadius: 12,
+                                                                       style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Career odometer: Million-Pound Club, \(count) million pounds lifted")
+            }
         }
     }
 
     // MARK: Shelf — a labelled rarity row + its grid + a shelf rule
 
-    private func shelfSection(_ shelf: Shelf) -> some View {
+    private func shelfSection(_ shelf: Shelf, awardsByKey: [String: BadgeAward]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Eyebrow(shelf.rarity.rawValue.uppercased())
                 Spacer()
-                Text("\(earnedCount(shelf.badges))/\(shelf.badges.count)")
+                Text("\(earnedCount(shelf.badges, awardsByKey: awardsByKey))/\(shelf.badges.count)")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundStyle(SettColor.ash)
             }
             LazyVGrid(columns: columns, alignment: .center, spacing: 18) {
-                ForEach(shelf.badges, id: \.key) { badgeCell($0) }
+                ForEach(shelf.badges, id: \.key) { badgeCell($0, awardsByKey: awardsByKey) }
             }
             // The shelf itself — a thin lip in the shelf's own material tint.
             Rectangle()
@@ -206,8 +303,9 @@ struct BadgeCaseView: View {
     // MARK: Cells
 
     @ViewBuilder
-    private func badgeCell(_ definition: ProgressionConfig.BadgeDef) -> some View {
-        if let award = award(for: definition.key) {
+    private func badgeCell(_ definition: ProgressionConfig.BadgeDef,
+                           awardsByKey: [String: BadgeAward]) -> some View {
+        if let award = awardsByKey[definition.key] {
             earnedCell(definition, award: award)
         } else {
             sealedCell(definition)
@@ -226,7 +324,7 @@ struct BadgeCaseView: View {
                 ZStack {
                     Circle()
                         .fill(SettColor.card)
-                    BadgeSigilView(key: definition.key, size: 56)
+                    BadgeSigilView(key: definition.key, size: PowerBadgeSizing.caseSigil)
                     Circle()
                         .strokeBorder(definition.rarity.badgeRingStyle, lineWidth: 2)
                     // Prestige pin — the countable badges never go dead: clearing the
@@ -243,8 +341,11 @@ struct BadgeCaseView: View {
                             .offset(x: 22, y: -22)
                     }
                 }
-                .frame(width: 64, height: 64)
-                Text(definition.name)
+                .frame(width: PowerBadgeSizing.caseMedallion,
+                       height: PowerBadgeSizing.caseMedallion)
+                Text(earnedBadgeTitle(name: definition.name, key: definition.key,
+                                      valueSnapshot: award.valueSnapshot,
+                                      catalogVersion: award.catalogVersion))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(SettColor.bone)
                     .multilineTextAlignment(.center)
@@ -258,7 +359,7 @@ struct BadgeCaseView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel({
-            var label = "\(definition.name), \(definition.rarity.rawValue) badge, earned"
+            var label = "\(earnedBadgeTitle(name: definition.name, key: definition.key, valueSnapshot: award.valueSnapshot, catalogVersion: award.catalogVersion)), \(definition.rarity.rawValue) badge, earned"
             if let count = services.progression.snapshot?.badgeCounts[definition.key], count >= 2 {
                 label += ", earned \(count) times"
             }
@@ -270,7 +371,8 @@ struct BadgeCaseView: View {
     /// only a cryptic line. Tapping opens the peek sheet with the full riddle. The
     /// rarity frame still reads, so you can see a legendary is waiting — just not what.
     private func sealedCell(_ definition: ProgressionConfig.BadgeDef) -> some View {
-        Button {
+        let progress = progression.snapshot?.progress(for: definition)
+        return Button {
             lockedPeek = LockedBadgePeek(definition: definition)
             Haptics.light()
         } label: {
@@ -280,26 +382,42 @@ struct BadgeCaseView: View {
                         .fill(SettColor.card)
                     // Crushed to a silhouette (same multiply veil as sealed patrons)
                     // — shape only, no colour or readable detail.
-                    BadgeSigilView(key: definition.key, size: 56)
+                    BadgeSigilView(key: definition.key, size: PowerBadgeSizing.caseSigil)
                         .colorMultiply(Color(white: 0.13))
                         .opacity(0.6)
                         .blur(radius: 0.6)
                     Circle()
                         .strokeBorder(definition.rarity.badgeRingStyle, lineWidth: 2)
                         .opacity(0.4)
+                    if let progress {
+                        Circle()
+                            .trim(from: 0, to: progress.fraction)
+                            .stroke(SettColor.heroCyan,
+                                    style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
                     Image(systemName: "lock.fill")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(SettColor.iron)
                 }
-                .frame(width: 64, height: 64)
-                Text(crypticHint(for: definition.key))
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .italic()
-                    .foregroundStyle(SettColor.iron)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.8)
-                    .frame(height: 34, alignment: .top)
+                .frame(width: PowerBadgeSizing.caseMedallion,
+                       height: PowerBadgeSizing.caseMedallion)
+                VStack(spacing: 1) {
+                    Text(crypticHint(for: definition.key))
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .italic()
+                        .foregroundStyle(SettColor.iron)
+                        .multilineTextAlignment(.center)
+                        .lineLimit((progress?.fraction ?? 0) > 0.5 ? 2 : 3)
+                        .minimumScaleFactor(0.8)
+                    if (progress?.fraction ?? 0) > 0.5 {
+                        Text("CLOSE")
+                            .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                            .kerning(1.2)
+                            .foregroundStyle(SettColor.heroCyan)
+                    }
+                }
+                .frame(height: 34, alignment: .top)
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 132, maxHeight: 132, alignment: .top)
@@ -308,7 +426,8 @@ struct BadgeCaseView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sealed \(definition.rarity.rawValue) trophy. \(crypticHint(for: definition.key))")
+        .accessibilityLabel("Sealed \(definition.rarity.rawValue) trophy. \(crypticHint(for: definition.key))"
+                            + ((progress?.fraction ?? 0) > 0.5 ? " Close to earning." : ""))
     }
 }
 
@@ -342,17 +461,22 @@ private struct BadgeDetailSheet: View {
                     .frame(width: 120, height: 120)
                 Circle()
                     .fill(SettColor.card)
-                    .frame(width: 96, height: 96)
+                    .frame(width: PowerBadgeSizing.detailMedallion,
+                           height: PowerBadgeSizing.detailMedallion)
                 Circle()
                     .strokeBorder(medallionRing, lineWidth: 2)
-                    .frame(width: 96, height: 96)
-                BadgeSigilView(key: award.badgeKey, size: 88)
+                    .frame(width: PowerBadgeSizing.detailMedallion,
+                           height: PowerBadgeSizing.detailMedallion)
+                BadgeSigilView(key: award.badgeKey, size: PowerBadgeSizing.detailSigil)
                 AuraBurstView(gold: true)
                     .frame(width: 220, height: 220)
             }
             .frame(height: 140)
             .padding(.top, 24)
-            Text(definition?.name ?? award.badgeKey)
+            Text(earnedBadgeTitle(name: definition?.name ?? award.badgeKey,
+                                  key: award.badgeKey,
+                                  valueSnapshot: award.valueSnapshot,
+                                  catalogVersion: award.catalogVersion))
                 .font(.title2.bold())
             rarityCapsule
             Text(criteriaText(for: award.badgeKey))
@@ -392,51 +516,51 @@ private struct BadgeDetailSheet: View {
     }
 }
 
-// MARK: - Criteria copy (all 30 badge keys in progression_config.json)
+private func earnedBadgeTitle(name: String, key: String, valueSnapshot: Int,
+                              catalogVersion: Int?) -> String {
+    let coverageKeys: Set<String> = ["in_the_zone", "atlas_month", "full_arsenal",
+                                     "rested_edge", "bottomless"]
+    guard (catalogVersion ?? 0) >= 3,
+          coverageKeys.contains(key), valueSnapshot > 0 else { return name }
+    return "\(name) · \(valueSnapshot) groups"
+}
+
+// MARK: - Criteria copy (all 31 badge keys in progression_config.json)
 
 /// Short human-readable earn criteria, shown on locked badges and detail sheets.
 func criteriaText(for key: String) -> String {
     switch key {
-    // Vego — PRs & power
     case "new_ceiling": "Set your first verified PR"
     case "limit_break": "Reach 10 verified PRs"
-    case "walking_legend": "Reach 50 verified PRs"
     case "triple_threat": "Verified PRs in 3 muscle categories in one week"
-    case "perfect_form": "Every exercise net-positive in a 4+ exercise workout"
-    case "scanner_breaker": "Push your power level past 9,000"
-    case "rival_slayer": "Out-climb one of Vexeth's forms"
-    case "singularity_witness": "Drive Vexeth to his final form"
-    // Barok — volume
-    case "twenty_ton_day": "Lift 20,000 lb in a single workout"
-    case "hundred_grand": "Reach 100,000 lb lifetime tonnage"
-    case "million_pound_club": "Reach 1,000,000 lb lifetime tonnage"
-    case "ten_million": "Reach 10,000,000 lb lifetime tonnage"
-    case "in_the_zone": "Every muscle group in its productive range in one week"
-    // Nyra — streaks
+    case "scanner_breaker": "After 8 logged weeks, push Power Level past 9,000"
+    case "power_to_weight": "After 8 logged weeks, build Strength Score to 7× a logged bodyweight"
+    case "rival_slayer": "After 8 logged weeks, drive Vexeth past form 2 at 6,000+ PL"
+    case "singularity_witness": "After 8 logged weeks, force a rival rebirth at 9,000+ PL"
+    case "heavy_day": "After 10 prior sessions, set a new single-session tonnage record"
+    case "peak_week": "After 8 logged weeks, reach 1.25× your trailing 12-week median tonnage"
+    case "in_the_zone": "Put every tracked group inside its productive band for one week"
+    case "atlas_month": "After 16 logged weeks, set a 28-day tonnage record without exceeding any tracked ceiling"
     case "ignition": "Finish your first qualifying workout"
-    case "steady_flame": "Train 2+ days a week for 4 straight weeks"
-    case "chamber_regular": "Train 3+ days a week for 4 straight weeks"
-    case "chamber_resident": "Train 3+ days a week for 12 straight weeks"
-    case "unbroken_year": "Train at least once a week for 52 straight weeks"
-    // Torren — goals & adherence
+    case "steady_flame": "Hit your current weekly plan for 4 straight weeks"
+    case "chamber_resident": "Hit your plan for a week with every session net-positive"
+    case "unbroken_year": "Build the same 26-week shielded streak shown on Home"
     case "goal_getter": "Complete your first goal"
     case "marksman": "Complete a PR-target goal"
     case "serial_achiever": "Complete 10 goals"
-    case "by_the_book": "Log 12 workouts on their planned routine day"
-    case "planners_pride": "Hit every planned routine day for 4 straight weeks"
-    // Luma — sleep & recovery
-    case "lab_partner": "Connect Oura and sync 7 nights"
-    case "well_rested": "5 workouts after 80+ sleep scores within 30 days"
+    case "called_shot": "Complete 5 above-your-best PR goals spanning 3 strength areas"
+    case "surge_rider": "Complete 5 rested-surge sessions"
+    case "deload_discipline": "Build for 3 weeks, deload to 60% or less, then return to median within 2 weeks"
     case "recovery_protocol": "Sleep 7+ hours all week and train 3 days in it"
-    // Gosi — breadth & dawn
+    case "rested_edge": "Set a rested-surge verified PR for every tracked group"
     case "explorer": "Train 20 different exercises"
-    case "full_arsenal": "Hit all 6 muscle categories within 7 days"
-    case "dawn_patrol": "Start 10 workouts before 7 AM"
-    // Zyn — momentum & comebacks
+    case "perfect_form": "Finish a 4+ exercise session with every movement net-positive"
+    case "full_arsenal": "Train every tracked group with a primary set within 7 days"
+    case "bottomless": "Set verified PRs on 25 exercises covering every tracked group"
+    case "bounce_back": "Follow an under-plan week with an on-plan, net-positive week"
     case "momentum": "5 straight net-positive sessions of the same workout"
-    case "midnight_oil": "Start 10 workouts after 9 PM"
-    case "return_to_form": "After a 21-day break, train 3 times within 14 days"
-    case "reforged": "Match a pre-break PR within 60 days of returning"
+    case "second_wind": "After 8 logged weeks, recover above a peak after a 5% PL drawdown"
+    case "phoenix": "After 12 logged weeks, recover above a peak after a 10% PL drawdown"
     default: "Criteria classified — keep training"
     }
 }
@@ -447,46 +571,37 @@ func criteriaText(for key: String) -> String {
 /// numbers stay hidden until it's earned (then `criteriaText` reveals the truth).
 func crypticHint(for key: String) -> String {
     switch key {
-    // Vego — PRs & power
     case "new_ceiling": "Break a limit that's never bent."
     case "limit_break": "Shatter ten ceilings."
-    case "walking_legend": "Fifty ceilings, fallen."
     case "triple_threat": "Records across the body in one week."
-    case "perfect_form": "A session where nothing slips."
     case "scanner_breaker": "Climb past what the scouter can hold."
+    case "power_to_weight": "Make your frame lighter than its power."
     case "rival_slayer": "Force the Crimson to change."
-    case "singularity_witness": "Drive him to his final shape."
-    // Barok — volume
-    case "twenty_ton_day": "Move a mountain in one session."
-    case "hundred_grand": "A hundred thousand pounds, all told."
-    case "million_pound_club": "A seven-figure weight, lifted a set at a time."
-    case "ten_million": "Eight figures of iron."
+    case "singularity_witness": "Make the final star begin again."
+    case "heavy_day": "Move more than any day before it."
+    case "peak_week": "Rise far above your usual week."
     case "in_the_zone": "A week in perfect balance — none starved, none drowned."
-    // Nyra — streaks
+    case "atlas_month": "Raise your greatest month without breaking recovery."
     case "ignition": "Simply begin."
-    case "steady_flame": "A month with no dark week."
-    case "chamber_regular": "A steadier month, three days deep."
-    case "chamber_resident": "A full season, unbroken."
-    case "unbroken_year": "A full turn of the sun, never guttering."
-    // Torren — goals & adherence
+    case "steady_flame": "A month where the plan never gutters."
+    case "chamber_resident": "Hit the plan; let every session rise."
+    case "unbroken_year": "Hold the shielded flame through half a year."
     case "goal_getter": "Name a target. Reach it."
     case "marksman": "Call your shot on a lift — then land it."
     case "serial_achiever": "Ten promises kept."
-    case "by_the_book": "Follow the plan, day after planned day."
-    case "planners_pride": "A month the plan never slipped."
-    // Luma — sleep & recovery
-    case "lab_partner": "Let the night be measured."
-    case "well_rested": "Arrive rested, again and again, and train."
+    case "called_shot": "Call the impossible across the whole body."
+    case "surge_rider": "Let rest crest into work, again and again."
+    case "deload_discipline": "Choose the low tide, then return."
     case "recovery_protocol": "A week of deep sleep — the work still done."
-    // Gosi — breadth & dawn
+    case "rested_edge": "Turn fresh days into sharper ceilings everywhere."
     case "explorer": "Wander the whole armory."
+    case "perfect_form": "A session where nothing slips."
     case "full_arsenal": "Every front of the body inside a week."
-    case "dawn_patrol": "Train while the world still sleeps."
-    // Zyn — momentum & comebacks
+    case "bottomless": "Return to every tool until it yields."
+    case "bounce_back": "Let one low week launch the next."
     case "momentum": "The same climb, over and over, never slipping back."
-    case "midnight_oil": "Train when the lamps burn low."
-    case "return_to_form": "Vanish — then return, and return again."
-    case "reforged": "Reclaim an old peak from the long dark."
+    case "second_wind": "Fall from a peak; return above it."
+    case "phoenix": "Burn far below the summit, then rise beyond it."
     default: "Some trophies keep their secrets. Keep training."
     }
 }
@@ -504,15 +619,17 @@ private struct LockedBadgeSheet: View {
             ZStack {
                 Circle()
                     .fill(SettColor.card)
-                    .frame(width: 108, height: 108)
-                BadgeSigilView(key: definition.key, size: 96)
+                    .frame(width: PowerBadgeSizing.detailMedallion,
+                           height: PowerBadgeSizing.detailMedallion)
+                BadgeSigilView(key: definition.key, size: PowerBadgeSizing.detailSigil)
                     .colorMultiply(Color(white: 0.13))
                     .opacity(0.6)
                     .blur(radius: 1)
                 Circle()
                     .strokeBorder(definition.rarity.badgeRingStyle, lineWidth: 2)
                     .opacity(0.45)
-                    .frame(width: 108, height: 108)
+                    .frame(width: PowerBadgeSizing.detailMedallion,
+                           height: PowerBadgeSizing.detailMedallion)
                 Image(systemName: "lock.fill")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(SettColor.iron)

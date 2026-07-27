@@ -138,6 +138,7 @@ public enum DemoData {
         // 5. Workouts following the routines, chronological.
         var benchBestE1RM = 0
         var workoutsSinceSave = 0
+        var previousWorkoutDay: Date?
         for slot in scheduled {
             guard let dayStart = day(at: slot.offset) else { continue }
             let spec = routineSpecs[slot.routineIndex]
@@ -148,6 +149,14 @@ public enum DemoData {
             guard let startedAt = cal.date(byAdding: .minute, value: startMinutes, to: dayStart) else { continue }
 
             let workout = Workout(title: spec.name, startedAt: startedAt)
+            if let previousWorkoutDay {
+                let gap = cal.dateComponents([.day], from: previousWorkoutDay,
+                                             to: dayStart).day ?? 0
+                // Stamp the same intentional-rest signal real sessions receive so
+                // the demo trophy case exercises Luma's new awakening path.
+                workout.restedSurge = (2...15).contains(gap)
+            }
+            previousWorkoutDay = dayStart
             workout.routineID = routine.id
             workout.routineNameSnapshot = routine.name
             let atHotel = Int.random(in: 0..<10, using: &rng) == 0

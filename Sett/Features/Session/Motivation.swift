@@ -29,6 +29,18 @@ enum MotivationContext {
     case cutting    // training in a deficit — celebrate retention, not just growth
 }
 
+/// The concrete state a patron reacts to beneath Home's scouter reading.  Unlike the
+/// workout's broader motivation contexts, these are deliberately about what changed
+/// since the user last looked (or what today asks of them).
+enum HomeReadingContext: Hashable {
+    case climbed
+    case slipped
+    case streakAtRisk
+    case restDay
+    case firstSessionBack
+    case steady
+}
+
 /// Deterministic quote pools (never `.random` — selection is seeded so the same
 /// transition always shows the same line). Voice matches the app: terse, all-caps
 /// punches mixed with sharper aphorisms; DBZ-flavoured but originally phrased.
@@ -147,6 +159,111 @@ enum MotivationQuotes {
         ],
     ]
 
+    /// Home reactions keep the same seven voices as the workout, but respond to a
+    /// measured state instead of rotating decorative copy.  There are two lines per
+    /// state so repeated readings do not become a single canned catchphrase; selection
+    /// is still deterministic through `seed`.
+    private static let homeByPatron: [CharacterKey: [HomeReadingContext: [String]]] = [
+        .vego: [
+            .climbed: ["The reading rose. Good. Make the old number look small.",
+                       "Higher. As expected. Do not make me lower my standards."],
+            .slipped: ["The number slipped. Your ceiling did not. Take it back.",
+                       "A lower reading is an insult, not a verdict."],
+            .streakAtRisk: ["The flame needs a session. Pride does not miss its mark.",
+                            "Your week is asking a question. Answer it under the bar."],
+            .restDay: ["Bank the rest. Tomorrow, spend it like royalty.",
+                       "Even a prince sheaths the blade before the next fight."],
+            .firstSessionBack: ["You returned and the scanner noticed. Continue.",
+                                "Rust gone. Pride intact. Now climb."],
+            .steady: ["The reading holds. Holding is only permission to climb.",
+                      "Stable. Do not confuse that with finished."],
+        ],
+        .gosi: [
+            .climbed: ["Ooh, the number grew! There's always room for more.",
+                       "Higher already? Good. I'm still hungry."],
+            .slipped: ["A little dip leaves more to eat on the way back up.",
+                       "The well is deep. One low reading cannot empty it."],
+            .streakAtRisk: ["One more session feeds the whole week. Let's eat!",
+                            "The week's plate isn't clean yet. I saved you a spot."],
+            .restDay: ["Rest fills the well. Let it fill all the way.",
+                       "Quiet day! The appetite comes back bigger tomorrow."],
+            .firstSessionBack: ["You're back! The chamber kept everything warm.",
+                                "There you are. I knew the well wasn't empty."],
+            .steady: ["Plenty in the tank. What shall we train next?",
+                      "The number's steady and the menu is endless."],
+        ],
+        .barok: [
+            .climbed: ["The reading rose because the work had weight.",
+                       "Higher. Stone remembers every load you carried."],
+            .slipped: ["Mountains weather storms. They do not move.",
+                       "The reading fell. The foundation remains."],
+            .streakAtRisk: ["One stone is missing from this week. Set it.",
+                            "Finish the week's foundation. Then let it harden."],
+            .restDay: ["Let the foundation settle. Weight can wait one day.",
+                       "Stillness is part of carrying something heavy."],
+            .firstSessionBack: ["You returned. The mountain kept your place.",
+                                "The first weight moved again. That is enough for today."],
+            .steady: ["The reading holds. Build beneath it.",
+                      "Stable stone. Add the next layer when ready."],
+        ],
+        .nyra: [
+            .climbed: ["Reading increased. The pattern is working.",
+                       "Output up. Consistency has entered the result."],
+            .slipped: ["Variance detected. The line survives if you return to it.",
+                       "One lower sample does not break a disciplined system."],
+            .streakAtRisk: ["The weekly pattern needs one more data point.",
+                            "Continuity window closing. A session preserves the line."],
+            .restDay: ["Recovery day logged. Consistency includes restraint.",
+                       "No session required. The system is recharging."],
+            .firstSessionBack: ["Signal reacquired. The record continues from here.",
+                                "Return confirmed. Rebuild the line one day at a time."],
+            .steady: ["Reading stable. Pattern intact.",
+                      "No drift detected. Keep the system honest."],
+        ],
+        .torren: [
+            .climbed: ["Reading up. The target moved because you hit it.",
+                       "Measured gain. Set the next mark above it."],
+            .slipped: ["Below the mark. Correct the miss; do not explain it.",
+                       "A miss is useful when the next shot is deliberate."],
+            .streakAtRisk: ["The week's target is still live. Close it out.",
+                            "One objective remains. Execute."],
+            .restDay: ["Stand down today. Recovery is in the plan.",
+                       "No wasted motion. Rest because the schedule says rest."],
+            .firstSessionBack: ["Target reacquired. Start with the shot in front of you.",
+                                "You're back on the line. Aim before you add force."],
+            .steady: ["On mark. Hold your form and choose the next target.",
+                      "Reading steady. Precision before escalation."],
+        ],
+        .luma: [
+            .climbed: ["Oh, that's a clean rise. Your inputs are working.",
+                       "Reading up! I love it when the data behaves."],
+            .slipped: ["Small downturn. Useful data, not a diagnosis.",
+                       "The signal dipped. Let's recover before we overcorrect."],
+            .streakAtRisk: ["The week needs one more sample—but only if recovery agrees.",
+                            "A session closes the loop. Keep it measured."],
+            .restDay: ["Perfect. Today the adaptation gets laboratory time.",
+                       "Rest protocol active. Please don't interrupt the experiment."],
+            .firstSessionBack: ["Signal restored! We'll calibrate from this session.",
+                                "Welcome back. Easy inputs first; clean data follows."],
+            .steady: ["Readings stable. That's a very good kind of boring.",
+                      "Everything's holding. Let recovery finish its work."],
+        ],
+        .zyn: [
+            .climbed: ["…higher. Told you there was another gear.",
+                       "The number jumped. Quiet power still counts."],
+            .slipped: ["It dipped. Good thing rebounds are our specialty.",
+                       "Down isn't done. It's just where the spring loads."],
+            .streakAtRisk: ["The week's almost gone. We only need one opening.",
+                            "One session keeps the momentum from going quiet."],
+            .restDay: ["Let it coil today. Tomorrow we spring.",
+                       "Quiet day. Hidden power likes those."],
+            .firstSessionBack: ["…there you are. Let's make the return louder than the gap.",
+                                "Back already? Good. The rebound starts here."],
+            .steady: ["Still there. Still stronger than they think.",
+                      "The reading holds. Momentum is waiting underneath."],
+        ],
+    ]
+
     private static func pool(for context: MotivationContext) -> [String] {
         switch context {
         case .push: push
@@ -171,5 +288,16 @@ enum MotivationQuotes {
             return pool[((seed % pool.count) + pool.count) % pool.count]
         }
         return line(for: context, seed: seed)
+    }
+
+    /// A deterministic, state-responsive Home line in the active patron's voice.
+    static func homeLine(for context: HomeReadingContext, patron: CharacterKey,
+                         seed: Int) -> String {
+        let pool = homeByPatron[patron]?[context]
+            ?? homeByPatron[patron]?[.steady]
+            ?? pushByPatron[patron]
+            ?? push
+        guard !pool.isEmpty else { return "READING STABLE." }
+        return pool[((seed % pool.count) + pool.count) % pool.count]
     }
 }

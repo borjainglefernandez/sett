@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import SettCore
+import UIKit
 
 /// The Scan Ritual v3 (Flow 2). One screen, staged reveal:
 /// 1. dark scan card — a horizontal cyan scanline sweeps; then `READING COMPLETE`
@@ -41,7 +42,10 @@ struct WorkoutSummaryView: View {
     @State private var displayedPowerLevel = 0
     @State private var ratingHalfStars = 0
     /// Rendered dark-chamber share card (the social pillar's zero-backend v0).
-    @State private var shareImage: Image?
+    /// The 3× social card is intentionally lazy. Rendering it at summary launch used
+    /// a large main-actor ImageRenderer allocation during the busiest ceremony frame.
+    @State private var cachedShareImage: UIImage?
+    @State private var isShowingShareSheet = false
     /// The Scouter Manual, reachable from the receipt so PL never reads as a black box.
     @State private var isShowingHowPowerWorks = false
     /// Post-session note staged/persisted from the wrap-up row.
@@ -170,8 +174,13 @@ struct WorkoutSummaryView: View {
                 if let workout = fetchWorkout() { session.setWorkoutNotes(note, for: workout) }
             }
         }
+        .sheet(isPresented: $isShowingShareSheet) {
+            if let cachedShareImage {
+                ActivityShareSheet(items: [cachedShareImage])
+                    .presentationDetents([.medium, .large])
+            }
+        }
         .task { await runStages() }
-        .task { renderShareCard() }
         // Only acknowledge what this ceremony actually delivered: if the row never
         // rendered (skipped badges stage, no pending awakening, DEBUG presentation),
         // the Power tab's banner keeps its right to announce it later.
@@ -180,7 +189,15 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    @MainActor private func renderShareCard() {
+    @MainActor private func sharePowerScan() {
+        if cachedShareImage == nil {
+            cachedShareImage = renderShareCard()
+        }
+        guard cachedShareImage != nil else { return }
+        isShowingShareSheet = true
+    }
+
+    @MainActor private func renderShareCard() -> UIImage? {
         let card = SummaryShareCard(
             title: summary.title,
             powerLevel: summary.powerLevelAfter,
@@ -193,7 +210,7 @@ struct WorkoutSummaryView: View {
         )
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
-        shareImage = renderer.uiImage.map(Image.init(uiImage:))
+        return renderer.uiImage
     }
 
     // MARK: Staging
@@ -778,14 +795,13 @@ struct WorkoutSummaryView: View {
         VStack(spacing: 16) {
             starRating
             sessionNotesRow
-            if let shareImage, !summary.isCasual {
-                ShareLink(item: shareImage,
-                          preview: SharePreview("\(summary.title) — POWER LEVEL \(summary.powerLevelAfter)",
-                                                image: shareImage)) {
+            if !summary.isCasual {
+                Button(action: sharePowerScan) {
                     Label("Share Power Scan", systemImage: "square.and.arrow.up")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SettColor.heroCyan)
                 }
+                .buttonStyle(.plain)
             }
             // Dismiss THIS sheet only; the cover it rode up over closes in the sheet's
             // onDismiss (ActiveWorkoutView). Doing both at once — tearing down the cover
@@ -1158,6 +1174,20 @@ private struct FormAscendedLine: View {
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { scale = 1 }
             }
     }
+}
+
+/// UIKit's share controller can be presented after the user asks to share, unlike a
+/// ShareLink whose item must already exist while SwiftUI builds the summary. This is
+/// what lets the expensive 3× card render stay fully deferred and cached.
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController,
+                                context: Context) {}
 }
 
 // MARK: - Share card (the social pillar's zero-backend v0)

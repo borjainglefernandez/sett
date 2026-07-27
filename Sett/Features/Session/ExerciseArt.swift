@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 import SettCore
 
 // MARK: - Generated Saiyan art (asset catalog `ExArt_<key>` imagesets)
@@ -13,28 +12,18 @@ enum ExerciseArt {
     /// Asset name for a movement, if its art is in the catalog.
     static func movementAsset(for name: String) -> String? {
         let key = artKey(for: name)
-        guard let key, UIImage(named: "ExArt_\(key)") != nil else { return nil }
-        return "ExArt_\(key)"
+        return key.map { "ExArt_\($0)" }
     }
 
-    /// Asset name for a muscle-group emblem, if present. Each split lower-body group
-    /// (glutes / hamstrings / quadriceps / calves) now owns distinct art and resolves
-    /// to its own `ExArt_muscle_<rawValue>`; if that art is missing it falls back to
-    /// the shared `ExArt_muscle_legs` emblem (mirroring the vector fold), so a group
-    /// without dedicated art still gets a lower-body icon rather than nothing. The
-    /// legacy `.legs` case resolves to `ExArt_muscle_legs` directly for old rows.
+    /// Asset name for a muscle-group emblem. Every enum case ships a catalog image;
+    /// the legacy `.legs` case still resolves to `ExArt_muscle_legs` for old rows.
     static func muscleAsset(for muscle: Muscle) -> String? {
         // The catch-all "Other" — and a freshly-forged custom lift's default — wears
         // the dedicated forge/anvil emblem ("make your own lift"), not a generic
-        // warrior. Falls through if that art is ever absent.
-        if muscle == .other, UIImage(named: "ExArt_forge") != nil { return "ExArt_forge" }
-        let own = "ExArt_muscle_\(muscle.rawValue)"
-        if UIImage(named: own) != nil { return own }
-        // Only the lower-body split groups fall back to the legs emblem; every other
-        // group returns nil so the caller drops to the vector warrior glyph instead.
-        guard Muscle.lowerBody.contains(muscle) else { return nil }
-        let legs = "ExArt_muscle_legs"
-        return UIImage(named: legs) != nil ? legs : nil
+        // warrior. Asset-footprint tests validate every catalog mapping at build time,
+        // so render paths do not repeatedly probe UIKit's asset catalog.
+        if muscle == .other { return "ExArt_forge" }
+        return "ExArt_muscle_\(muscle.rawValue)"
     }
 
     private static func artKey(for name: String) -> String? {

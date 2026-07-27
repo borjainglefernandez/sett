@@ -370,11 +370,42 @@ struct ReconcilerTests {
         let liveIgnitions = try context.fetch(FetchDescriptor<BadgeAward>())
             .filter { $0.badgeKey == "ignition" && $0.deletedAt == nil }
         #expect(liveIgnitions.count == 1)
+        let originalAward = try #require(liveIgnitions.first)
+        let originalEarnedAt = originalAward.earnedAt
+        let originalWorkoutID = originalAward.workoutID
+        let originalValue = originalAward.valueSnapshot
+        #expect(originalAward.catalogVersion == 3)
 
-        // Remove the only workout -> the engine no longer GRANTS ignition (grants are
+        // Backfilled history can move the engine's earliest qualifying grant, but the
+        // trophy ledger must retain the evidence recorded when it was first earned.
+        let earlierStart = date(2025, 5, 26, 18)
+        let earlierWorkout = Workout(title: "Earlier Push", startedAt: earlierStart)
+        earlierWorkout.endedAt = earlierStart.addingTimeInterval(3600)
+        context.insert(earlierWorkout)
+        let earlierExercise = WorkoutExercise(orderIndex: 0, exercise: exercise)
+        earlierExercise.workout = earlierWorkout
+        context.insert(earlierExercise)
+        for index in 0..<3 {
+            let set = SetEntry(orderIndex: index, weightGrams: 90_000, entryUnit: .kg,
+                               reps: 5,
+                               completedAt: earlierStart.addingTimeInterval(Double(300 + index * 300)))
+            set.workoutExercise = earlierExercise
+            context.insert(set)
+        }
+        try context.save()
+        _ = try ProgressionReconciler.reconcile(context: context, config: config)
+        let frozenAward = try #require(try context.fetch(FetchDescriptor<BadgeAward>())
+            .first { $0.badgeKey == "ignition" && $0.deletedAt == nil })
+        #expect(frozenAward.earnedAt == originalEarnedAt)
+        #expect(frozenAward.workoutID == originalWorkoutID)
+        #expect(frozenAward.valueSnapshot == originalValue)
+
+        // Remove all workouts -> the engine no longer GRANTS ignition (grants are
         // derived from live data), but the earned badge is PERMANENT: its row stays live.
         workout.deletedAt = date(2025, 6, 7)
         workout.updatedAt = date(2025, 6, 7)
+        earlierWorkout.deletedAt = date(2025, 6, 7)
+        earlierWorkout.updatedAt = date(2025, 6, 7)
         try context.save()
         let afterSnapshot = try ProgressionReconciler.reconcile(context: context, config: config)
         #expect(!afterSnapshot.badges.contains { $0.key == "ignition" })   // no live grant

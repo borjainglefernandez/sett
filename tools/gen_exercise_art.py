@@ -8,6 +8,8 @@ Usage:
   python3 tools/gen_exercise_art.py muscle-regens  # three hard-cropped muscle fixes
   python3 tools/gen_exercise_art.py badges         # every achievement sigil
   python3 tools/gen_exercise_art.py badges2        # twelve round-two sigils
+  python3 tools/gen_exercise_art.py badge3-probe   # 5-key rarity-cue probe before the wave
+  python3 tools/gen_exercise_art.py badges3        # 21 relative-catalog sigils (15 new + 6 regen)
   python3 tools/gen_exercise_art.py forms          # five form emblems
   python3 tools/gen_exercise_art.py tabs            # eight chroma-key tab glyphs
   python3 tools/gen_exercise_art.py realms          # five 9:16 realm backdrops
@@ -435,6 +437,160 @@ NEW_BADGE_PROMPTS = {
 }
 BADGE_PROMPTS.update(NEW_BADGE_PROMPTS)
 
+# Round-three: the RELATIVE-THRESHOLD catalog (31 badges, see
+# docs/feature-plans-2026-07.md Plan 4). Fifteen brand-new sigils plus six regenerations
+# whose criteria or rarity moved far enough that the shipped art now lies about the badge.
+# Kept separate so `badges3` regenerates only this wave.
+#
+# RARITY CUE CONTRACT (matches the shipped set, do not drift):
+#   bronze     -> no frame language at all
+#   silver     -> "restrained brushed-steel and silver internal relief cues"
+#   gold       -> plain molten gold, no extra frame language
+#   LEGENDARY  -> "contained prismatic edge accent"
+# Every prompt must survive 40x40 px, carry no digits or lettering, and never request an
+# outer app-icon frame. Exact counts ("EXACTLY FIVE") are load-bearing — the model drops
+# them otherwise, and several of these badges ARE their count.
+BADGE_PROMPTS_V3 = {
+    # --- Vego ---------------------------------------------------------------
+    "Badge_power_to_weight": (
+        "Power-to-Weight, gold rarity with Vego as tonal patron: a heraldic balance-scale "
+        "whose left pan holds one small faceless standing human pictogram and whose right "
+        "pan holds a towering stack of weight plates, the small human side driving decisively "
+        "DOWNWARD while the huge plate side lifts, symbolizing strength far exceeding one's "
+        "own bodyweight"
+    ),
+    # --- Barok --------------------------------------------------------------
+    "Badge_heavy_day": (
+        "Heavy Day, bronze rarity with Barok as tonal patron: one thick barbell bowing under "
+        "load, resting across a single sharp summit peak topped by a small triangular "
+        "record-flag, symbolizing the heaviest single session ever logged"
+    ),
+    "Badge_peak_week": (
+        "Peak Week, silver rarity with Barok as tonal patron: EXACTLY SEVEN thick vertical "
+        "column-bars in a row, where the central column towers far above the rest and is "
+        "crowned by a small chevron, symbolizing one week far above the usual; use restrained "
+        "brushed-steel and silver internal relief cues, never an outer app-icon frame"
+    ),
+    "Badge_atlas_month": (
+        "Atlas Month, LEGENDARY rarity with Barok as tonal patron: a compact faceless titan "
+        "pictogram bracing beneath and hoisting one complete circular ring built from EXACTLY "
+        "TWENTY-EIGHT distinct thick segments, every segment intact and evenly struck, "
+        "symbolizing the heaviest twenty-eight days ever carried without a single muscle "
+        "pushed past its limit; render as one thick heraldic symbol rather than a character "
+        "scene, with a contained prismatic edge accent"
+    ),
+    # --- Torren -------------------------------------------------------------
+    "Badge_goal_getter": (
+        "Goal Getter, bronze rarity with Torren as tonal patron: one simple target disc with a "
+        "single thick arrow struck dead center, clean and decisive, symbolizing a first goal "
+        "completed"
+    ),
+    "Badge_marksman": (
+        "Marksman, silver rarity with Torren as tonal patron: one arrow driven through the "
+        "bullseye of a target whose center is a thick horizontal ceiling-bar, now cleanly split "
+        "by the arrowhead, fusing a called shot with a broken record; use restrained "
+        "brushed-steel and silver internal relief cues, never an outer app-icon frame"
+    ),
+    "Badge_called_shot": (
+        "Called Shot, LEGENDARY rarity with Torren as tonal patron: a compact fan of EXACTLY "
+        "FIVE arrows, each buried dead center in its own small target disc, the five targets "
+        "arranged in one tight heraldic arc, symbolizing five records predicted in advance and "
+        "every one struck; use a contained prismatic edge accent"
+    ),
+    # --- Luma ---------------------------------------------------------------
+    "Badge_surge_rider": (
+        "Surge Rider, bronze rarity with Luma as tonal patron: one bold cresting energy-wave "
+        "rising out of a small resting crescent at its base, symbolizing power gathered during "
+        "a rest day and released on return"
+    ),
+    "Badge_deload_discipline": (
+        "Deload Discipline, silver rarity with Luma as tonal patron: EXACTLY FIVE thick "
+        "column-bars where the middle column drops deliberately short and the columns after it "
+        "return to full height, with a small crescent resting above the short column, "
+        "symbolizing a planned deload set between hard blocks; use restrained brushed-steel "
+        "and silver internal relief cues, never an outer app-icon frame"
+    ),
+    "Badge_rested_edge": (
+        "The Rested Edge, LEGENDARY rarity with Luma as tonal patron: one keen upward "
+        "blade-edge being honed against a crescent moon curving beneath it like a whetstone, "
+        "with EXACTLY SIX small struck sparks spaced along the edge, symbolizing every training "
+        "area sharpened to a breakthrough through rest; use a contained prismatic and near-white "
+        "edge accent"
+    ),
+    # --- Gosi ---------------------------------------------------------------
+    "Badge_bottomless": (
+        "Bottomless, LEGENDARY rarity with Gosi as tonal patron: a circular well-mouth seen "
+        "from directly above, its concentric rings descending endlessly into radiant depth, "
+        "ringed at the rim by a crown of many small distinct gym-implement silhouettes, "
+        "symbolizing a well of mastery that never runs dry; use a contained prismatic edge accent"
+    ),
+    # --- Zyn ----------------------------------------------------------------
+    "Badge_bounce_back": (
+        "Bounce Back, bronze rarity with Zyn as tonal patron: one thick arrow tracing a sharp V "
+        "— plunging down, then rebounding higher than where it began — with a small spark struck "
+        "at the turning point, symbolizing an immediate answer to one missed week"
+    ),
+    "Badge_momentum": (
+        "Momentum, silver rarity with Zyn as tonal patron: EXACTLY FIVE stacked chevrons "
+        "ascending left to right in a rising staircase, each slightly larger and brighter than "
+        "the last, symbolizing five consecutive sessions all moving forward; use restrained "
+        "brushed-steel and silver internal relief cues, never an outer app-icon frame"
+    ),
+    "Badge_second_wind": (
+        "Second Wind, gold rarity with Zyn as tonal patron: a rising power-curve that dips below "
+        "a thin horizontal high-water line and then climbs back up through and above it, with a "
+        "flame reigniting exactly at the crossing point, symbolizing a slump reclaimed"
+    ),
+    "Badge_phoenix": (
+        "Phoenix, LEGENDARY rarity with Zyn as tonal patron: one heraldic phoenix rising with "
+        "wings spread from a compact bed of embers, its upward sweep breaking cleanly through a "
+        "thin horizontal former-peak line above it, symbolizing a deep fall answered by "
+        "surpassing the old summit; use a contained prismatic edge accent"
+    ),
+
+    # === REGENERATIONS: shipped art now contradicts the badge ================
+    "Badge_chamber_resident": (
+        "Chamber Resident, gold rarity with Nyra as tonal patron: a compact ring of EXACTLY "
+        "SEVEN segments with every single segment fully lit, and one flawless flame at the "
+        "ring's center, symbolizing one complete week in which every session moved forward; "
+        "this REPLACES the earlier twelve-tick streak design"
+    ),
+    "Badge_unbroken_year": (
+        "Eternal Flame, LEGENDARY rarity with Nyra as tonal patron: one eternal central flame "
+        "set inside a protective shield outline, encircled by a half-year wheel of EXACTLY "
+        "TWENTY-SIX distinct radial tick marks; keep flame, shield and wheel reading as a "
+        "single bold silhouette at thumbnail size, with a contained prismatic edge accent; this "
+        "REPLACES the earlier fifty-two-tick year-wheel"
+    ),
+    "Badge_steady_flame": (
+        "Steady Flame, silver rarity with Nyra as tonal patron: EXACTLY FOUR equal simple flames "
+        "burning steadily in a row, balanced and calm, symbolizing four unbroken on-plan weeks; "
+        "use restrained brushed-steel and silver internal relief cues, never an outer app-icon "
+        "frame; this REPLACES the earlier two-flame bronze design"
+    ),
+    "Badge_scanner_breaker": (
+        "Scanner-Breaker, gold rarity with Vego as tonal patron: a scouter-like monocle lens "
+        "cracking apart as light floods through, with an overloaded gauge implying a "
+        "beyond-nine-thousand reading without literal digits; keep the lens silhouette bold and "
+        "contained with NO prismatic accent and no outer app-icon frame; this REPLACES the "
+        "earlier legendary-framed design now that the badge is gold"
+    ),
+    "Badge_perfect_form": (
+        "Perfect Form, silver rarity with Gosi as tonal patron: a flawless symmetrical crest "
+        "with mirrored wings and a precise central axis, polished, perfectly balanced, uncracked "
+        "and mirror-clean; use restrained brushed-steel and silver internal relief cues; this "
+        "REPLACES the earlier gold design now that the badge is a Gosi silver"
+    ),
+    "Badge_singularity_witness": (
+        "Singularity Witnessed, LEGENDARY rarity with Vego as tonal patron: a collapsing "
+        "gold-white event-horizon ring with one brilliant new star igniting at its center and "
+        "breaking outward through the ring, symbolizing a rival driven past his final form and "
+        "reborn; use a contained prismatic and near-white edge accent, expressing triumph and "
+        "awe rather than menace; this REPLACES the earlier passive event-horizon design"
+    ),
+}
+BADGE_PROMPTS.update(BADGE_PROMPTS_V3)
+
 # Tab glyphs are generated on chroma green first, then converted to alpha with the imagegen
 # skill's remove_chroma_key.py helper. The generator intentionally outputs the keyed source.
 TAB_TEMPLATE_BASE = (
@@ -636,6 +792,12 @@ def main():
         keys = list(BADGE_PROMPTS)
     elif mode == "badges2":
         keys = list(NEW_BADGE_PROMPTS)
+    elif mode == "badges3":
+        keys = list(BADGE_PROMPTS_V3)
+    elif mode == "badge3-probe":
+        # One per rarity + one regen: eyeball the cue contract before spending the wave.
+        keys = ["Badge_heavy_day", "Badge_momentum", "Badge_power_to_weight",
+                "Badge_phoenix", "Badge_scanner_breaker"]
     elif mode == "forms":
         keys = list(FORM_PROMPTS)
     elif mode == "sigils":
@@ -652,8 +814,8 @@ def main():
     else:
         sys.exit(
             f"unknown mode {mode!r}; expected probe, round2-probe, badge2-probe, "
-            "realm2-probe, all, batch1, muscle-regens, badges, badges2, forms, sigils, "
-            "tabs, realms, or only <key> ..."
+            "badge3-probe, realm2-probe, all, batch1, muscle-regens, badges, badges2, "
+            "badges3, forms, sigils, tabs, realms, or only <key> ..."
         )
 
     unknown = [key for key in keys if key not in ASSET_PROMPTS]

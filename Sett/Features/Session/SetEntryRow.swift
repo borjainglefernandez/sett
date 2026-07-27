@@ -12,9 +12,18 @@ struct SetEntryRow: View {
     /// Optional leading badge — the working-set number this active input represents,
     /// so the overview reads as one numbered checklist alongside the planned rows.
     var setNumber: Int? = nil
+    /// Superset rows use A1/B1 labels while ordinary cards keep the numeric API.
+    var badgeLabel: String? = nil
+    /// Overview-only superset A rows cancel the eager rest that `logSet` starts.
+    /// B (and unequal unpaired tails) leave this false so round rest behaves normally.
+    var suppressRestAfterCommit = false
+    /// Declines on B get the exhaustion-protocol Scanner voice only while A truly
+    /// participates in this round; unequal B tails leave this false.
+    var isSupersetSecond = false
 
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(AppServices.self) private var services
+    @Environment(\.activeSettCharacter) private var activeCharacter
     /// Injected by the presenting view (`.environment(combatText)`); optional so the
     /// row still works if presented outside an active-session context.
     @Environment(CombatTextEmitter.self) private var combatText: CombatTextEmitter?
@@ -39,9 +48,10 @@ struct SetEntryRow: View {
     }
 
     var body: some View {
+        let resolvedBadge = badgeLabel ?? setNumber.map(String.init)
         HStack(spacing: 0) {
-            SetIndexBadge(label: setNumber.map(String.init) ?? "", charge: .active)
-                .opacity(setNumber == nil ? 0 : 1)
+            SetIndexBadge(label: resolvedBadge ?? "", charge: .active)
+                .opacity(resolvedBadge == nil ? 0 : 1)
                 .accessibilityHidden(true)
             Spacer().frame(width: SetRowGrid.badgeGap)
 
@@ -220,12 +230,25 @@ struct SetEntryRow: View {
         // Crit when this set's weight beats the reference (ghost) set at the same
         // working-set ordinal — resolved BEFORE logging so the index still points here.
         let index = workingSlot
-        let references = session.previousSets(exerciseID: workoutExercise.exerciseID,
-                                              excluding: workoutExercise.workout?.id)
+        let references = session.comparisonSets(for: workoutExercise)
         let beatReference = index < references.count && grams > references[index].weightGrams
+        let payload = session.loggedReadback(
+            for: workoutExercise,
+            slot: index,
+            weightGrams: grams,
+            reps: reps,
+            isWarmup: false,
+            patron: activeCharacter,
+            isSupersetSecond: isSupersetSecond)
 
         session.logSet(on: workoutExercise, weightGrams: grams, reps: reps,
                        notes: pendingNote)
+        session.stageReadback(payload)
+        if suppressRestAfterCommit {
+            session.skipRest()
+        } else {
+            session.retargetRest(nextUp: nextUpAfterCommit(completedOrdinal: index))
+        }
         pendingNote = nil
 
         // Floating combat text: +N LB MOVED, N = this set's volume load in whole
@@ -237,6 +260,30 @@ struct SetEntryRow: View {
         if beatReference { Haptics.prSignature() } // crit haptic is the caller's job
 
         autofill()
+    }
+
+    /// Overview logging can complete A/B in either order. Resolve the first still-open
+    /// step only AFTER the write, then retarget the already-running system rest UI.
+    private func nextUpAfterCommit(completedOrdinal: Int) -> String? {
+        guard let workout = workoutExercise.workout,
+              let sourceIndex = workout.orderedExercises.firstIndex(where: {
+                  $0.id == workoutExercise.id
+              }) else { return nil }
+        let exercises = workout.orderedExercises
+        let step = SupersetTraversal.nextPendingStep(
+            afterExerciseIndex: sourceIndex,
+            completedOrdinal: completedOrdinal,
+            exercises: exercises,
+            targetCount: { exercise in
+                let logged = exercise.orderedSets.filter { !$0.isWarmup }.count
+                let planned = session.plannedSetCount(for: exercise)
+                return planned > 0 ? max(planned, logged) : max(1, logged + 1)
+            },
+            workingLogged: { exercise in
+                exercise.orderedSets.filter { !$0.isWarmup }.count
+            })
+        guard let step else { return nil }
+        return exercises[step.exerciseIndex].exerciseNameSnapshot
     }
 
     // MARK: Ghost autofill (shared resolution — WorkoutSessionStore.ghostValues)

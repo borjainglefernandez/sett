@@ -13,6 +13,7 @@ struct SettingsView: View {
 
     /// DEBUG ceremony preview — presents a WorkoutSummaryView with a tailored mock.
     @State private var demoCeremony: WorkoutSummaryData?
+    @State private var trackingGuardMessage: String?
 
     /// The Home design-concept switcher (five parallel front doors).
     @AppStorage(HomeConcept.storageKey) private var homeConceptRaw = HomeConcept.fusion.rawValue
@@ -69,6 +70,46 @@ struct SettingsView: View {
                     Eyebrow("UNITS")
                 } footer: {
                     Text("Scanner is the full-screen scouter; List is the overview of every set.")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(SettColor.ash)
+                }
+                .listRowBackground(SettColor.card)
+                .listRowSeparatorTint(SettColor.cardBorder)
+
+                Section {
+                    Text("Which muscle groups do you train?")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SettColor.bone)
+                    ForEach(Muscle.volumeGroups, id: \.self) { muscle in
+                        Button {
+                            let isTracked = settings.trackedMuscleGroups.contains(muscle)
+                            if let message = settings.setMuscle(muscle, tracked: !isTracked) {
+                                trackingGuardMessage = message
+                                Haptics.warning()
+                            } else {
+                                services.progression.invalidate(context: modelContext)
+                                Haptics.selection()
+                            }
+                        } label: {
+                            HStack {
+                                Text(muscle.displayName)
+                                    .foregroundStyle(SettColor.bone)
+                                Spacer()
+                                Image(systemName: settings.trackedMuscleGroups.contains(muscle)
+                                      ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(settings.trackedMuscleGroups.contains(muscle)
+                                                     ? SettColor.heroCyan : SettColor.iron)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(settings.trackedMuscleGroups.contains(muscle)
+                                            ? "Tracked" : "Not tracked")
+                    }
+                } header: {
+                    Eyebrow("VOLUME")
+                } footer: {
+                    Text("Your groups shape your volume tracking and your badges. Power Level always measures all six training areas. Keep at least six groups, including push, pull and lower body.")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(SettColor.ash)
                 }
@@ -257,6 +298,14 @@ struct SettingsView: View {
                 settings.incrementGrams = newUnit.defaultIncrementGrams
             }
             .sheet(item: $demoCeremony) { WorkoutSummaryView(summary: $0) }
+            .alert("Training groups", isPresented: Binding(
+                get: { trackingGuardMessage != nil },
+                set: { if !$0 { trackingGuardMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { trackingGuardMessage = nil }
+            } message: {
+                Text(trackingGuardMessage ?? "")
+            }
         }
     }
 

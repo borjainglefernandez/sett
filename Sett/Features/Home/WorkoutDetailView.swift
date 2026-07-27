@@ -2,6 +2,41 @@ import SwiftUI
 import SwiftData
 import SettCore
 
+/// Lets a container that is itself presented full-screen finish dismissing before a
+/// repeated workout asks RootView to present the active-session cover. Every normal
+/// detail entry point uses the immediate default, so only an explicitly coordinating
+/// container changes the repeat flow.
+struct RepeatWorkoutPresentationHandoff: @unchecked Sendable {
+    private let perform: (@escaping () -> Void) -> Void
+
+    init(_ perform: @escaping (@escaping () -> Void) -> Void) {
+        self.perform = perform
+    }
+
+    func callAsFunction(_ action: @escaping () -> Void) {
+        perform(action)
+    }
+
+    static let immediate = RepeatWorkoutPresentationHandoff { action in action() }
+}
+
+private struct RepeatWorkoutPresentationHandoffKey: EnvironmentKey {
+    static let defaultValue: RepeatWorkoutPresentationHandoff = .immediate
+}
+
+extension EnvironmentValues {
+    var repeatWorkoutPresentationHandoff: RepeatWorkoutPresentationHandoff {
+        get { self[RepeatWorkoutPresentationHandoffKey.self] }
+        set { self[RepeatWorkoutPresentationHandoffKey.self] = newValue }
+    }
+}
+
+private struct HistoryExerciseBlock: Identifiable {
+    let members: [WorkoutExercise]
+    var id: UUID { members[0].id }
+    var isSuperset: Bool { members.count > 1 }
+}
+
 /// Review one finished workout (design-ux §2): stats header, every set as
 /// logged, notes, and "Repeat workout" — a fresh session with the same
 /// exercises, presented by the root fullScreenCover.
@@ -12,6 +47,7 @@ struct WorkoutDetailView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.repeatWorkoutPresentationHandoff) private var repeatWorkoutPresentationHandoff
 
     /// Badges earned in THIS session — the medal/PR moment the history row
     /// celebrates, surfaced here where the user relives the workout.
@@ -43,14 +79,26 @@ struct WorkoutDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 headerCard
                 // THE session list's card, not a lookalike: same tiers, same vs-last
                 // deltas, same rows. Edit mode unlocks the same corrections.
-                ForEach(workout.orderedExercises) { workoutExercise in
-                    ExerciseCard(workoutExercise: workoutExercise,
-                                 mode: .review(editable: editing),
-                                 onMutate: recomputeAfterCorrection)
+                ForEach(historyBlocks) { block in
+                    if block.isSuperset {
+                        SupersetBracketBlock {
+                            VStack(spacing: 10) {
+                                ForEach(block.members) { workoutExercise in
+                                    ExerciseCard(workoutExercise: workoutExercise,
+                                                 mode: .review(editable: editing),
+                                                 onMutate: recomputeAfterCorrection)
+                                }
+                            }
+                        }
+                    } else {
+                        ExerciseCard(workoutExercise: block.members[0],
+                                     mode: .review(editable: editing),
+                                     onMutate: recomputeAfterCorrection)
+                    }
                 }
                 if editing {
                     editableNotesCard
@@ -63,7 +111,6 @@ struct WorkoutDetailView: View {
         }
         .dungeonBackground()
         .onAppear {
-            refreshNet()
             #if DEBUG
             // Screenshot harness: SETT_DEBUG_SURFACE=detail SETT_DEBUG_EDIT=1 opens
             // straight into edit mode (the simulator can't be clicked into it).
@@ -71,6 +118,14 @@ struct WorkoutDetailView: View {
                 editing = true
             }
             #endif
+        }
+        .task {
+            // Let the navigation push paint before faulting this workout's set
+            // relationships. Reference history is then served by the store's single
+            // session-scoped index for this header and every lazy ExerciseCard.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            refreshNet()
         }
         .navigationTitle(workout.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -113,13 +168,62 @@ struct WorkoutDetailView: View {
     /// A finished-workout correction should move the power level now, not on some later
     /// recompute — a mis-logged set poisoned PWR, so fixing it must un-poison it.
     private func recomputeAfterCorrection() {
-        services.progression.recompute(context: modelContext)
+        services.progression.invalidate(context: modelContext)
         refreshNet()   // corrections move the vs-last readout too
     }
 
+    private var historyBlocks: [HistoryExerciseBlock] {
+        workout.supersetBlocks.map(HistoryExerciseBlock.init(members:))
+    }
+
     private func refreshNet() {
-        let samples = SampleExtractor.setSamples(context: modelContext)
-        net = ProgressEngine.workoutNet(samples: samples, workoutID: workout.id)
+        guard !workout.isCasual else {
+            net = NetSummary(reps: 0, volumeGrams: 0, isNew: false)
+            return
+        }
+
+        struct Totals {
+            var reps = 0
+            var volumeGrams = 0
+            var representative: WorkoutExercise?
+        }
+        var current: [UUID: Totals] = [:]
+        for workoutExercise in workout.orderedExercises {
+            var totals = current[workoutExercise.exerciseID] ?? Totals()
+            totals.representative = totals.representative ?? workoutExercise
+            for set in workoutExercise.orderedSets where !set.isWarmup {
+                let effective = LoadMath.effectiveWeightGrams(
+                    addedGrams: set.weightGrams,
+                    equipment: workoutExercise.equipment,
+                    bodyweightGrams: workout.bodyweightGrams)
+                totals.reps += set.reps
+                totals.volumeGrams += effective * set.reps
+            }
+            current[workoutExercise.exerciseID] = totals
+        }
+
+        var reps = 0
+        var volume = 0
+        var allNew = !current.isEmpty
+        for (exerciseID, totals) in current {
+            reps += totals.reps
+            volume += totals.volumeGrams
+            let references = session.previousSets(exerciseID: exerciseID,
+                                                  excluding: workout.id,
+                                                  before: workout.startedAt)
+            guard !references.isEmpty else { continue }
+            allNew = false
+            for set in references {
+                let referenceExercise = set.workoutExercise ?? totals.representative
+                let effective = LoadMath.effectiveWeightGrams(
+                    addedGrams: set.weightGrams,
+                    equipment: referenceExercise?.equipment ?? .barbell,
+                    bodyweightGrams: referenceExercise?.workout?.bodyweightGrams)
+                reps -= set.reps
+                volume -= effective * set.reps
+            }
+        }
+        net = NetSummary(reps: reps, volumeGrams: volume, isNew: allNew)
     }
 
     // MARK: Header (duration / rating / bodyweight / gym)
@@ -128,6 +232,7 @@ struct WorkoutDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             if editing { titleRow }
             dateRow
+            patronUsedRow
             if editing { endedRow }
             if let net, !workout.isCasual, !net.isNew {
                 HStack(spacing: 8) {
@@ -185,6 +290,34 @@ struct WorkoutDetailView: View {
     /// Config's display name for an earned badge key; the raw key is a safe fallback.
     private func badgeName(_ key: String) -> String {
         services.progression.config?.badge(key)?.name ?? key
+    }
+
+    /// The operator is part of the workout record, just like its sets and location.
+    /// Finished sessions keep this read-only so history always answers which scanner
+    /// chassis and voice actually accompanied the workout.
+    private var patronUsedRow: some View {
+        HStack(spacing: 10) {
+            CharacterAvatarView(character: workout.patron,
+                                tier: services.progression.userFormTier,
+                                size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Eyebrow("PATRON USED")
+                Text(workout.patron.displayName)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(SettColor.bone)
+                Text("SCANNER + VOICE")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .kerning(0.9)
+                    .foregroundStyle(SettColor.ash)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(SettColor.heroCyan.opacity(0.85))
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Patron used: \(workout.patron.displayName), scanner and voice")
     }
 
     /// Net chip — the history rows' grammar (+N green / −N red, cut-neutral ash).
@@ -476,11 +609,19 @@ struct WorkoutDetailView: View {
     }
 
     private func repeatWorkout() {
-        session.quickStart(title: workout.title)
-        for exerciseID in distinctExerciseIDs {
-            guard let exercise = fetchExercise(id: exerciseID) else { continue }
-            session.addExercise(exercise)
+        repeatWorkoutPresentationHandoff {
+            guard session.startRepeat(title: workout.title, patron: workout.patron) else {
+                // A workout is already live. Resume it without mutating its exercise list.
+                return
+            }
+            for exerciseID in distinctExerciseIDs {
+                guard let exercise = fetchExercise(id: exerciseID) else { continue }
+                session.addExercise(exercise)
+            }
         }
+        // Immediate entry points retain the old start-then-pop order. All Scans also
+        // pops this detail now, while its injected handoff waits for the enclosing
+        // full-screen cover's onDismiss before starting the root-owned workout cover.
         dismiss()
     }
 

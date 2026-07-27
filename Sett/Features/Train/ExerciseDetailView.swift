@@ -435,9 +435,9 @@ struct ExerciseDetailView: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
             withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { prDotPopped = true }
-            // Let the pop settle, then the crown breathes a slow gold glow forever.
+            // Let the pop settle, then give the crown one finite gold inhale.
             try? await Task.sleep(for: .milliseconds(400))
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { prPulsing = true }
+            withAnimation(.easeOut(duration: 0.8)) { prPulsing = true }
         }
     }
 

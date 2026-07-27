@@ -1365,8 +1365,9 @@ private struct SecondaryMuscleBadge: View {
     }
 }
 
-/// Bespoke action mark for the create row. A pixel dumbbell is crossed by the
-/// forge-plus, then wrapped in the active patron's signature rim.
+/// A purpose-built forge emblem for the create row. The anvil, striking hammer, and
+/// sparks make the action legible at list-row size while the character rim, badge,
+/// palette, and glow keep it in the exact same family as the muscle-group glyphs.
 struct CreateExerciseMark: View {
     var size: CGFloat = 40
 
@@ -1377,34 +1378,108 @@ struct CreateExerciseMark: View {
         ZStack {
             Circle()
                 .fill(RadialGradient(
-                    colors: [theme.primary.opacity(0.22), TimeChamber.void.opacity(0.98)],
-                    center: .center, startRadius: 0, endRadius: size * 0.6))
+                    colors: [theme.primary.opacity(0.2), TimeChamber.void.opacity(0.98)],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: size * 0.9
+                ))
+
             Canvas { context, canvasSize in
                 let side = min(canvasSize.width, canvasSize.height)
-                let unit = side / 24
-                let ox = (canvasSize.width - side) / 2
-                let oy = (canvasSize.height - side) / 2
-                func fill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color) {
-                    context.fill(Path(CGRect(x: ox + x * unit, y: oy + y * unit,
-                                             width: w * unit, height: h * unit)),
-                                 with: .color(color))
+                let origin = CGPoint(x: (canvasSize.width - side) / 2,
+                                     y: (canvasSize.height - side) / 2)
+                func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                    CGPoint(x: origin.x + x * side, y: origin.y + y * side)
                 }
 
-                // Pixel dumbbell.
-                fill(5, 10, 14, 4, theme.primary)
-                fill(3, 7, 3, 10, theme.highlight)
-                fill(18, 7, 3, 10, theme.highlight)
-                // Gold forge-plus punched over the bar.
-                fill(10, 5, 4, 14, theme.accent)
-                fill(7, 10, 10, 4, theme.accent)
-                fill(11, 6, 2, 12, theme.highlight.opacity(0.9))
+                // Broad shoulders and a narrow pedestal keep the anvil readable even
+                // after the mark is reduced to the 40-point picker-row treatment.
+                var anvil = Path()
+                anvil.move(to: point(0.14, 0.38))
+                anvil.addLine(to: point(0.71, 0.38))
+                anvil.addCurve(to: point(0.90, 0.29),
+                               control1: point(0.80, 0.38),
+                               control2: point(0.87, 0.34))
+                anvil.addCurve(to: point(0.76, 0.49),
+                               control1: point(0.89, 0.40),
+                               control2: point(0.84, 0.47))
+                anvil.addLine(to: point(0.64, 0.49))
+                anvil.addLine(to: point(0.59, 0.62))
+                anvil.addLine(to: point(0.70, 0.70))
+                anvil.addLine(to: point(0.70, 0.77))
+                anvil.addLine(to: point(0.24, 0.77))
+                anvil.addLine(to: point(0.24, 0.70))
+                anvil.addLine(to: point(0.35, 0.62))
+                anvil.addLine(to: point(0.31, 0.49))
+                anvil.addLine(to: point(0.14, 0.49))
+                anvil.closeSubpath()
+
+                // The diagonal hammer is separated by palette, rather than fine
+                // outlines, so the silhouette survives Dynamic Type and small screens.
+                var handle = Path()
+                handle.move(to: point(0.30, 0.22))
+                handle.addLine(to: point(0.55, 0.47))
+                let handleStroke = handle.strokedPath(StrokeStyle(
+                    lineWidth: side * 0.075,
+                    lineCap: .round,
+                    lineJoin: .round
+                ))
+
+                var hammerHead = Path()
+                hammerHead.move(to: point(0.15, 0.19))
+                hammerHead.addLine(to: point(0.24, 0.10))
+                hammerHead.addLine(to: point(0.43, 0.29))
+                hammerHead.addLine(to: point(0.34, 0.38))
+                hammerHead.closeSubpath()
+
+                var sparks = Path()
+                sparks.move(to: point(0.68, 0.20))
+                sparks.addLine(to: point(0.68, 0.29))
+                sparks.move(to: point(0.77, 0.24))
+                sparks.addLine(to: point(0.73, 0.31))
+                sparks.move(to: point(0.59, 0.23))
+                sparks.addLine(to: point(0.62, 0.31))
+                let sparkStroke = sparks.strokedPath(StrokeStyle(
+                    lineWidth: max(1.2, side * 0.035),
+                    lineCap: .round
+                ))
+
+                context.drawLayer { aura in
+                    aura.addFilter(.blur(radius: side * 0.055))
+                    aura.fill(anvil, with: .color(theme.primary.opacity(0.55)))
+                    aura.fill(hammerHead, with: .color(theme.accent.opacity(0.45)))
+                    aura.fill(handleStroke, with: .color(theme.accent.opacity(0.45)))
+                }
+                // One machined cut gives the anvil the negative-space language used by
+                // the warrior emblems without sacrificing the recognizable silhouette.
+                var cut = Path()
+                cut.move(to: point(0.40, 0.55))
+                cut.addLine(to: point(0.55, 0.55))
+                context.drawLayer { mark in
+                    mark.fill(anvil, with: .color(theme.primary))
+                    mark.blendMode = .destinationOut
+                    mark.stroke(cut, with: .color(.white),
+                                style: StrokeStyle(lineWidth: max(1, side * 0.025),
+                                                   lineCap: .round))
+                }
+                context.fill(handleStroke, with: .color(theme.accent))
+                context.fill(hammerHead, with: .color(theme.accent))
+                context.fill(sparkStroke, with: .color(theme.highlight))
             }
+
             CharacterIconMotifRing(theme: theme)
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay { Circle().strokeBorder(theme.primary.opacity(0.95), lineWidth: max(1.5, size / 15)) }
-        .shadow(color: theme.primary.opacity(0.45), radius: size * 0.14)
+        .overlay {
+            Circle().strokeBorder(theme.primary.opacity(0.9), lineWidth: 1.5)
+        }
+        .overlay(alignment: .topTrailing) {
+            CharacterSignatureBadge(theme: theme)
+                .frame(width: 14, height: 14)
+                .offset(x: 1, y: -1)
+        }
+        .shadow(color: theme.primary.opacity(0.38), radius: 5)
         .accessibilityHidden(true)
     }
 }

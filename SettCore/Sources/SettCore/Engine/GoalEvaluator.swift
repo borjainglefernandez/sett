@@ -6,7 +6,9 @@ import Foundation
 public enum GoalEvaluator {
 
     public static func progress(goal: GoalSample, setSamples: [SetSample], workoutSamples: [WorkoutSample],
-                                calendar: Calendar, asOf: Date) -> GoalProgress {
+                                calendar: Calendar, asOf: Date,
+                                config: ProgressionConfig? = nil,
+                                verifiedPREvidence suppliedEvidence: [VerifiedPREvidence]? = nil) -> GoalProgress {
         let target = goal.targetValue
         guard target > 0 else {
             // Degenerate target: nothing to reach, treat as complete.
@@ -25,10 +27,28 @@ public enum GoalEvaluator {
             currentValue = frequencyDays(goal: goal, workoutSamples: workoutSamples,
                                          calendar: calendar, windowEnd: windowEnd)
         case .prTarget:
-            // Best e1RM (grams) achieved on the goal's exercise inside the window.
-            currentValue = qualifyingSets(goal: goal, setSamples: setSamples, windowEnd: windowEnd)
-                .map { ProgressEngine.e1RMGrams(weightGrams: $0.weightGrams, reps: $0.reps) }
-                .max() ?? 0
+            if let evidence = suppliedEvidence ?? config.map({
+                ProgressionEngine.verifiedPREvidence(
+                    setSamples: setSamples, workoutSamples: workoutSamples,
+                    config: $0, calendar: calendar, asOf: windowEnd)
+            }) {
+                // The set and its distinct-day confirmation must both land inside the
+                // goal window. A provisional typo can therefore never close the goal.
+                currentValue = evidence.filter {
+                    (goal.exerciseID == nil || $0.exerciseID == goal.exerciseID)
+                        && $0.completedAt >= goal.startDate
+                        && $0.completedAt <= windowEnd
+                        && $0.verifiedAt <= windowEnd
+                }.map(\.e1RMGrams).max() ?? 0
+            } else {
+                // Compatibility path for lightweight chart callers that do not own
+                // workout/config context. Completion reconciliation always supplies
+                // verified evidence.
+                currentValue = qualifyingSets(goal: goal, setSamples: setSamples,
+                                               windowEnd: windowEnd)
+                    .map { ProgressEngine.e1RMGrams(weightGrams: $0.weightGrams, reps: $0.reps) }
+                    .max() ?? 0
+            }
         case .volumeTarget:
             // Tonnage (gram·reps) accumulated inside the window.
             currentValue = qualifyingSets(goal: goal, setSamples: setSamples, windowEnd: windowEnd)

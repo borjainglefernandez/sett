@@ -15,6 +15,15 @@ public struct ProgressionConfig {
         public let minEffectiveSets: Int, minDurationMinutes: Int
     }
     public struct E1RM: Sendable { public let repCap: Int, divisor: Int }
+    public struct Rival: Sendable {
+        public let startPL: Int
+        public let weeklyGrowth: Int
+        public let forms: Int
+        public let surgeFactor: Double
+        public let growthFloor: Int
+        /// Fraction of the user's measured weekly pace Vexeth is allowed to match.
+        public let paceFactor: Double
+    }
     public struct PowerLevel: Sendable {
         public let strengthWindowDays: Int, volumeWindowDays: Int
         public let strengthWeight: Double, volumeWeight: Double
@@ -37,6 +46,9 @@ public struct ProgressionConfig {
     public let e1rm: E1RM
     public let powerLevel: PowerLevel
     public let badges: [BadgeDef]
+    public let rivalValues: Rival
+    /// Raw compatibility view retained for app call sites while they migrate to the
+    /// typed values above.
     public let rival: [String: Any]
 
     public static func load() throws -> ProgressionConfig {
@@ -67,7 +79,8 @@ public struct ProgressionConfig {
             minDurationMinutes: qw["minDurationMinutes"] as? Int ?? 10
         )
         let e1 = json["e1rm"] as? [String: Any] ?? [:]
-        self.e1rm = E1RM(repCap: e1["repCap"] as? Int ?? 12, divisor: e1["divisor"] as? Int ?? 30)
+        self.e1rm = E1RM(repCap: max(0, e1["repCap"] as? Int ?? 12),
+                         divisor: max(1, e1["divisor"] as? Int ?? 30))
 
         let pl = json["powerLevel"] as? [String: Any] ?? [:]
         self.powerLevel = PowerLevel(
@@ -95,7 +108,16 @@ public struct ProgressionConfig {
             }
         }
         self.badges = defs.sorted { $0.key < $1.key }
-        self.rival = json["rival"] as? [String: Any] ?? [:]
+        let rival = json["rival"] as? [String: Any] ?? [:]
+        self.rival = rival
+        self.rivalValues = Rival(
+            startPL: max(0, rival["startPL"] as? Int ?? 3_000),
+            weeklyGrowth: max(0, rival["weeklyGrowth"] as? Int ?? 350),
+            forms: max(1, rival["forms"] as? Int ?? 3),
+            surgeFactor: max(1, rival["surgeFactor"] as? Double ?? 1.06),
+            growthFloor: max(0, rival["growthFloor"] as? Int ?? 50),
+            paceFactor: min(0.99, max(0, rival["paceFactor"] as? Double ?? 0.9))
+        )
     }
 
     public func badge(_ key: String) -> BadgeDef? {

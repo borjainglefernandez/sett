@@ -15,18 +15,13 @@ import UIKit
 ///     wakes someone new.
 struct PowerTabView: View {
     @Environment(ProgressionStore.self) private var progression
-    @Environment(AppServices.self) private var services
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     @Query private var saiyanStates: [SaiyanState]
     @Query private var badgeAwards: [BadgeAward]
-    // Mirrors of Home's streak inputs — the Character Sheet STREAK row must read the
-    // SAME number Home shows (StreakEngine.streakState), not the snapshot's 2-day
-    // consistency streak. Same predicates HomeTabView uses so the two never disagree.
-    @Query private var finishedWorkouts: [Workout]
-    @Query private var streakRoutines: [Routine]
-    @Query private var frequencyGoals: [Goal]
-
     /// The section the sub-nav last jumped to — drives the selected chip fill. The
     /// content is one long scroll (all sections always visible), so this reflects the
     /// last tap, not a scroll position.
@@ -37,6 +32,7 @@ struct PowerTabView: View {
     /// sub-nav ScrollView instead of the content, so scrollTo silently no-op'd.
     @State private var scrollTarget: PowerSection?
     @State private var showingHowPowerWorks = false
+    @State private var showingTrophyCase = false
     @State private var radarShares = [Double](repeating: 0, count: PowerTabView.radarMuscles.count)
     /// Non-nil after a roster swap — keys a one-shot cyan burst on the new avatar.
     @State private var rosterBurstID: UUID?
@@ -56,21 +52,14 @@ struct PowerTabView: View {
     /// restarted on every knock so the copy never vanishes mid-read.
     @State private var lockedHint: String?
     @State private var lockedHintTask: Task<Void, Never>?
+    @State private var isPowerVisible = false
 
     init() {
+        _saiyanStates = Query(sort: [SortDescriptor(\SaiyanState.updatedAt, order: .reverse)])
+
         let badgeAwardFilter = #Predicate<BadgeAward> { $0.deletedAt == nil }
         _badgeAwards = Query(filter: badgeAwardFilter, sort: [SortDescriptor(\BadgeAward.earnedAt, order: .reverse)])
 
-        // Same three queries HomeTabView uses to derive the display streak.
-        let finishedFilter = #Predicate<Workout> { $0.endedAt != nil && $0.deletedAt == nil }
-        _finishedWorkouts = Query(filter: finishedFilter,
-                                  sort: [SortDescriptor(\Workout.startedAt, order: .reverse)])
-
-        let routineFilter = #Predicate<Routine> { $0.deletedAt == nil && !$0.isArchived }
-        _streakRoutines = Query(filter: routineFilter, sort: [SortDescriptor(\Routine.orderIndex)])
-
-        let goalFilter = #Predicate<Goal> { $0.kindRaw == "frequency" && $0.isActive && $0.deletedAt == nil }
-        _frequencyGoals = Query(filter: goalFilter)
     }
 
     var body: some View {
@@ -82,7 +71,7 @@ struct PowerTabView: View {
                 subNav
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
+                        LazyVStack(alignment: .leading, spacing: 16) {
                             // At most ONE banner rides above the hero: the user's gold
                             // ascension leads (their reward beat), and only once it's
                             // acknowledged does Vexeth's crimson response surface — so a
@@ -151,8 +140,14 @@ struct PowerTabView: View {
             .sheet(isPresented: $showingHowPowerWorks) {
                 HowPowerWorksView()
             }
-            .task {
-                withAnimation(.snappy) { progression.recompute(context: modelContext) }
+            .navigationDestination(isPresented: $showingTrophyCase) {
+                BadgeCaseView()
+            }
+            .task(id: tabIsActive) {
+                guard tabIsActive else { return }
+                // SettApp computes at launch. Only a deep link that beats that task (or
+                // a failed/invalidated revision) should pay for a history reconciliation.
+                progression.recomputeIfNeeded(context: modelContext)
                 recomputeRadar()
                 #if DEBUG
                 if let raw = ProcessInfo.processInfo.environment["SETT_DEBUG_POWERSECTION"],
@@ -165,8 +160,26 @@ struct PowerTabView: View {
             // onAppear fires on EVERY tab selection (unlike .task, which runs once while
             // TabView keeps the tab mounted) — so the odometer + gauge replay each time
             // you open Power with an unviewed PL gain (and the debug "arm roll" works).
-            .onAppear { animateHero() }
+            .onAppear {
+                isPowerVisible = tabIsActive
+                if tabIsActive { animateHero() }
+            }
+            .onChange(of: tabIsActive) { _, active in
+                isPowerVisible = active
+                if active {
+                    animateHero()
+                } else {
+                    heroRollTask?.cancel()
+                    lockedHintTask?.cancel()
+                }
+            }
+            .onChange(of: progression.snapshotRevision) { _, _ in
+                guard tabIsActive else { return }
+                recomputeRadar()
+                if isPowerVisible, tabIsActive { animateHero() }
+            }
             .onDisappear {
+                isPowerVisible = false
                 heroRollTask?.cancel()
                 lockedHintTask?.cancel()
                 lockedHint = nil   // off-screen: drop silently so a stale hint can't greet the return
@@ -236,7 +249,8 @@ struct PowerTabView: View {
     // MARK: Derived state
 
     private var activeCharacter: CharacterKey {
-        let stored = saiyanStates.first?.characterKey ?? .vego
+        let stored = (saiyanStates.first { $0.id == SaiyanState.singletonID }
+                      ?? saiyanStates.first)?.characterKey ?? .vego
         // A fresh DB or a stale characterKeyRaw can point at a patron the badge
         // table hasn't awakened — fall back to the starter rather than crowning
         // (and highlighting) a sealed card.
@@ -270,26 +284,12 @@ struct PowerTabView: View {
         return calendar
     }()
 
-    private var weeklyGoalTarget: Int { frequencyGoals.first?.targetValue ?? 3 }
-
-    /// The week's real commitment — mirrors HomeTabView.streakTarget exactly: the
-    /// frequency goal, capped by the scheduled-day count in weekday mode.
-    private var streakTarget: Int {
-        let goal = max(1, weeklyGoalTarget)
-        if services.settings.scheduleMode == .weekday {
-            let mask = Scheduling.orderedActive(streakRoutines).reduce(0) { $0 | $1.daysOfWeekMask }
-            let scheduled = mask.nonzeroBitCount
-            if scheduled > 0 { return min(goal, scheduled) }
-        }
-        return goal
-    }
-
     /// The SAME shielded, target-aware streak Home shows — so the Character Sheet
     /// STREAK row never disagrees with the dashboard.
     private var displayStreakWeeks: Int {
         StreakEngine.streakState(
-            workoutDates: finishedWorkouts.map(\.startedAt),
-            weeklyTarget: streakTarget,
+            workoutDates: progression.snapshot?.workoutSamples.map(\.startedAt) ?? [],
+            weeklyTarget: progression.plannedDaysPerWeek,
             calendar: Self.isoCalendar,
             asOf: .now
         ).weeks
@@ -324,11 +324,39 @@ struct PowerTabView: View {
     }
 
     private var earnedBadgeKeys: Set<String> {
-        Set(badgeAwards.map(\.badgeKey))
+        Set(catalogAwards.map(\.badgeKey))
+    }
+
+    /// Retired badge rows remain in the permanent ledger, but every current trophy
+    /// surface is catalog-driven and must silently hide those orphaned keys.
+    private var catalogAwards: [BadgeAward] {
+        let keys = Set(progression.config?.badges.map(\.key) ?? [])
+        var seen: Set<String> = []
+        return badgeAwards.filter {
+            keys.contains($0.badgeKey) && seen.insert($0.badgeKey).inserted
+        }
     }
 
     private func badgeName(_ key: String) -> String {
         progression.config?.badge(key)?.name ?? key
+    }
+
+    /// Rarity first (legendary → bronze), then newest earned date. A stable key
+    /// tiebreak keeps the clockwise orbit deterministic if imported awards share a date.
+    private var heroHaloEntries: [HeroBadgeHalo.Entry] {
+        catalogAwards.map { award in
+            let rarity = progression.config?.badge(award.badgeKey)?.rarity ?? .bronze
+            return HeroBadgeHalo.Entry(id: award.id, badgeKey: award.badgeKey,
+                                       name: badgeName(award.badgeKey), rarity: rarity,
+                                       earnedAt: award.earnedAt)
+        }
+        .sorted { lhs, rhs in
+            let lhsRank = BadgeRarity.allCases.firstIndex(of: lhs.rarity) ?? 0
+            let rhsRank = BadgeRarity.allCases.firstIndex(of: rhs.rarity) ?? 0
+            if lhsRank != rhsRank { return lhsRank > rhsRank }
+            if lhs.earnedAt != rhs.earnedAt { return lhs.earnedAt > rhs.earnedAt }
+            return lhs.badgeKey < rhs.badgeKey
+        }
     }
 
     // MARK: (1) Hero — the active character card
@@ -344,6 +372,11 @@ struct PowerTabView: View {
                     .frame(width: 118, height: 118)
                     .opacity(0.55)   // the PL below is the lead; the aura is ambience
                 CharacterAvatarView(character: activeCharacter, tier: activeTier, size: 132)
+                HeroBadgeHalo(entries: heroHaloEntries) {
+                    Haptics.selection()
+                    showingTrophyCase = true
+                }
+                .frame(width: 176, height: 176)
                 if let rosterBurstID {
                     // Roster swap only — never fires on plain appearance (clear under RM).
                     AuraBurstView(gold: false)
@@ -351,7 +384,7 @@ struct PowerTabView: View {
                         .id(rosterBurstID)
                 }
             }
-            .frame(height: 160)
+            .frame(height: 184)
             .id(activeCharacter)   // identity swap → cross-fade under activate()'s withAnimation
             .transition(.opacity)
             Text(activeCharacter.displayName)
@@ -411,6 +444,9 @@ struct PowerTabView: View {
             \(activeCharacter.displayName), \(activeTier.displayName). \
             Power level \(progression.snapshotPowerLevel), peak \(peakPL)\(reclaimSpeech).
             """)
+        .accessibilityAction(named: Text("Open Trophy Case")) {
+            showingTrophyCase = true
+        }
     }
 
     // MARK: (2) Character sheet — mono stat rows + muscle radar
@@ -484,7 +520,7 @@ struct PowerTabView: View {
     private func recomputeRadar() {
         let cutoff = Calendar.current.date(byAdding: .day, value: -28, to: .now) ?? .now
         var totals: [Muscle: Double] = [:]
-        for sample in SampleExtractor.setSamples(context: modelContext)
+        for sample in progression.snapshot?.setSamples ?? []
         where !sample.isWarmup && sample.completedAt >= cutoff {
             totals[MuscleFold.axis(for: sample.muscle), default: 0]
                 += Double(sample.weightGrams) * Double(sample.reps)
@@ -517,6 +553,14 @@ struct PowerTabView: View {
             gaugeTarget = currentFraction
             return
         }
+        guard tabIsActive, !reduceMotion, scenePhase == .active,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            rolledPL = current
+            gaugeStart = currentFraction
+            gaugeTarget = currentFraction
+            progression.markPowerLevelViewed()
+            return
+        }
         // Re-mount the number + gauge showing the START state, then flip to live so the
         // odometer rolls and the gauge fills up to it.
         rolledPL = lastViewed
@@ -535,7 +579,30 @@ struct PowerTabView: View {
     // MARK: (5) Badge case preview
 
     private var latestAwards: [BadgeAward] {
-        Array(badgeAwards.prefix(4))
+        Array(catalogAwards.prefix(4))
+    }
+
+    private struct ClosestBadge: Identifiable {
+        let definition: ProgressionConfig.BadgeDef
+        let progress: BadgeProgress
+        var id: String { definition.key }
+    }
+
+    private var closestBadges: [ClosestBadge] {
+        let earned = Set(badgeAwards.map(\.badgeKey))
+        guard let config = progression.config, let snapshot = progression.snapshot else { return [] }
+        return config.badges.compactMap { definition in
+            guard !earned.contains(definition.key),
+                  let progress = snapshot.progress(for: definition), progress.fraction > 0 else { return nil }
+            return ClosestBadge(definition: definition, progress: progress)
+        }
+        .sorted {
+            if $0.progress.fraction != $1.progress.fraction {
+                return $0.progress.fraction > $1.progress.fraction
+            }
+            return $0.definition.key < $1.definition.key
+        }
+        .prefix(3).map { $0 }
     }
 
     private var badgeCasePreview: some View {
@@ -557,10 +624,17 @@ struct PowerTabView: View {
                         .font(.subheadline)
                         .foregroundStyle(SettColor.ash)
                 } else {
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 8) {
                         ForEach(latestAwards) { award in
                             previewMedallion(award)
                         }
+                    }
+                }
+                if !closestBadges.isEmpty {
+                    Divider().overlay(SettColor.cardBorder)
+                    Eyebrow("CLOSEST TO EARNING")
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(closestBadges) { closestMedallion($0) }
                     }
                 }
             }
@@ -568,6 +642,33 @@ struct PowerTabView: View {
             .settCard()
         }
         .buttonStyle(.plain)
+    }
+
+    private func closestMedallion(_ badge: ClosestBadge) -> some View {
+        previewTrophySlot(rarity: badge.definition.rarity,
+                          label: crypticHint(for: badge.definition.key),
+                          sealed: true) {
+            ZStack {
+                Circle().fill(SettColor.card)
+                BadgeSigilView(key: badge.definition.key,
+                               size: PowerBadgeSizing.previewSigil)
+                    .colorMultiply(Color(white: 0.13))
+                    .opacity(0.6)
+                Circle()
+                    .strokeBorder(badge.definition.rarity.badgeRingStyle, lineWidth: 1.5)
+                    .opacity(0.35)
+                Circle()
+                    .trim(from: 0, to: badge.progress.fraction)
+                    .stroke(SettColor.heroCyan,
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(SettColor.iron)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sealed \(badge.definition.rarity.rawValue) badge, close to earning. \(crypticHint(for: badge.definition.key))")
     }
 
     /// A premiere is still glowing the next day: an award earned within 48h wears the
@@ -580,7 +681,9 @@ struct PowerTabView: View {
     /// Earned medallion slot: rank reads from the shared badge rarity ladder.
     private func previewMedallion(_ award: BadgeAward) -> some View {
         let rarity = progression.config?.badge(award.badgeKey)?.rarity ?? .bronze
-        return VStack(spacing: 6) {
+        return previewTrophySlot(rarity: rarity,
+                                 label: badgeName(award.badgeKey),
+                                 sealed: false) {
             ZStack {
                 if isFresh(award) {
                     // Gold breath = reward; the case's only animated slot, and only
@@ -590,24 +693,49 @@ struct PowerTabView: View {
                 }
                 Circle()
                     .fill(SettColor.card)
-                BadgeSigilView(key: award.badgeKey, size: 44)
+                BadgeSigilView(key: award.badgeKey,
+                               size: PowerBadgeSizing.previewSigil)
                 Circle()
                     .strokeBorder(rarity.badgeRingStyle, lineWidth: 1.5)
             }
-            .frame(width: 52, height: 52)
-            Text(badgeName(award.badgeKey))
-                .font(.caption2)
-                .foregroundStyle(SettColor.bone)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .frame(width: 60)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SettColor.cardNested))
-        .frameMaterial(rarity.badgeFrameMaterial)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(badgeName(award.badgeKey)) badge, earned")
+    }
+
+    /// One immutable footprint for every trophy shown on the Power overview.
+    /// Earned and sealed states may change treatment, but never geometry.
+    private func previewTrophySlot<Medallion: View>(
+        rarity: BadgeRarity,
+        label: String,
+        sealed: Bool,
+        @ViewBuilder medallion: () -> Medallion
+    ) -> some View {
+        VStack(spacing: 6) {
+            medallion()
+                .frame(width: PowerBadgeSizing.previewMedallion,
+                       height: PowerBadgeSizing.previewMedallion)
+            Text(label)
+                .font(.system(size: sealed ? 8 : 9,
+                              weight: sealed ? .medium : .semibold,
+                              design: .monospaced))
+                .italic(sealed)
+                .foregroundStyle(sealed ? SettColor.iron : SettColor.bone)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.72)
+                .frame(width: PowerBadgeSizing.previewLabelWidth,
+                       height: PowerBadgeSizing.previewLabelHeight,
+                       alignment: .top)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .frame(width: PowerBadgeSizing.previewCardWidth,
+               height: PowerBadgeSizing.previewCardHeight,
+               alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(SettColor.cardNested))
+        .frameMaterial(rarity.badgeFrameMaterial)
     }
 
     // MARK: (6) Roster strip
@@ -777,6 +905,141 @@ struct PowerTabView: View {
     }
 }
 
+// MARK: - Earned-badge halo (Power hero only)
+
+/// Static orbit of earned sigils around the 132pt patron portrait. The first twelve
+/// slots start at 12 o'clock and proceed clockwise; overflow reserves slot twelve.
+private struct HeroBadgeHalo: View {
+    struct Entry: Identifiable, Equatable {
+        let id: UUID
+        let badgeKey: String
+        let name: String
+        let rarity: BadgeRarity
+        let earnedAt: Date
+    }
+
+    private enum Slot: Identifiable {
+        case badge(Entry)
+        case overflow(Int)
+
+        var id: String {
+            switch self {
+            case .badge(let entry): "badge-\(entry.id.uuidString)"
+            case .overflow: "overflow"
+            }
+        }
+    }
+
+    let entries: [Entry]
+    let onOpenCase: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
+    @State private var revealed = false
+    @State private var revealTask: Task<Void, Never>?
+
+    private var slots: [Slot] {
+        if entries.count <= 12 { return entries.map(Slot.badge) }
+        return entries.prefix(11).map(Slot.badge) + [.overflow(entries.count - 11)]
+    }
+
+    private var slotIDs: [String] { slots.map(\.id) }
+
+    var body: some View {
+        GeometryReader { geo in
+            let diameter = min(geo.size.width, geo.size.height)
+            let radius = max(0, (diameter - 20) / 2)
+            let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+            ZStack {
+                ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
+                    let angle = Double(index) / Double(max(1, slots.count)) * 2 * Double.pi
+                    Button(action: onOpenCase) {
+                        medallion(for: slot)
+                            // 20pt visual, with a more forgiving 32pt touch target.
+                            .padding(6)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(accessibilityLabel(for: slot))
+                    .position(x: center.x + CGFloat(sin(angle)) * radius,
+                              y: center.y - CGFloat(cos(angle)) * radius)
+                    .opacity(revealed ? 1 : 0)
+                    .scaleEffect(revealed ? 1 : 0.62)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.72)
+                            .delay(Double(index) * 0.045),
+                        value: revealed
+                    )
+                }
+            }
+        }
+        .onAppear { reveal() }
+        .onChange(of: slotIDs) { _, _ in reveal() }
+        .onDisappear { revealTask?.cancel() }
+    }
+
+    @ViewBuilder
+    private func medallion(for slot: Slot) -> some View {
+        switch slot {
+        case .badge(let entry):
+            ZStack {
+                Circle().fill(SettColor.cardNested)
+                BadgeSigilView(key: entry.badgeKey,
+                               size: PowerBadgeSizing.haloSigil)
+                Circle().strokeBorder(entry.rarity.badgeRingStyle, lineWidth: 1)
+            }
+            .frame(width: PowerBadgeSizing.haloMedallion,
+                   height: PowerBadgeSizing.haloMedallion)
+        case .overflow(let count):
+            ZStack {
+                Circle().fill(SettColor.cardNested)
+                Circle().strokeBorder(SettColor.iron, lineWidth: 1)
+                Text("+\(count)")
+                    .font(.system(size: 7, weight: .heavy, design: .monospaced))
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(SettColor.bone)
+                    .padding(2)
+            }
+            .frame(width: PowerBadgeSizing.haloMedallion,
+                   height: PowerBadgeSizing.haloMedallion)
+        }
+    }
+
+    private func accessibilityLabel(for slot: Slot) -> String {
+        switch slot {
+        case .badge(let entry):
+            "\(entry.name), \(entry.rarity.rawValue) badge. Open Trophy Case."
+        case .overflow(let count):
+            "\(count) more earned badges. Open Trophy Case."
+        }
+    }
+
+    /// One finite entrance, never an orbit animation. Reduce Motion reveals the
+    /// complete ring immediately with no scale or stagger.
+    private func reveal() {
+        revealTask?.cancel()
+        guard !slots.isEmpty else {
+            revealed = false
+            return
+        }
+        guard tabIsActive, !reduceMotion, scenePhase == .active,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            revealed = true
+            return
+        }
+        revealed = false
+        revealTask = Task { @MainActor in
+            // One observed write drives per-slot delayed animations. The previous
+            // implementation wrote state once per badge and invalidated the complete
+            // Power hierarchy up to twelve times in a tight entrance cluster.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            revealed = true
+        }
+    }
+}
+
 // MARK: - Haptics: the sealed-card knock
 
 extension Haptics {
@@ -909,6 +1172,8 @@ private struct RivalCard: View {
     var onAcknowledgeRebirth: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     /// The current form's epithet — Star / Nova / Singularity — so the subtitle and
     /// the "Form N of 3" pill never disagree (subtitle was previously hard-Star).
@@ -924,10 +1189,9 @@ private struct RivalCard: View {
     /// One-shot crimson flash over the portrait when a form reveal lands: set hot,
     /// then animated to 0. 0 = spent (nothing drawn).
     @State private var burnIn: Double = 0
-    /// Guards the burn-in to once per reveal — the card lives at the bottom of a
-    /// non-lazy scroll, so its onAppear fires off-screen; the flash is instead armed
-    /// to the moment the portrait actually scrolls into view. Rearmed when the reveal
-    /// is acknowledged so the NEXT transformation burns in too.
+    /// Guards the burn-in to once per reveal. It is armed at actual scroll visibility,
+    /// rather than relying on construction/onAppear timing, then rearmed when the
+    /// reveal is acknowledged so the NEXT transformation burns in too.
     @State private var burnedInForReveal = false
     /// Drag-to-inspect: the week the user is scrubbing on the race chart (nil = idle).
     @State private var scrubbedWeek: Date?
@@ -1025,7 +1289,8 @@ private struct RivalCard: View {
         .padding(16)
         .background(SettColor.villainVoid, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            // Crimson-tinted iron hairline, breathing 0.3↔0.5 — the villain never sits still.
+            // Crimson-tinted iron hairline. The menace pulse is deliberately finite:
+            // perpetual animations on a long-lived tab keep the render loop hot.
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(SettColor.villainCrimson.opacity(reduceMotion ? 0.4 : (menace ? 0.5 : 0.3)),
                               lineWidth: 1)
@@ -1039,8 +1304,9 @@ private struct RivalCard: View {
             }
         }
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 4).repeatForever(autoreverses: true)) {
+            guard tabIsActive, !reduceMotion, scenePhase == .active,
+                  !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            withAnimation(.easeInOut(duration: 1.8).repeatCount(2, autoreverses: true)) {
                 menace = true
             }
         }
@@ -1203,7 +1469,8 @@ private struct RivalCard: View {
     }
 
     private func fireBurnIn() {
-        guard !reduceMotion else { return }
+        guard tabIsActive, !reduceMotion, scenePhase == .active,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         burnIn = 0.55
         withAnimation(.easeOut(duration: 0.9)) { burnIn = 0 }
     }
@@ -1223,6 +1490,8 @@ private struct VexethRespondsBanner: View {
     let onAcknowledge: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     private var formName: String { form >= 3 ? "SINGULARITY" : "NOVA" }
 
@@ -1254,7 +1523,12 @@ private struct VexethRespondsBanner: View {
         }
         .buttonStyle(.plain)
         .materialize()
-        .onAppear { if !reduceMotion { Haptics.rigid() } }
+        .onAppear {
+            if tabIsActive, scenePhase == .active, !reduceMotion,
+               !ProcessInfo.processInfo.isLowPowerModeEnabled {
+                Haptics.rigid()
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Vexeth responds, \(formName). Tap to dismiss.")
         .accessibilityAddTraits(.isButton)

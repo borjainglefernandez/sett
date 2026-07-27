@@ -166,29 +166,15 @@ struct GymPickerSheet: View {
 
     // MARK: Gym management (rename / icon / delete)
 
-    /// Rename ripples into the denormalized snapshots (matched by gymID) so history
-    /// rows and routine defaults agree with the picker instead of showing stale names.
+    /// A workout's location name is a historical snapshot: renaming the reusable Gym
+    /// must not rewrite every completed session on the UI actor. Routine/session entry
+    /// resolves the current Gym by ID, so future workouts still receive the new name.
     private func rename(_ gym: Gym, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         gym.name = trimmed
         gym.updatedAt = .now
         gym.needsPush = true
-        let gymID: UUID? = gym.id
-        let workouts = (try? modelContext.fetch(FetchDescriptor<Workout>(
-            predicate: #Predicate { $0.gymID == gymID }))) ?? []
-        for workout in workouts {
-            workout.gymNameSnapshot = trimmed
-            workout.updatedAt = .now
-            workout.needsPush = true
-        }
-        let routines = (try? modelContext.fetch(FetchDescriptor<Routine>(
-            predicate: #Predicate { $0.defaultGymID == gymID }))) ?? []
-        for routine in routines {
-            routine.defaultGymNameSnapshot = trimmed
-            routine.updatedAt = .now
-            routine.needsPush = true
-        }
         try? modelContext.save()
         Haptics.selection()
     }

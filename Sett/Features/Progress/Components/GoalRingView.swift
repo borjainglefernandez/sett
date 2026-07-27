@@ -11,8 +11,6 @@ struct GoalRingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Drives the on-appear sweep from zero to the real fraction.
     @State private var sweep = false
-    /// Near-complete only: a slow cyan halo breathe that starts once the sweep lands.
-    @State private var pulse = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -29,8 +27,8 @@ struct GoalRingView: View {
                 if isAlmostThere && !reduceMotion {
                     Circle()
                         .stroke(SettColor.heroCyan, lineWidth: 12)
-                        .opacity(pulse ? 0 : 0.4)
-                        .scaleEffect(pulse ? 1.1 : 1)
+                        .opacity(0.18)
+                        .scaleEffect(1.045)
                 }
                 VStack(spacing: 2) {
                     if progress.isComplete {
@@ -62,12 +60,6 @@ struct GoalRingView: View {
                 sweep = true
             } else {
                 withAnimation(.snappy(duration: 0.5)) { sweep = true }
-                // Almost done? Breathe the halo forever, delayed until the sweep settles.
-                if isAlmostThere {
-                    withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true).delay(0.5)) {
-                        pulse = true
-                    }
-                }
             }
         }
     }

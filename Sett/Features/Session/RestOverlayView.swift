@@ -57,9 +57,10 @@ struct RestOverlayView: View {
         if remaining <= 0 {
             guard !firedCompletion else { return }
             firedCompletion = true
-            Haptics.success()
-            session.skipRest()
-            onAdvance()
+            // The store owns expiry so rest also clears while this overlay is not
+            // mounted (list view, background, or a covering sheet). ActiveWorkoutView
+            // observes its completion sequence and advances exactly once.
+            session.completeRestIfNeeded()
         } else if remaining <= 3 && remaining < lastTickSecond {
             lastTickSecond = remaining
             Haptics.light()

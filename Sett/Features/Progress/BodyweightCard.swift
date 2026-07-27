@@ -194,6 +194,7 @@ private struct BodyweightEntriesSheet: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppServices.self) private var services
 
     @Query private var entries: [BodyweightEntry]
     @State private var editingEntry: BodyweightEntry?
@@ -259,7 +260,12 @@ private struct BodyweightEntriesSheet: View {
             entry.updatedAt = .now
             entry.needsPush = true
         }
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+            services.progression.invalidate(context: modelContext)
+        } catch {
+            assertionFailure("Failed to delete bodyweight: \(error)")
+        }
         Haptics.light()
     }
 }

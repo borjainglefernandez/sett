@@ -9,23 +9,21 @@ struct PatronUnlocksTests {
     /// partition table so a rename on either side fails loudly here instead of
     /// silently locking a patron forever.
     private static let canonicalKeys: [String] = [
-        // vego — PRs & ceilings (+ rival milestones)
-        "new_ceiling", "limit_break", "walking_legend",
-        "triple_threat", "perfect_form", "scanner_breaker",
+        // vego — PRs, relative strength and rival milestones
+        "new_ceiling", "limit_break", "triple_threat", "scanner_breaker", "power_to_weight",
         "rival_slayer", "singularity_witness",
-        // barok — tonnage (+ balanced week)
-        "twenty_ton_day", "hundred_grand", "million_pound_club", "ten_million",
-        "in_the_zone",
+        // barok — personal tonnage records
+        "heavy_day", "peak_week", "in_the_zone", "atlas_month",
         // nyra — streaks
-        "ignition", "steady_flame", "chamber_regular", "chamber_resident", "unbroken_year",
+        "ignition", "steady_flame", "chamber_resident", "unbroken_year",
         // torren — goals
-        "goal_getter", "marksman", "serial_achiever", "by_the_book", "planners_pride",
-        // luma — sleep & recovery
-        "lab_partner", "well_rested", "recovery_protocol",
-        // gosi — variety & dawn
-        "explorer", "full_arsenal", "dawn_patrol",
-        // zyn — comebacks, night, momentum
-        "momentum", "midnight_oil", "return_to_form", "reforged",
+        "goal_getter", "marksman", "serial_achiever", "called_shot",
+        // luma — recovery
+        "surge_rider", "deload_discipline", "recovery_protocol", "rested_edge",
+        // gosi — breadth
+        "explorer", "perfect_form", "full_arsenal", "bottomless",
+        // zyn — rebounds
+        "bounce_back", "momentum", "second_wind", "phoenix",
     ]
 
     @Test("Vego is awake with no badges at all")
@@ -37,10 +35,10 @@ struct PatronUnlocksTests {
     func oneKeyPerDomain() {
         let representatives: [(key: String, patron: CharacterKey)] = [
             ("new_ceiling", .vego),
-            ("twenty_ton_day", .barok),
+            ("heavy_day", .barok),
             ("ignition", .nyra),
             ("goal_getter", .torren),
-            ("lab_partner", .luma),
+            ("surge_rider", .luma),
             ("explorer", .gosi),
             ("momentum", .zyn),
         ]
@@ -79,6 +77,14 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
+        #expect(config.badges.count == 31)
+        #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
+        #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
+                == [.bronze: 7, .silver: 8, .gold: 9, .legendary: 7])
+        let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
+                                        by: \.character).mapValues(\.count)
+        #expect(bronzeByPatron == Dictionary(uniqueKeysWithValues:
+                    CharacterKey.allCases.map { ($0, 1) }))
     }
 
     @Test("Locked-card copy exists for every patron")

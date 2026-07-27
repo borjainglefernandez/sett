@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 import SettCore
 
 // MARK: - The Dark Chamber component kit (design language v3)
@@ -88,17 +89,21 @@ struct SigilShape: Shape {
 
 // MARK: - (7) EmberHalo — the hearth of the app
 
-/// Ambient warm particles (max 20) drifting up behind the sacred number —
-/// gold-to-orange, additive, slow rise with a little wander. When `intensity`
-/// jumps upward the halo BURSTS to ~70 particles for one second. Particle
-/// tracks are precomputed and seeded: each frame is a pure function of time,
-/// no per-frame allocation beyond the draw itself. Under Reduce Motion the
-/// halo renders as a static faint glow instead.
+/// A static warm hearth behind the sacred number. When `intensity` jumps upward
+/// it briefly BURSTS to ~70 drifting particles, then explicitly unmounts its
+/// TimelineView after one second. Idle Power/Streak surfaces therefore have no
+/// display-link work. Reduce Motion and Low Power always use only the glow.
 public struct EmberHalo: View {
     let intensity: Double
 
-    @State private var burstUntil: Date = .distantPast
+    @State private var burstStart: Date = .now
+    @State private var burstActive = false
+    @State private var burstTask: Task<Void, Never>?
+    @State private var isVisible = true
+    @State private var lowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     public init(intensity: Double) {
         self.intensity = intensity
@@ -106,19 +111,38 @@ public struct EmberHalo: View {
 
     public var body: some View {
         ZStack {
-            if reduceMotion {
-                staticGlow
-            } else {
-                particles
+            staticGlow
+            if burstActive && canAnimate {
+                burstParticles
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onChange(of: intensity) { oldValue, newValue in
-            if newValue > oldValue + 0.2 {
-                burstUntil = Date.now.addingTimeInterval(1)
-            }
+        .onScrollVisibilityChange(threshold: 0.05) {
+            isVisible = $0
+            if !$0 { stopBurst() }
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .NSProcessInfoPowerStateDidChange
+        )) { _ in
+            lowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+            if lowPowerModeEnabled { stopBurst() }
+        }
+        .onChange(of: intensity) { oldValue, newValue in
+            if newValue > oldValue + 0.2 { startBurst() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stopBurst() }
+        }
+        .onChange(of: tabIsActive) { _, active in
+            if !active { stopBurst() }
+        }
+        .onDisappear { stopBurst() }
+    }
+
+    private var canAnimate: Bool {
+        !reduceMotion && !lowPowerModeEnabled && scenePhase == .active
+            && tabIsActive && isVisible
     }
 
     private var staticGlow: some View {
@@ -131,28 +155,27 @@ public struct EmberHalo: View {
         )
     }
 
-    private var particles: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+    private var burstParticles: some View {
+        TimelineView(.animation) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                let bursting = timeline.date < burstUntil
-                let ambient = max(0, min(20, Int((20 * intensity).rounded())))
-                let count = bursting ? 70 : ambient
-                guard count > 0 else { return }
+                let elapsed = max(0, timeline.date.timeIntervalSince(burstStart))
+                let burstFade = max(0, 1 - elapsed)
+                guard burstFade > 0 else { return }
                 context.blendMode = .plusLighter
-                for track in Self.tracks.prefix(count) {
+                for track in Self.tracks {
                     let cycle = t / track.period + track.phase
                     let progress = cycle - cycle.rounded(.down) // 0..<1, bottom → top
                     let fade = sin(progress * .pi) // in & out
                     let x = track.x * size.width
                         + sin(t * track.wanderFreq + track.phase * 17) * track.wander
                     let y = size.height * (1.05 - progress * 1.1)
-                    let d = track.size * (bursting ? 1.25 : 1)
+                    let d = track.size * 1.25
                     let color = Color(
                         red: 1.0,
                         green: 0.84 - 0.22 * track.warmth, // gold → orange
                         blue: 0.05
-                    ).opacity(fade * (bursting ? 0.85 : 0.55))
+                    ).opacity(fade * 0.85 * burstFade)
                     context.fill(
                         Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)),
                         with: .color(color)
@@ -160,6 +183,28 @@ public struct EmberHalo: View {
                 }
             }
         }
+    }
+
+    private func startBurst() {
+        burstTask?.cancel()
+        guard canAnimate else {
+            burstActive = false
+            return
+        }
+        burstStart = .now
+        burstActive = true
+        burstTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1_050))
+            guard !Task.isCancelled else { return }
+            burstActive = false
+            burstTask = nil
+        }
+    }
+
+    private func stopBurst() {
+        burstTask?.cancel()
+        burstTask = nil
+        burstActive = false
     }
 
     private struct Track {
@@ -172,7 +217,7 @@ public struct EmberHalo: View {
         let warmth: Double // 0 = gold, 1 = orange
     }
 
-    /// 70 precomputed tracks; ambient mode uses the first ≤20, bursts use all.
+    /// 70 precomputed tracks used only by the finite burst.
     private static let tracks: [Track] = {
         var rng = ChamberRNG(seed: 0xE3B3_51C1)
         return (0 ..< 70).map { _ in
@@ -206,6 +251,8 @@ public struct SacredNumberView: View {
     @State private var haloIntensity: Double = 0.35
     @State private var roll: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     public init(value: Int, size: PowerNumeral.Size = .xl) {
         self.value = value
@@ -222,6 +269,20 @@ public struct SacredNumberView: View {
         .background { EmberHalo(intensity: haloIntensity).padding(-36) }
         .onChange(of: value) { _, newValue in
             rollOdometer(to: newValue)
+        }
+        .onChange(of: tabIsActive) { _, active in
+            guard !active else { return }
+            roll?.cancel()
+            displayed = value
+            haloIntensity = 0.35
+            punch = 1
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            roll?.cancel()
+            displayed = value
+            haloIntensity = 0.35
+            punch = 1
         }
         .onDisappear {
             // Reset transient roll state so a teardown mid-roll can't leave the halo
@@ -262,7 +323,9 @@ public struct SacredNumberView: View {
     private func rollOdometer(to newValue: Int) {
         roll?.cancel()
         let start = displayed
-        guard !reduceMotion, start != newValue else {
+        guard tabIsActive, !reduceMotion, scenePhase == .active,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              start != newValue else {
             displayed = newValue
             return
         }
@@ -625,9 +688,6 @@ public enum FrameMaterial: CaseIterable, Sendable {
 public struct FrameMaterialStyle: ViewModifier {
     let material: FrameMaterial
 
-    @State private var sweep: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     public init(_ material: FrameMaterial) {
         self.material = material
     }
@@ -674,8 +734,9 @@ public struct FrameMaterialStyle: ViewModifier {
             }
 
         case .prismatic:
-            // Top tier only: slow cyan-gold sweep, 6 s per revolution.
-            // Reduce Motion: the gradient holds still.
+            // Top tier only. Keep the gradient static: this modifier appears on
+            // grids of trophy cards, where a perpetual sweep would invalidate the
+            // whole SwiftUI subtree every frame.
             shape
                 .strokeBorder(
                     AngularGradient(
@@ -685,16 +746,10 @@ public struct FrameMaterialStyle: ViewModifier {
                             SettColor.heroCyan,
                         ]),
                         center: .center,
-                        angle: .degrees(sweep)
+                        angle: .degrees(30)
                     ),
                     lineWidth: 1.5
                 )
-                .onAppear {
-                    guard !reduceMotion else { return }
-                    withAnimation(.linear(duration: 6).repeatForever(autoreverses: false)) {
-                        sweep = 360
-                    }
-                }
         }
     }
 }
@@ -899,6 +954,8 @@ public struct AnimatedKiGauge: View {
     var accent: Color
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
     @State private var filled: Double
     @State private var roll: Task<Void, Never>?
 
@@ -919,6 +976,16 @@ public struct AnimatedKiGauge: View {
         KiGauge(filled: filled, segments: segments, accent: accent)
             .onAppear { animate(to: target) }
             .onChange(of: target) { _, newValue in animate(to: newValue) }
+            .onChange(of: tabIsActive) { _, active in
+                guard !active else { return }
+                roll?.cancel()
+                filled = min(max(target, 0), 1)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase != .active else { return }
+                roll?.cancel()
+                filled = min(max(target, 0), 1)
+            }
             .onDisappear { roll?.cancel() }
     }
 
@@ -926,18 +993,22 @@ public struct AnimatedKiGauge: View {
         roll?.cancel()
         let start = filled
         let clamped = min(max(newTarget, 0), 1)
-        guard !reduceMotion, abs(clamped - start) > 0.001 else {
+        guard tabIsActive, !reduceMotion, scenePhase == .active,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              abs(clamped - start) > 0.001 else {
             filled = clamped
             return
         }
         roll = Task { @MainActor in
-            let steps = 26
+            // The segmented gauge has at most twelve visually distinct states. More
+            // updates only invalidated the component without producing more detail.
+            let steps = max(1, segments)
             for step in 1 ... steps {
                 guard !Task.isCancelled else { return }
                 let t = Double(step) / Double(steps)
                 let eased = 1 - pow(1 - t, 2)   // easeOut
                 filled = start + (clamped - start) * eased
-                try? await Task.sleep(for: .milliseconds(24))
+                try? await Task.sleep(for: .milliseconds(45))
             }
             guard !Task.isCancelled else { return }
             filled = clamped
@@ -990,7 +1061,10 @@ public struct LevelUpBanner: View {
     let onAcknowledge: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
     @State private var burst = false
+    @State private var burstTask: Task<Void, Never>?
 
     public init(form: UserForm, onAcknowledge: @escaping () -> Void) {
         self.form = form
@@ -1035,16 +1109,25 @@ public struct LevelUpBanner: View {
         .buttonStyle(.plain)
         .materialize()
         .onAppear {
+            guard tabIsActive, scenePhase == .active else { return }
             Haptics.levelUp()
+            guard !reduceMotion, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
             burst = true
-            // Unmount the burst once it's spent: a live AuraBurstView keeps its
-            // TimelineView(.animation) redrawing EVERY frame forever (it never stops
-            // on its own), which pins a CPU core while this persistent banner is up.
-            Task { @MainActor in
+            burstTask?.cancel()
+            burstTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled else { return }
                 burst = false
+                burstTask = nil
             }
         }
+        .onChange(of: tabIsActive) { _, active in
+            if !active { stopBurst() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stopBurst() }
+        }
+        .onDisappear { stopBurst() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Form ascended to \(form.title). Tap to dismiss.")
         .accessibilityAddTraits(.isButton)
@@ -1053,6 +1136,12 @@ public struct LevelUpBanner: View {
     private func acknowledge() {
         Haptics.selection()
         onAcknowledge()
+    }
+
+    private func stopBurst() {
+        burstTask?.cancel()
+        burstTask = nil
+        burst = false
     }
 }
 

@@ -121,7 +121,7 @@ struct HomeConceptBriefingView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("SETT // TELEMETRY")
+            Text("SETT")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .kerning(1.5)
                 .foregroundStyle(SettColor.heroCyan.opacity(0.85))
@@ -136,7 +136,7 @@ struct HomeConceptBriefingView: View {
         .padding(.trailing, 56) // the concept shell's gear floats top-right
         .frame(minHeight: 44, alignment: .bottomLeading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Sett telemetry, \(Date.now.formatted(date: .abbreviated, time: .omitted))")
+        .accessibilityLabel("Sett, \(Date.now.formatted(date: .abbreviated, time: .omitted))")
     }
 
     // MARK: The grid (POWER+STREAK / VEXETH / DIRECTIVE / WEEK / TRAJECTORY / ZONES+LAST SCAN)
@@ -1294,7 +1294,7 @@ private struct PulseDot: View {
             .accessibilityHidden(true)
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                withAnimation(.easeOut(duration: 0.6)) {
                     lit = true
                 }
             }

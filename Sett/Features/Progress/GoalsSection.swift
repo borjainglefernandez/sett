@@ -13,6 +13,7 @@ struct GoalsSection: View {
     let calendar: Calendar
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppServices.self) private var services
     @State private var isShowingEditor = false
     @State private var editingGoal: Goal?
     /// Goals whose completed-state gold burst already played this view lifetime.
@@ -153,15 +154,24 @@ struct GoalsSection: View {
         goal.deletedAt = .now
         goal.updatedAt = .now
         goal.needsPush = true
-        try? modelContext.save()
+        saveAndInvalidate()
         Haptics.light()
     }
 
     private func createPresetFrequencyGoal() {
         let goal = Goal(kind: .frequency, targetValue: 3)
         modelContext.insert(goal)
-        try? modelContext.save()
+        saveAndInvalidate()
         Haptics.success()
+    }
+
+    private func saveAndInvalidate() {
+        do {
+            try modelContext.save()
+            services.progression.invalidate(context: modelContext)
+        } catch {
+            assertionFailure("Failed to save goal mutation: \(error)")
+        }
     }
 }
 
@@ -178,6 +188,13 @@ private struct SwipeToDeleteRow<Content: View>: View {
 
     private let revealWidth: CGFloat = 76
 
+    /// The destructive layer must not exist visually while the row is closed. Keeping
+    /// an opaque red button behind a rounded card let it peek through transparent
+    /// corners during NavigationStack snapshots, producing a one-frame trash flash.
+    private var revealProgress: Double {
+        min(1, max(0, Double(-offsetX / revealWidth)))
+    }
+
     var body: some View {
         content()
             .contentShape(Rectangle())
@@ -189,9 +206,16 @@ private struct SwipeToDeleteRow<Content: View>: View {
             .offset(x: offsetX)
             .background(alignment: .trailing) {
                 deleteBackground
+                    .opacity(revealProgress)
+                    .allowsHitTesting(isOpen)
             }
             .gesture(drag)
             .accessibilityAction(named: "Delete") { onDelete() }
+            .onDisappear {
+                // Navigation should never preserve a half-swiped destructive state.
+                offsetX = 0
+                isOpen = false
+            }
     }
 
     private var deleteBackground: some View {

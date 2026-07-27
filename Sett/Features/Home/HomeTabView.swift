@@ -10,6 +10,8 @@ struct HomeTabView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     @Query private var finishedWorkouts: [Workout]
     @Query private var routines: [Routine]
@@ -61,14 +63,28 @@ struct HomeTabView: View {
     /// The floating-gear Settings sheet for non-classic concepts (classic keeps
     /// its own toolbar gear + sheet).
     @State private var isShowingConceptSettings = false
-
+    /// Fusion's history presentation belongs to the shell owner. A full-screen
+    /// history stack avoids the NavigationStack/SwiftData push loop that could leave
+    /// Home visually frozen even though the tap had fired.
+    @State private var isShowingAllScans = false
+    /// Repeat Workout must not ask RootView for another full-screen cover until All
+    /// Scans has actually left the presentation hierarchy. The continuation is run by
+    /// the cover's onDismiss callback, rather than a timing delay.
+    @State private var pendingAllScansWorkoutPresentation: (() -> Void)?
     var body: some View {
         Group {
             switch concept {
             case .classic:  classicHome
             case .briefing: conceptShell { HomeConceptBriefingView() }
             case .corridor: conceptShell { HomeConceptCorridorView() }
-            case .fusion:   conceptShell { HomeConceptFusionView() }
+            case .fusion:
+                conceptShell {
+                    HomeConceptFusionView(
+                        finishedWorkouts: finishedWorkouts,
+                        routines: routines,
+                        frequencyGoals: frequencyGoals
+                    ) { isShowingAllScans = true }
+                }
             case .chamber:  conceptShell { HomeConceptChamberView() }
             case .ledger:   conceptShell { HomeConceptLedgerView() }
             case .saga:     conceptShell { HomeConceptSagaView() }
@@ -105,9 +121,40 @@ struct HomeTabView: View {
                     .accessibilityLabel("Settings")
                 }
         }
+        .fullScreenCover(
+            isPresented: $isShowingAllScans,
+            onDismiss: finishPendingAllScansWorkoutPresentation
+        ) {
+            NavigationStack {
+                HistoryListView()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Done") { isShowingAllScans = false }
+                        }
+                    }
+            }
+            .environment(
+                \.repeatWorkoutPresentationHandoff,
+                RepeatWorkoutPresentationHandoff(prepareAllScansForWorkoutPresentation)
+            )
+            .preferredColorScheme(.dark)
+        }
         .sheet(isPresented: $isShowingConceptSettings, onDismiss: { concept = .selected }) {
             SettingsView()
         }
+    }
+
+    /// Installed only inside Fusion's All Scans cover. WorkoutDetailView otherwise
+    /// receives its immediate environment default and keeps its existing behavior.
+    private func prepareAllScansForWorkoutPresentation(_ action: @escaping () -> Void) {
+        pendingAllScansWorkoutPresentation = action
+        isShowingAllScans = false
+    }
+
+    private func finishPendingAllScansWorkoutPresentation() {
+        guard let action = pendingAllScansWorkoutPresentation else { return }
+        pendingAllScansWorkoutPresentation = nil
+        action()
     }
 
     private var classicHome: some View {
@@ -215,7 +262,9 @@ struct HomeTabView: View {
                 .scaledToFill()
             // A sparse drift of dormant motes in the sky — the chamber is alive even
             // before a session starts. Same mask, so they fade out with the glow.
-            MoteField(tier: .dormant, maxCount: 10)
+            MoteField(tier: .dormant, maxCount: 10,
+                      motionEnabled: tabIsActive && scenePhase == .active
+                          && !ProcessInfo.processInfo.isLowPowerModeEnabled)
         }
         .frame(height: 400)
         .frame(maxWidth: .infinity)
@@ -483,11 +532,7 @@ struct HomeTabView: View {
             let cal = Calendar.current
             let lw = ProgressionStore.isoWeekKey(cal.date(byAdding: .day, value: -7, to: .now) ?? .now)
             let wb = ProgressionStore.isoWeekKey(cal.date(byAdding: .day, value: -14, to: .now) ?? .now)
-            var h = UserDefaults.standard.dictionary(forKey: "sett.plHistory") as? [String: Int] ?? [:]
-            if h[lw] == nil || h[wb] == nil {
-                h[lw] = 6809; h[wb] = 6560
-                UserDefaults.standard.set(h, forKey: "sett.plHistory")
-            }
+            services.progression.debugSeedWeeklyPLHistory([lw: 6809, wb: 6560])
         }
         #endif
         let samples = SampleExtractor.setSamples(context: modelContext)
@@ -1204,7 +1249,9 @@ private struct IgnitionBloom: View {
             .accessibilityHidden(true)
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                // One establishing inhale, then hold a readable ember. A permanent
+                // pulse kept Classic Home rendering while it sat under another tab.
+                withAnimation(.easeOut(duration: 1.2)) {
                     lit = true
                 }
             }

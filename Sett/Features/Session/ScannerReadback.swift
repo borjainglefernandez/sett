@@ -139,6 +139,14 @@ enum ScannerMessages {
         "The ceiling still stands. Regroup and re-fire.",
     ]
 
+    /// Movement B is intentionally measured under fatigue. A decline there gets the
+    /// exhaustion-protocol voice, never the cold generic OUTPUT DOWN pool.
+    private static let supersetSecondDecline = [
+        "The tank was already empty. Logged.",
+        "EXHAUSTION PROTOCOL. The work still counts.",
+        "Pre-fatigued. Recorded without judgment.",
+    ]
+
     /// The peak moment gets a patron: when you set a PR, YOUR chosen voice reacts, in
     /// character. Every other outcome keeps the neutral Scanner voice above — the peak
     /// is where a personal voice lands hardest without drowning the instrument.
@@ -153,7 +161,17 @@ enum ScannerMessages {
     ]
 
     static func line(for outcome: LogOutcome, phase: TrainingPhase, loggedSetCount: Int,
-                     patron: CharacterKey? = nil) -> String {
+                     patron: CharacterKey? = nil,
+                     baselineReason: ReadbackBaselineReason? = nil,
+                     isSupersetSecond: Bool = false) -> String {
+        if outcome == .baseline, baselineReason == .supersetContextChanged {
+            return "CALIBRATION — new pairing."
+        }
+        if outcome == .dropped, isSupersetSecond {
+            let index = ((loggedSetCount % supersetSecondDecline.count)
+                         + supersetSecondDecline.count) % supersetSecondDecline.count
+            return supersetSecondDecline[index]
+        }
         // A PR speaks in your patron's voice; everything else stays the Scanner's.
         if outcome == .personalBest, let patron, let pool = personalBestByPatron[patron], !pool.isEmpty {
             return pool[((loggedSetCount % pool.count) + pool.count) % pool.count]

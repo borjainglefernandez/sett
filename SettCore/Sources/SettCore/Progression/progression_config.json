@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "effectiveSet": {
     "minReps": 1,
     "maxReps": 30,
@@ -30,62 +30,79 @@
     "restedSurgeMultiplier": 1.25
   },
   "badges": {
+    "new_ceiling": {
+      "name": "New Ceiling",
+      "rarity": "bronze",
+      "character": "vego",
+      "threshold": 1
+    },
     "limit_break": {
       "name": "Limit Break",
       "rarity": "silver",
       "character": "vego",
       "threshold": 10
     },
+    "triple_threat": {
+      "name": "Triple Threat",
+      "rarity": "silver",
+      "character": "vego",
+      "threshold": 3
+    },
     "scanner_breaker": {
       "name": "Scanner-Breaker",
+      "rarity": "gold",
+      "character": "vego",
+      "threshold": 9000,
+      "historyWeeks": 8
+    },
+    "power_to_weight": {
+      "name": "Power-to-Weight",
+      "rarity": "gold",
+      "character": "vego",
+      "ratioTenths": 70,
+      "historyWeeks": 8
+    },
+    "rival_slayer": {
+      "name": "Rival Slayer",
+      "rarity": "gold",
+      "character": "vego",
+      "form": 3,
+      "plFloor": 6000,
+      "historyWeeks": 8
+    },
+    "singularity_witness": {
+      "name": "Singularity Witnessed",
       "rarity": "legendary",
       "character": "vego",
-      "threshold": 9000
+      "cycles": 1,
+      "plFloor": 9000,
+      "historyWeeks": 8
     },
-    "million_pound_club": {
-      "name": "Million-Pound Club",
-      "rarity": "gold",
+    "heavy_day": {
+      "name": "Heavy Day",
+      "rarity": "bronze",
       "character": "barok",
-      "thresholdLb": 1000000
+      "priorSessions": 10
     },
-    "chamber_resident": {
-      "name": "Chamber Resident",
+    "peak_week": {
+      "name": "Peak Week",
+      "rarity": "silver",
+      "character": "barok",
+      "multiplePercent": 125,
+      "medianWeeks": 12,
+      "historyWeeks": 8
+    },
+    "in_the_zone": {
+      "name": "In the Zone",
       "rarity": "gold",
-      "character": "nyra",
-      "weeks": 12,
-      "daysPerWeek": 3
+      "character": "barok"
     },
-    "serial_achiever": {
-      "name": "Serial Achiever",
-      "rarity": "gold",
-      "character": "torren",
-      "threshold": 10
-    },
-    "recovery_protocol": {
-      "name": "Recovery Protocol",
-      "rarity": "gold",
-      "character": "luma",
-      "sleepHours": 7,
-      "daysPerWeek": 3
-    },
-    "explorer": {
-      "name": "Explorer",
-      "rarity": "bronze",
-      "character": "gosi",
-      "threshold": 20
-    },
-    "reforged": {
-      "name": "Reforged",
-      "rarity": "gold",
-      "character": "zyn",
-      "gapDays": 21,
-      "windowDays": 60
-    },
-    "new_ceiling": {
-      "name": "New Ceiling",
-      "rarity": "bronze",
-      "character": "vego",
-      "threshold": 1
+    "atlas_month": {
+      "name": "Atlas Month",
+      "rarity": "legendary",
+      "character": "barok",
+      "windowDays": 28,
+      "historyWeeks": 16
     },
     "ignition": {
       "name": "Ignition",
@@ -95,55 +112,85 @@
     },
     "steady_flame": {
       "name": "Steady Flame",
-      "rarity": "bronze",
+      "rarity": "silver",
       "character": "nyra",
-      "weeks": 4,
-      "daysPerWeek": 1
+      "weeks": 4
+    },
+    "chamber_resident": {
+      "name": "Chamber Resident",
+      "rarity": "gold",
+      "character": "nyra",
+      "weeks": 1
     },
     "unbroken_year": {
-      "name": "Unbroken Year",
+      "name": "Eternal Flame",
       "rarity": "legendary",
       "character": "nyra",
-      "weeks": 52,
-      "daysPerWeek": 1
+      "weeks": 26
     },
-    "twenty_ton_day": {
-      "name": "Twenty-Ton Day",
+    "goal_getter": {
+      "name": "Goal Getter",
+      "rarity": "bronze",
+      "character": "torren",
+      "threshold": 1
+    },
+    "marksman": {
+      "name": "Marksman",
       "rarity": "silver",
-      "character": "barok",
-      "thresholdLb": 20000
+      "character": "torren",
+      "threshold": 1
     },
-    "ten_million": {
-      "name": "Ten Million",
+    "serial_achiever": {
+      "name": "Serial Achiever",
+      "rarity": "gold",
+      "character": "torren",
+      "threshold": 10
+    },
+    "called_shot": {
+      "name": "Called Shot",
       "rarity": "legendary",
-      "character": "barok",
-      "thresholdLb": 10000000
+      "character": "torren",
+      "threshold": 5,
+      "buckets": 3
     },
-    "triple_threat": {
-      "name": "Triple Threat",
+    "surge_rider": {
+      "name": "Surge Rider",
+      "rarity": "bronze",
+      "character": "luma",
+      "threshold": 5
+    },
+    "deload_discipline": {
+      "name": "Deload Discipline",
       "rarity": "silver",
-      "character": "vego",
-      "threshold": 3
+      "character": "luma",
+      "historyWeeks": 8,
+      "buildWeeks": 3,
+      "lowPercent": 60,
+      "returnWindowWeeks": 2
+    },
+    "recovery_protocol": {
+      "name": "Recovery Protocol",
+      "rarity": "gold",
+      "character": "luma",
+      "sleepHours": 7,
+      "daysPerWeek": 3
+    },
+    "rested_edge": {
+      "name": "The Rested Edge",
+      "rarity": "legendary",
+      "character": "luma"
+    },
+    "explorer": {
+      "name": "Explorer",
+      "rarity": "bronze",
+      "character": "gosi",
+      "threshold": 20
     },
     "perfect_form": {
       "name": "Perfect Form",
-      "rarity": "gold",
-      "character": "vego",
-      "threshold": 4
-    },
-    "dawn_patrol": {
-      "name": "Dawn Patrol",
-      "rarity": "bronze",
+      "rarity": "silver",
       "character": "gosi",
-      "threshold": 1,
-      "beforeHour": 6
-    },
-    "midnight_oil": {
-      "name": "Midnight Oil",
-      "rarity": "bronze",
-      "character": "zyn",
-      "threshold": 1,
-      "afterHour": 22
+      "threshold": 4
     },
     "full_arsenal": {
       "name": "Full Arsenal",
@@ -151,22 +198,36 @@
       "character": "gosi",
       "windowDays": 7
     },
-    "in_the_zone": {
-      "name": "In the Zone",
-      "rarity": "gold",
-      "character": "barok"
-    },
-    "rival_slayer": {
-      "name": "Rival Slayer",
-      "rarity": "gold",
-      "character": "vego",
-      "form": 2
-    },
-    "singularity_witness": {
-      "name": "Singularity Witnessed",
+    "bottomless": {
+      "name": "Bottomless",
       "rarity": "legendary",
-      "character": "vego",
-      "form": 3
+      "character": "gosi",
+      "threshold": 25
+    },
+    "bounce_back": {
+      "name": "Bounce Back",
+      "rarity": "bronze",
+      "character": "zyn"
+    },
+    "momentum": {
+      "name": "Momentum",
+      "rarity": "silver",
+      "character": "zyn",
+      "threshold": 5
+    },
+    "second_wind": {
+      "name": "Second Wind",
+      "rarity": "gold",
+      "character": "zyn",
+      "dropPercent": 5,
+      "historyWeeks": 8
+    },
+    "phoenix": {
+      "name": "Phoenix",
+      "rarity": "legendary",
+      "character": "zyn",
+      "dropPercent": 10,
+      "historyWeeks": 12
     }
   },
   "rival": {
@@ -175,7 +236,7 @@
     "forms": 3,
     "startPL": 3000,
     "weeklyGrowth": 350,
-    "formRevealLeadPL": 500,
+    "paceFactor": 0.9,
     "surgeFactor": 1.06,
     "growthFloor": 50
   }

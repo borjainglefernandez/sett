@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import SettCore
 
 // MARK: - Concept 3 — "FUSION" (Briefing's glance + Corridor's road)
@@ -16,36 +15,34 @@ import SettCore
 // TODAY's doorway, the remaining stops, the crimson stretch where Vexeth
 // stands, and the distant gold gate of the next form.
 //
-// Signature motion — ONE continuous boot: the glance band scans in (~350 ms,
-// staggered tiles + digit scramble), then the rail draws downward out of the
-// band (~450 ms), nodes popping as it passes. A single connected reveal, played
-// once per app session. Reduce Motion: everything lands instantly.
+// Signature motion — ONE continuous shell boot: the glance band scans in (~350 ms),
+// then the rail draws downward out of the band (~450 ms), nodes popping as it passes.
+// The POWER readout is deliberately separate: its finite acquisition scramble only
+// runs when PL differs from the value the user last viewed. Reduce Motion settles both
+// immediately.
 //
 // Color law holds: gold = PL numeral + the form gate ONLY; cyan = ki/action;
 // crimson = Vexeth's stretch of road only, never beside gold; scouter green =
 // the live START control (session grammar); deltaInk on signed numbers.
 struct HomeConceptFusionView: View {
+    private let onShowAllScans: () -> Void
+    /// Query ownership lives in `HomeTabView`, which also needs these collections for
+    /// Classic. Keeping one result graph avoids maintaining duplicate SwiftData
+    /// queries while Fusion is the selected Home concept.
+    private let finishedWorkouts: [Workout]
+    private let routines: [Routine]
+    private let frequencyGoals: [Goal]
+
     @Environment(AppServices.self) private var services
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.activeSettCharacter) private var activeCharacter
-
-    @Query private var finishedWorkouts: [Workout]
-    @Query private var routines: [Routine]
-    @Query private var frequencyGoals: [Goal]
 
     @State private var isShowingStreak = false
-    /// Non-warmup sets landed this ISO week (WeeklyHardSets) — extracted once per
-    /// appearance / new finish, never derived from SwiftData in `body` (CPU law).
-    @State private var weeklyHardSets = 0
-
+    @State private var isShowingHowPowerWorks = false
     // MARK: Boot state (the single connected reveal)
 
     /// Flips once; glance tiles key their staggered entrance off it.
     @State private var booted = false
-    /// The gold numeral rolls 0 → PL during the boot (numericText odometer).
-    @State private var plShown = 0
     /// Rail draw-on: cyan spine, then the crimson approach, then the ghost dash.
     @State private var cyanTrim: CGFloat = 0
     @State private var crimsonTrim: CGFloat = 0
@@ -61,16 +58,12 @@ struct HomeConceptFusionView: View {
     /// from a detail, or closing Settings must not replay the entrance.
     @MainActor private static var hasBootedThisSession = false
 
-    init() {
-        let finishedFilter = #Predicate<Workout> { $0.endedAt != nil && $0.deletedAt == nil }
-        _finishedWorkouts = Query(filter: finishedFilter,
-                                  sort: [SortDescriptor(\Workout.startedAt, order: .reverse)])
-
-        let routineFilter = #Predicate<Routine> { $0.deletedAt == nil && !$0.isArchived }
-        _routines = Query(filter: routineFilter, sort: [SortDescriptor(\Routine.orderIndex)])
-
-        let goalFilter = #Predicate<Goal> { $0.kindRaw == "frequency" && $0.isActive && $0.deletedAt == nil }
-        _frequencyGoals = Query(filter: goalFilter)
+    init(finishedWorkouts: [Workout], routines: [Routine], frequencyGoals: [Goal],
+         onShowAllScans: @escaping () -> Void) {
+        self.finishedWorkouts = finishedWorkouts
+        self.routines = routines
+        self.frequencyGoals = frequencyGoals
+        self.onShowAllScans = onShowAllScans
     }
 
     /// Streaks and weekly buckets use ISO weeks (Monday start), matching the engines.
@@ -94,19 +87,15 @@ struct HomeConceptFusionView: View {
         }
         .dungeonBackground()
         .onAppear(perform: boot)
-        // Re-extract when a session lands (count bump) and on first mount.
-        .task(id: finishedWorkouts.count) { refreshWeeklySets() }
-        .onChange(of: services.progression.snapshotPowerLevel) { _, newValue in
-            guard booted else { return }
-            if reduceMotion { plShown = newValue }
-            else { withAnimation(.easeOut(duration: 0.5)) { plShown = newValue } }
-        }
         .sheet(isPresented: $isShowingStreak) {
             StreakSheet(state: streakState,
                         mode: services.settings.scheduleMode,
                         scheduledDays: scheduledDayNames,
                         plMultiplier: services.progression.snapshot?.consistencyMultiplier,
                         daysSinceLastWorkout: daysSinceLastWorkout)
+        }
+        .sheet(isPresented: $isShowingHowPowerWorks) {
+            HowPowerWorksView()
         }
     }
 
@@ -115,18 +104,21 @@ struct HomeConceptFusionView: View {
     private var glance: some View {
         VStack(alignment: .leading, spacing: 8) {
             glanceHeader
-            // Two columns, no dead space: the tall POWER tile carries the numeral,
-            // form, week line and hard-set pulse; the right column stacks the
-            // compact STREAK over WEEK. Vexeth holds no tile — he waits on the road.
-            HStack(alignment: .top, spacing: 8) {
+            // Two columns, no dead space: the tall POWER tile gives the production
+            // scanner enough room to keep its 344:236 silhouette. The right column
+            // divides the same height evenly between the two weekly signals. Form
+            // progress already lives in the scanner rail and is not repeated here.
+            HStack(alignment: .top, spacing: 10) {
                 powerTile
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     streakTile
-                    weekTile.frame(height: 56)
+                    weekTile
                 }
-                .frame(width: 132)
+                // Keep just enough room for the seven-day strip while returning
+                // valuable horizontal space to the scanner's protected readout.
+                .frame(width: 124)
             }
-            .frame(height: 150)
+            .frame(height: 216)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
@@ -154,104 +146,40 @@ struct HomeConceptFusionView: View {
     }
 
     private var glanceHeader: some View {
-        HStack(spacing: 8) {
-            Text("SETT // TELEMETRY")
+        HStack(spacing: 0) {
+            Text("SETT")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .kerning(1.5)
                 .foregroundStyle(SettColor.heroCyan.opacity(0.85))
+            Spacer(minLength: 24)
             Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
                     .uppercased())
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .kerning(1.5)
                 .foregroundStyle(SettColor.ash)
-            Spacer(minLength: 0)
         }
         .padding(.trailing, 56) // the concept shell's gear floats top-right
         .frame(minHeight: 36, alignment: .bottomLeading)
         .opacity(booted ? 1 : 0)
         .animation(animatedBoot ? .easeOut(duration: 0.18) : nil, value: booted)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Sett telemetry, \(Date.now.formatted(date: .abbreviated, time: .omitted))")
+        .accessibilityLabel("Sett overview, \(Date.now.formatted(date: .abbreviated, time: .omitted))")
     }
 
     // MARK: POWER tile (the ONE gold element in the band — the rail hangs off it)
 
     private var powerTile: some View {
-        let pl = services.progression.snapshotPowerLevel
-        let form = UserForm.form(forPL: pl)
-        return FusionTile(label: "POWER", index: 0, booted: booted, animated: animatedBoot) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(plShown.formatted())
-                            .font(.system(size: 48, weight: .heavy, design: .rounded).italic())
-                            .monospacedDigit()
-                            .foregroundStyle(Aura.gold)
-                            .contentTransition(.numericText(value: Double(plShown)))
-                            // Hard dark outline, then the static gold bloom (never animated).
-                            .shadow(color: SettColor.etch, radius: 0, x: 1, y: 1)
-                            .shadow(color: SettColor.etch, radius: 0, x: -1, y: 1)
-                            .auraGlow(SettColor.saiyanGold, radius: 6)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                        Text(form.title)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .kerning(1.5)
-                            .foregroundStyle(SettColor.heroCyan)
-                    }
-                    Spacer(minLength: 0)
-                    // The user's own warrior watches over the number — a small identity
-                    // cue on Home, the same avatar the Power tab leads with (form-ringed).
-                    CharacterAvatarView(character: activeCharacter,
-                                        tier: services.progression.userFormTier, size: 34)
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: 4)
-                Text(powerStatusLine(pl: pl))
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .kerning(1)
-                    .monospacedDigit()
-                    .foregroundStyle(powerStatusTint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text("\(weeklyHardSets.formatted()) HARD SET\(weeklyHardSets == 1 ? "" : "S") THIS WK")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .kerning(1)
-                    .monospacedDigit()
-                    .foregroundStyle(SettColor.ash)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.top, 3)
-            }
-            .frame(maxHeight: .infinity, alignment: .topLeading)
+        FusionPowerScannerTile(
+            booted: booted,
+            animated: animatedBoot,
+            isFirstSessionBack: isFirstSessionBack,
+            todaysPLDelta: todaysPLDelta,
+            isRestDay: isRestDay,
+            streakIsAtRisk: streakIsAtRisk,
+            todayIndex: todayIndex
+        ) {
+            isShowingHowPowerWorks = true
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Power level \(pl), \(form.title.capitalized), \(powerStatusLine(pl: pl).lowercased()), \(weeklyHardSets) hard set\(weeklyHardSets == 1 ? "" : "s") this week")
-    }
-
-    /// Week-so-far ΔPL when a session landed this week; otherwise the chase —
-    /// the peak to reclaim, or the distance to the next form. Mirrors Briefing.
-    private func powerStatusLine(pl: Int) -> String {
-        guard pl > 0 else { return "AWAITING FIRST SCAN" }
-        if !trainedDaysThisWeek.isEmpty, let delta = services.progression.plDeltaThisWeek {
-            return "\(delta >= 0 ? "+" : "")\(delta.formatted()) THIS WEEK"
-        }
-        let peak = services.progression.snapshot?.allTimePeakPL ?? pl
-        if peak > pl {
-            return "PEAK \(peak.formatted()) · \((peak - pl).formatted()) TO RECLAIM"
-        }
-        let form = UserForm.form(forPL: pl)
-        let next = UserForm.form(forPL: form.nextPL)
-        return "\((form.nextPL - pl).formatted()) TO \(next.title)"
-    }
-
-    /// The signed week line takes deltaInk (green up, iron down — never alarm red);
-    /// the chase lines stay quiet ash.
-    private var powerStatusTint: Color {
-        if !trainedDaysThisWeek.isEmpty, let delta = services.progression.plDeltaThisWeek {
-            return SettColor.deltaInk(delta)
-        }
-        return SettColor.ash
     }
 
     // MARK: STREAK tile (flame + wk + shields — tap for the rules)
@@ -321,17 +249,32 @@ struct HomeConceptFusionView: View {
 
     private var weekTile: some View {
         FusionTile(label: "WEEK", index: 2, booted: booted, animated: animatedBoot) {
-            HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
+                    ForEach(0 ..< 7, id: \.self) { day in
+                        Text(Self.dayLetters[day])
+                            .font(.system(size: 7, weight: .bold, design: .monospaced))
+                            .foregroundStyle(day == todayIndex
+                                             ? SettColor.heroCyan : SettColor.ash.opacity(0.8))
+                            .frame(width: 10)
+                    }
+                }
                 HStack(spacing: 5) {
                     ForEach(0 ..< 7, id: \.self) { day in
                         dayPip(day)
                     }
                 }
-                Spacer(minLength: 4)
-                FusionScramble("\(trainedDaysThisWeek.count)/\(streakTarget)",
-                               size: 13, color: SettColor.bone,
-                               delay: tileDelay(2), active: booted,
-                               animated: animatedBoot)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("TRAINED")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .kerning(0.8)
+                        .foregroundStyle(SettColor.ash)
+                    Spacer(minLength: 0)
+                    FusionScramble("\(trainedDaysThisWeek.count)/\(streakTarget)",
+                                   size: 13, color: SettColor.bone,
+                                   delay: tileDelay(2), active: booted,
+                                   animated: animatedBoot)
+                }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -364,7 +307,6 @@ struct HomeConceptFusionView: View {
                 // The PAST rides above the seal: the ALL SCANS corner link, then up
                 // to two older medallions, oldest furthest up the fading rail.
                 pastSection(pastRows)
-                    .fusionPop(0.3, active: roadShown, animated: animatedBoot)
                     .padding(.top, 10)
             } else {
                 Color.clear.frame(height: 16)
@@ -390,6 +332,9 @@ struct HomeConceptFusionView: View {
             GeometryReader { geo in
                 rail(in: geo, anchors: anchors, fadesPast: !pastRows.isEmpty)
             }
+            // The preference reader spans the full road; keep its rendering layer
+            // out of the touch map so controls remain the only interactive surface.
+            .allowsHitTesting(false)
         }
     }
 
@@ -484,24 +429,31 @@ struct HomeConceptFusionView: View {
         .padding(.bottom, workouts.isEmpty ? 6 : 10)
     }
 
-    /// The corner link into the full log — a mono chip in cyan (the action voice).
+    /// The original compact visual. The action asks HomeTabView (the actual stack
+    /// owner) to push history, while this road node is only responsible for the tap.
+    /// The invisible 44-point frame keeps the small capsule forgiving.
     private var allScansChip: some View {
-        NavigationLink {
-            HistoryListView()
+        Button {
+            Haptics.light()
+            onShowAllScans()
         } label: {
-            Text("ALL SCANS ›")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .kerning(1.5)
-                .foregroundStyle(SettColor.heroCyan)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(SettColor.card.opacity(0.6), in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(SettColor.cardBorder, lineWidth: 1)
-                }
-                .contentShape(Capsule())
+            ZStack(alignment: .trailing) {
+                Color.clear
+                Text("ALL SCANS ›")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .kerning(1.5)
+                    .foregroundStyle(SettColor.heroCyan)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(SettColor.card.opacity(0.6), in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(SettColor.cardBorder, lineWidth: 1)
+                    }
+            }
+            .frame(width: 112, height: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableSlabStyle(haptic: .light))
+        .buttonStyle(.plain)
         .accessibilityLabel("All scans")
         .accessibilityHint("Opens the full workout history")
     }
@@ -1031,14 +983,12 @@ struct HomeConceptFusionView: View {
     // MARK: - Boot orchestration (ONE connected reveal, once per session)
 
     private func boot() {
-        let pl = services.progression.snapshotPowerLevel
         // Replays (tab return, sheet dismissal, nav pop) and Reduce Motion land
         // everything instantly — the entrance is a first-impression, not a loop.
         if Self.hasBootedThisSession || reduceMotion {
             Self.hasBootedThisSession = true
             booted = true
             roadShown = true
-            plShown = pl
             cyanTrim = 1
             crimsonTrim = 1
             ghostOpacity = 1
@@ -1047,9 +997,9 @@ struct HomeConceptFusionView: View {
         Self.hasBootedThisSession = true
         animatedBoot = true
 
-        // Phase 1 — the glance scans in (~0.35 s): tiles stagger + digits scramble.
+        // Phase 1 — the glance shell scans in (~0.35 s). The isolated scanner tile
+        // decides whether a changed PL warrants its own acquisition ceremony.
         booted = true // tiles animate via their delayed .animation(value:)
-        withAnimation(.easeOut(duration: 0.5).delay(0.1)) { plShown = pl }
 
         // Phase 2 — the rail draws out of the band (~0.45 s), nodes pop as it passes.
         withAnimation(.easeInOut(duration: 0.3).delay(0.32)) { cyanTrim = 1 }
@@ -1078,13 +1028,6 @@ struct HomeConceptFusionView: View {
         return Array(past.dropFirst().prefix(2).reversed())
     }
 
-    /// Extract set samples ONCE per appearance/finish and fold them through the
-    /// shared WeeklyHardSets engine — never a SwiftData walk in `body`.
-    private func refreshWeeklySets() {
-        let samples = SampleExtractor.setSamples(context: modelContext)
-        weeklyHardSets = WeeklyHardSets.total(samples: samples, calendar: Self.isoCalendar)
-    }
-
     /// ΔPL a given workout's day landed vs the previous training day — read from the
     /// in-memory trajectory (never SwiftData relationship walks in `body`).
     private func plDelta(for workout: Workout) -> Int? {
@@ -1109,7 +1052,12 @@ struct HomeConceptFusionView: View {
     }
 
     private var weeklyGoalTarget: Int {
-        frequencyGoals.first?.targetValue ?? 3
+        frequencyGoals
+            .sorted {
+                if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            .first?.targetValue ?? 3
     }
 
     /// The week's real ask — the frequency goal, capped by the weekday schedule.
@@ -1164,6 +1112,29 @@ struct HomeConceptFusionView: View {
         services.settings.scheduleMode == .weekday
             && todaysRoutine == nil
             && !Scheduling.orderedActive(routines).isEmpty
+    }
+
+    /// A week is visibly at risk when every remaining calendar day (including today)
+    /// would be needed to hit the target. Planned rest takes precedence and never nags.
+    private var streakIsAtRisk: Bool {
+        guard !isRestDay, !trainedToday, daysStillNeeded > 0 else { return false }
+        return daysStillNeeded >= max(1, 7 - todayIndex)
+    }
+
+    /// The latest completed workout is today and followed a real seven-day gap. This
+    /// is the first-session-back state, not merely an app opened during an absence.
+    private var isFirstSessionBack: Bool {
+        guard finishedWorkouts.count >= 2,
+              let latest = finishedWorkouts.first,
+              Calendar.current.isDateInToday(latest.startedAt) else { return false }
+        let previous = finishedWorkouts[1]
+        let calendar = Calendar.current
+        let gap = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: previous.startedAt),
+            to: calendar.startOfDay(for: latest.startedAt)
+        ).day ?? 0
+        return gap >= 7
     }
 
     private var daysSinceLastWorkout: Int? {
@@ -1257,6 +1228,236 @@ struct HomeConceptFusionView: View {
             }
             return nil
         }
+    }
+}
+
+// MARK: - Isolated Home scanner
+
+/// Owns every frame of the finite scanner ceremony. Keeping these rapidly-changing
+/// values below the dashboard means seven scramble frames and the LOCK blink update
+/// only this tile; the road, streak engine, routine scheduling, and workout history
+/// no longer rebuild for each frame.
+private struct FusionPowerScannerTile: View {
+    let booted: Bool
+    let animated: Bool
+    let isFirstSessionBack: Bool
+    let todaysPLDelta: Int?
+    let isRestDay: Bool
+    let streakIsAtRisk: Bool
+    let todayIndex: Int
+    let onOpenExplanation: () -> Void
+
+    @Environment(AppServices.self) private var services
+    @Environment(\.activeSettCharacter) private var activeCharacter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
+
+    @State private var displayedPL = 0
+    @State private var readingDelta = 0
+    @State private var acquiring = false
+    @State private var frame = 0
+    @State private var scanComplete = false
+    @State private var lastRequestedPower: Int?
+    @State private var acquisitionTask: Task<Void, Never>?
+
+    var body: some View {
+        let pl = services.progression.snapshot?.powerLevel
+            ?? services.progression.lastViewedPowerLevel
+        let form = UserForm.form(forPL: pl)
+        let nextForm = UserForm.form(forPL: form.nextPL)
+        let previousPL = readingDelta == 0 ? nil : pl - readingDelta
+        let telemetry = ScannerTelemetry.home(currentPL: pl, previousPL: previousPL)
+        let percent = Int((form.progress(pl) * 100).rounded())
+        let previousScanDescription = previousPL.map { "Previous scan \($0)." }
+            ?? "No previous scan marker is available."
+        let transitionDescription = switch telemetry.transition {
+        case .none: ""
+        case .ascended: " Advanced into this Form; the rail restarted at its leading edge."
+        case .recalibrated: " Recalibrated into this Form; the prior Form is marked at the trailing edge."
+        }
+
+        Button(action: onOpenExplanation) {
+            FusionTile(label: "SCOUTER · \(activeCharacter.rawValue.uppercased())",
+                       labelTint: SettColor.heroCyan.opacity(0.85),
+                       index: 0, booted: booted, animated: animated) {
+                VStack(alignment: .leading, spacing: 6) {
+                    GeometryReader { geometry in
+                        ZStack {
+                            HomeScouterLens(
+                                skin: ScouterSkin.skin(for: activeCharacter),
+                                telemetry: telemetry,
+                                acquiring: acquiring,
+                                scanComplete: scanComplete
+                            )
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .id(activeCharacter)
+
+                            HStack(alignment: .center, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(scannedPowerText)
+                                        .font(.system(size: 32, weight: .heavy,
+                                                      design: .rounded).italic())
+                                        .monospacedDigit()
+                                        .foregroundStyle(Aura.gold)
+                                        .shadow(color: SettColor.etch, radius: 0, x: 1, y: 1)
+                                        .shadow(color: SettColor.etch, radius: 0, x: -1, y: 1)
+                                        .auraGlow(SettColor.saiyanGold, radius: 5)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.46)
+                                    Text(form.title)
+                                        .font(.system(size: 8, weight: .bold,
+                                                      design: .monospaced))
+                                        .kerning(1.3)
+                                        .foregroundStyle(SettColor.heroCyan)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                CharacterAvatarView(character: activeCharacter, tier: .base, size: 34)
+                                    .shadow(color: SettColor.heroCyan.opacity(0.3), radius: 4)
+                                    .id(activeCharacter)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(width: geometry.size.width * 300 / 344,
+                                   height: geometry.size.height * 150 / 236)
+                            .position(x: geometry.size.width / 2,
+                                      y: geometry.size.height / 2)
+                        }
+                    }
+                    .aspectRatio(344.0 / 236.0, contentMode: .fit)
+
+                    Text(homePatronLine)
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(SettColor.bone.opacity(0.94))
+                        .lineLimit(2)
+                        .lineSpacing(1)
+                        .minimumScaleFactor(0.82)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "Scouter reading. Power level \(pl), \(form.title.capitalized), "
+            + "\(percent) percent toward \(nextForm.title.capitalized). "
+            + "\(previousScanDescription)\(transitionDescription) \(homePatronLine)"
+        )
+        .accessibilityHint("Shows how the power level and scanner rail work")
+        .onAppear { synchronize(delayMilliseconds: animated ? 140 : 0) }
+        .onChange(of: booted) { _, isBooted in
+            if isBooted { synchronize(delayMilliseconds: animated ? 140 : 0) }
+        }
+        .onChange(of: services.progression.snapshot?.powerLevel) { _, _ in
+            synchronize()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, tabIsActive { synchronize() }
+            else { stopAcquisition() }
+        }
+        .onChange(of: tabIsActive) { _, isActive in
+            if isActive { synchronize() }
+            else { stopAcquisition() }
+        }
+        .onDisappear(perform: stopAcquisition)
+    }
+
+    private var scannedPowerText: String {
+        let text = displayedPL.formatted()
+        guard acquiring else { return text }
+        var seed = activeCharacter.rawValue.utf8.reduce(UInt64(displayedPL + frame + 1)) {
+            ($0 ^ UInt64($1)) &* 1_099_511_628_211
+        }
+        return String(text.map { character in
+            guard character.isNumber else { return character }
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Character(String((seed >> 33) % 10))
+        })
+    }
+
+    private var readingContext: HomeReadingContext {
+        if isFirstSessionBack { return .firstSessionBack }
+        if readingDelta > 0 || (readingDelta == 0 && (todaysPLDelta ?? 0) > 0) { return .climbed }
+        if readingDelta < 0 || (readingDelta == 0 && (todaysPLDelta ?? 0) < 0) { return .slipped }
+        if isRestDay { return .restDay }
+        if streakIsAtRisk { return .streakAtRisk }
+        return .steady
+    }
+
+    private var homePatronLine: String {
+        MotivationQuotes.homeLine(
+            for: readingContext,
+            patron: activeCharacter,
+            seed: services.progression.snapshotPowerLevel + todayIndex * 31
+        )
+    }
+
+    private func synchronize(delayMilliseconds: Int = 0) {
+        let livePL = services.progression.snapshot?.powerLevel
+            ?? services.progression.lastViewedPowerLevel
+        displayedPL = livePL
+        guard booted, services.progression.snapshot != nil else { return }
+
+        let lastViewed = services.progression.lastViewedPowerLevel
+        readingDelta = livePL - lastViewed
+        guard livePL != lastViewed else {
+            acquisitionTask?.cancel()
+            acquisitionTask = nil
+            lastRequestedPower = livePL
+            acquiring = false
+            scanComplete = false
+            return
+        }
+        guard lastRequestedPower != livePL || acquisitionTask == nil else { return }
+        lastRequestedPower = livePL
+
+        guard scenePhase == .active,
+              tabIsActive,
+              !reduceMotion,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            acquiring = false
+            scanComplete = false
+            services.progression.markPowerLevelViewed()
+            return
+        }
+
+        acquisitionTask?.cancel()
+        acquiring = true
+        scanComplete = false
+        frame = 0
+        acquisitionTask = Task { @MainActor in
+            if delayMilliseconds > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+                guard !Task.isCancelled else { return }
+            }
+            for nextFrame in 1 ... 7 {
+                try? await Task.sleep(for: .milliseconds(70))
+                guard !Task.isCancelled else { return }
+                frame = nextFrame
+            }
+            acquiring = false
+            services.progression.markPowerLevelViewed()
+            Haptics.light()
+
+            for visible in [true, false, true] {
+                scanComplete = visible
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+            }
+            try? await Task.sleep(for: .milliseconds(320))
+            guard !Task.isCancelled else { return }
+            scanComplete = false
+            acquisitionTask = nil
+        }
+    }
+
+    private func stopAcquisition() {
+        acquisitionTask?.cancel()
+        acquisitionTask = nil
+        lastRequestedPower = nil
+        acquiring = false
+        scanComplete = false
     }
 }
 
@@ -1430,15 +1631,11 @@ private struct FusionRailSegment: Shape {
     }
 }
 
-/// TODAY's marker — the pulsing ki node on the line. A soft halo breathes via a
-/// small scale/opacity loop (30 pt layer — cheap, per the CPU law); the core dot
-/// and ring stay still so the station never blurs. Sealed swaps the pulse for a
-/// solid, quiet stamp. Reduce Motion holds a fixed mid-breath halo.
+/// TODAY's marker on the line. The halo is deliberately static: this node stays
+/// mounted for the lifetime of Home, so an idle loop would keep rendering forever.
+/// Sealed swaps the halo for a solid, quiet stamp.
 private struct FusionKiNodeMarker: View {
     var sealed: Bool
-
-    @State private var breathing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -1446,8 +1643,8 @@ private struct FusionKiNodeMarker: View {
                 Circle()
                     .fill(SettColor.heroCyan.opacity(0.2))
                     .frame(width: 30, height: 30)
-                    .scaleEffect(reduceMotion ? 1.05 : (breathing ? 1.25 : 0.9))
-                    .opacity(reduceMotion ? 0.7 : (breathing ? 0.4 : 0.95))
+                    .scaleEffect(1.05)
+                    .opacity(0.7)
             }
             Circle()
                 .strokeBorder(SettColor.heroCyan.opacity(sealed ? 0.5 : 0.85), lineWidth: 1.5)
@@ -1458,12 +1655,6 @@ private struct FusionKiNodeMarker: View {
                 .shadow(color: SettColor.heroCyan.opacity(0.8), radius: 4)
         }
         .frame(width: 32, height: 32)
-        .onAppear {
-            guard !sealed, !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                breathing = true
-            }
-        }
         .accessibilityHidden(true)
     }
 }

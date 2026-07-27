@@ -16,7 +16,7 @@ public final class AppServices {
     public init(container: ModelContainer) {
         self.container = container
         let settings = UserSettingsStore()
-        let progression = ProgressionStore()
+        let progression = ProgressionStore(settings: settings)
         self.settings = settings
         self.progression = progression
         self.session = WorkoutSessionStore(container: container, settings: settings, progression: progression)
@@ -119,6 +119,17 @@ extension AppServices {
 @MainActor
 @Observable
 public final class UserSettingsStore {
+    private static let trackedMusclesKey = "sett.volume.trackedMuscles"
+    private static let untrackedSinceKey = "sett.volume.untrackedSince"
+
+    /// The user-owned list of muscle groups that shapes volume tracking and
+    /// completeness badges. Mutations go through `setMuscle(_:tracked:)` so the
+    /// six-group + push/pull/lower guard cannot be bypassed by UI callers.
+    public private(set) var trackedMuscleGroups: Set<Muscle>
+    /// When each currently-untracked group was removed. Badge evaluation uses this
+    /// to enforce the four-week stability gate before narrowing coverage.
+    public private(set) var muscleUntrackedSince: [Muscle: Date]
+
     public var unit: WeightUnit {
         didSet { UserDefaults.standard.set(unit.rawValue, forKey: "sett.unit") }
     }
@@ -171,6 +182,19 @@ public final class UserSettingsStore {
 
     public init() {
         let defaults = UserDefaults.standard
+        let storedMuscles = defaults.stringArray(forKey: Self.trackedMusclesKey)?
+            .compactMap(Muscle.init(rawValue:)) ?? []
+        let proposed = Set(storedMuscles).intersection(Muscle.volumeGroups)
+        let resolvedTracked = Self.trackingValidationMessage(for: proposed) == nil
+            ? proposed
+            : Set(Muscle.volumeGroups)
+        self.trackedMuscleGroups = resolvedTracked
+        let storedDates = defaults.dictionary(forKey: Self.untrackedSinceKey) as? [String: Double] ?? [:]
+        self.muscleUntrackedSince = Dictionary(uniqueKeysWithValues: storedDates.compactMap { raw, seconds in
+            guard let muscle = Muscle(rawValue: raw), Muscle.volumeGroups.contains(muscle),
+                  !resolvedTracked.contains(muscle) else { return nil }
+            return (muscle, Date(timeIntervalSince1970: seconds))
+        })
         let unit = WeightUnit(rawValue: defaults.string(forKey: "sett.unit") ?? "") ?? .lb
         self.unit = unit
         let increment = defaults.integer(forKey: "sett.incrementGrams")
@@ -185,6 +209,53 @@ public final class UserSettingsStore {
         self.scheduleMode = ScheduleMode(rawValue: defaults.string(forKey: "sett.scheduleMode") ?? "") ?? .weekday
         self.rotationIndex = defaults.integer(forKey: "sett.rotationIndex")
         self.rotationRoutineID = defaults.string(forKey: "sett.rotationRoutineID")
+    }
+
+    /// Add or remove one of the ten evidence-backed volume groups. Returns a short
+    /// explanation when a removal would violate the catalog's honesty floor.
+    @discardableResult
+    public func setMuscle(_ muscle: Muscle, tracked: Bool, at date: Date = .now) -> String? {
+        guard Muscle.volumeGroups.contains(muscle) else { return "Only volume landmark groups can be tracked." }
+        var next = trackedMuscleGroups
+        if tracked { next.insert(muscle) } else { next.remove(muscle) }
+        if let message = Self.trackingValidationMessage(for: next) { return message }
+
+        trackedMuscleGroups = next
+        if tracked {
+            muscleUntrackedSince.removeValue(forKey: muscle)
+        } else if muscleUntrackedSince[muscle] == nil {
+            muscleUntrackedSince[muscle] = date
+        }
+        persistMuscleTracking()
+        return nil
+    }
+
+    public func canStopTracking(_ muscle: Muscle) -> Bool {
+        var next = trackedMuscleGroups
+        next.remove(muscle)
+        return Self.trackingValidationMessage(for: next) == nil
+    }
+
+    /// The catalog floor: at least six groups, including one push, one pull and one
+    /// lower-body group. Core is intentionally neutral and can be kept or removed.
+    public static func trackingValidationMessage(for groups: Set<Muscle>) -> String? {
+        guard groups.count >= 6 else { return "Keep at least six muscle groups." }
+        let push: Set<Muscle> = [.chest, .shoulders, .triceps]
+        let pull: Set<Muscle> = [.back, .biceps]
+        let lower = Muscle.lowerBody.intersection(Muscle.volumeGroups)
+        guard !groups.isDisjoint(with: push) else { return "Keep at least one push group." }
+        guard !groups.isDisjoint(with: pull) else { return "Keep at least one pull group." }
+        guard !groups.isDisjoint(with: lower) else { return "Keep at least one lower-body group." }
+        return nil
+    }
+
+    private func persistMuscleTracking() {
+        let ordered = Muscle.volumeGroups.filter(trackedMuscleGroups.contains).map(\.rawValue)
+        UserDefaults.standard.set(ordered, forKey: Self.trackedMusclesKey)
+        let dates = Dictionary(uniqueKeysWithValues: muscleUntrackedSince.map {
+            ($0.key.rawValue, $0.value.timeIntervalSince1970)
+        })
+        UserDefaults.standard.set(dates, forKey: Self.untrackedSinceKey)
     }
 
     public func displayWeight(_ grams: Int) -> String {

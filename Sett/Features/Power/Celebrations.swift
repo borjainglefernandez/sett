@@ -1,16 +1,14 @@
 import SwiftUI
+import Combine
 import SettCore
 
 // MARK: - BreathingAura
 
-/// The slow "idle aura" behind character art: a blurred aura-gradient circle
-/// breathing between 1.0↔1.06 scale and 0.5↔0.7 opacity on a 3 s ease loop.
-/// Static (no animation) under Reduce Motion.
+/// The soft idle aura behind character art. It deliberately holds still: this view
+/// can appear several times on Power, and perpetual blur animations keep SwiftUI's
+/// render loop alive even while the user is trying to scroll.
 struct BreathingAura: View {
     let gradient: LinearGradient
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isBreathing = false
 
     init(gradient: LinearGradient = Aura.cyan) {
         self.gradient = gradient
@@ -20,14 +18,8 @@ struct BreathingAura: View {
         Circle()
             .fill(gradient)
             .blur(radius: 20)
-            .scaleEffect(reduceMotion ? 1.0 : (isBreathing ? 1.06 : 1.0))
-            .opacity(reduceMotion ? 0.6 : (isBreathing ? 0.7 : 0.5))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 3).repeatForever(autoreverses: true)) {
-                    isBreathing = true
-                }
-            }
+            .scaleEffect(1.03)
+            .opacity(0.6)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -42,7 +34,10 @@ struct AuraBurstView: View {
     let gold: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.settTabIsActive) private var tabIsActive
     @State private var startDate: Date = .now
+    @State private var lowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// Flips true once the burst is spent so the driving TimelineView unmounts (below).
     @State private var finished = false
 
@@ -63,36 +58,51 @@ struct AuraBurstView: View {
         // burst left in the view tree pins a CPU core the entire time its surface is visible.
         // Self-terminating here means every call site is safe by construction — no one has to
         // remember to gate or remove the burst (this class of bug bit the app repeatedly).
-        if reduceMotion || finished {
-            Color.clear
-                .allowsHitTesting(false)
-        } else {
-            TimelineView(.animation) { timeline in
-                Canvas { context, size in
-                    let elapsed = timeline.date.timeIntervalSince(startDate)
-                    guard elapsed >= 0, elapsed <= Self.duration else { return }
-                    let progress = elapsed / Self.duration
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let color = gold ? SettColor.saiyanGold : SettColor.heroCyan
-                    for particle in particles {
-                        let distance = particle.speed * elapsed
-                        let drop = 0.5 * Self.gravity * elapsed * elapsed
-                        let x = center.x + CGFloat(cos(particle.angle) * distance)
-                        let y = center.y + CGFloat(sin(particle.angle) * distance + drop)
-                        let diameter = CGFloat(particle.diameter)
-                        let rect = CGRect(x: x - diameter / 2, y: y - diameter / 2,
-                                          width: diameter, height: diameter)
-                        context.opacity = 1 - progress
-                        context.fill(Path(ellipseIn: rect), with: .color(color))
+        Group {
+            if reduceMotion || lowPowerModeEnabled || scenePhase != .active
+                || !tabIsActive || finished {
+                Color.clear
+                    .allowsHitTesting(false)
+            } else {
+                TimelineView(.animation) { timeline in
+                    Canvas { context, size in
+                        let elapsed = timeline.date.timeIntervalSince(startDate)
+                        guard elapsed >= 0, elapsed <= Self.duration else { return }
+                        let progress = elapsed / Self.duration
+                        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                        let color = gold ? SettColor.saiyanGold : SettColor.heroCyan
+                        for particle in particles {
+                            let distance = particle.speed * elapsed
+                            let drop = 0.5 * Self.gravity * elapsed * elapsed
+                            let x = center.x + CGFloat(cos(particle.angle) * distance)
+                            let y = center.y + CGFloat(sin(particle.angle) * distance + drop)
+                            let diameter = CGFloat(particle.diameter)
+                            let rect = CGRect(x: x - diameter / 2, y: y - diameter / 2,
+                                              width: diameter, height: diameter)
+                            context.opacity = 1 - progress
+                            context.fill(Path(ellipseIn: rect), with: .color(color))
+                        }
                     }
                 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .task {
+                    try? await Task.sleep(for: .seconds(Self.duration + 0.15))
+                    finished = true
+                }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .task {
-                try? await Task.sleep(for: .seconds(Self.duration + 0.15))
-                finished = true
-            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { finished = true }
+        }
+        .onChange(of: tabIsActive) { _, active in
+            if !active { finished = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .NSProcessInfoPowerStateDidChange
+        )) { _ in
+            lowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+            if lowPowerModeEnabled { finished = true }
         }
     }
 

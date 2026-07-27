@@ -16,6 +16,7 @@ struct HowPowerWorksView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     powerLevelCard
+                    scannerRailCard
                     whatCountsCard
                     formsCard
                     surgeCard
@@ -59,6 +60,21 @@ struct HowPowerWorksView: View {
                 training. Take a long break and it slips; come back and it builds \
                 again fast.
                 """)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settCard()
+    }
+
+    // MARK: The functional scanner rail
+
+    private var scannerRailCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Reading the scanner rail", systemImage: "ruler")
+                .font(.headline)
+            bullet("Filled segments are the live reading. Every patron draws them differently, but the measurement never changes.")
+            bullet("During a workout, the fill is your current output as a percentage of the displayed ceiling. The bone marker is last session; a full rail means you reached the ceiling, while PEAK calls out anything beyond it.")
+            bullet("On Home, the cyan fill is progress through your current Form, the bone marker is your previous scan, and a full rail reaches the next Form.")
+            footnote("BASE means there is no trustworthy ceiling yet, so the scanner calibrates instead of showing a made-up partial bar. Crossing a Form resets the Home scale explicitly.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .settCard()

@@ -5,10 +5,11 @@ import SettCore
 
 /// Tab 3 — all numbers. The W/M/Y period control is the single source of truth;
 /// every card animates data changes with `.snappy`. Set samples are extracted
-/// once per appearance and reused across period switches (recompute is cheap).
+/// once by the progression reconciliation and reused across tabs/period switches.
 struct ProgressTabView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.settTabIsActive) private var tabIsActive
 
     @Query private var goals: [Goal]
     @Query private var insights: [AIInsight]
@@ -48,6 +49,8 @@ struct ProgressTabView: View {
     @State private var exerciseNames: [UUID: String] = [:]
     /// Cold load stays instant; only re-appearances animate the refreshed numbers in.
     @State private var hasLoadedOnce = false
+    @State private var isVisible = false
+    @State private var loadedSnapshotRevision: UInt64 = 0
 
     /// Buckets and streaks use ISO weeks (Monday start), matching the engines.
     private static let isoCalendar: Calendar = {
@@ -61,7 +64,7 @@ struct ProgressTabView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     sectionChips
                     // The W/M/Y control belongs only to the bucketed cards — showing it
                     // above Power/PRs/Weight/Goals/Insights would just be a dead knob.
@@ -80,7 +83,20 @@ struct ProgressTabView: View {
             .dungeonBackground()
             .navigationTitle("Progress")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear(perform: reload)
+            .onAppear {
+                isVisible = tabIsActive
+                if tabIsActive { reload() }
+            }
+            .onDisappear { isVisible = false }
+            .onChange(of: tabIsActive) { _, active in
+                isVisible = active
+                if active { reload() }
+            }
+            .onChange(of: services.progression.snapshotRevision) { _, revision in
+                guard isVisible, tabIsActive,
+                      revision != loadedSnapshotRevision else { return }
+                reload()
+            }
             #if DEBUG
             // QA: jump straight to a section / period (e.g. the volume card at month).
             .onAppear {
@@ -298,7 +314,7 @@ struct ProgressTabView: View {
         .settCard()
     }
 
-    // MARK: Data (extracted once per appearance, reused across period switches)
+    // MARK: Data (one reconciled snapshot, reused across period switches)
 
     private func reload() {
         if hasLoadedOnce && !reduceMotion {
@@ -310,19 +326,40 @@ struct ProgressTabView: View {
     }
 
     private func applySamples() {
-        // Progress can be the first tab shown (deep link / debug) — recompute so
-        // the PL trajectory is populated even if Home/Power haven't run their .task.
-        services.progression.recompute(context: modelContext)
-        setSamples = SampleExtractor.setSamples(context: modelContext)
-        workoutSamples = SampleExtractor.workoutSamples(context: modelContext)
-
-        var names: [UUID: String] = [:]
-        let workoutExercises = (try? modelContext.fetch(FetchDescriptor<WorkoutExercise>())) ?? []
-        for workoutExercise in workoutExercises where workoutExercise.deletedAt == nil {
-            names[workoutExercise.exerciseID] = workoutExercise.exerciseNameSnapshot
+        // Progress can be the first tab shown (deep link / debug), but the normal
+        // launch path already reconciled. Reuse that exact input snapshot instead of
+        // making three more complete passes through Workout relationships.
+        services.progression.recomputeIfNeeded(context: modelContext)
+        let resolvedSets: [SetSample]
+        let resolvedWorkouts: [WorkoutSample]
+        if let snapshot = services.progression.snapshot {
+            resolvedSets = snapshot.setSamples
+            resolvedWorkouts = snapshot.workoutSamples
+        } else {
+            // A malformed/missing progression config must not take ordinary workout
+            // charts down with it. This is an error-path fallback, not the hot path.
+            let history = SampleExtractor.historySamples(context: modelContext)
+            resolvedSets = history.sets
+            resolvedWorkouts = history.workouts
         }
-        for exercise in exercises {
-            names[exercise.id] = exercise.name
+        setSamples = resolvedSets
+        workoutSamples = resolvedWorkouts
+        loadedSnapshotRevision = services.progression.snapshotRevision
+
+        // The live catalog covers the common case. Only histories containing an
+        // exercise no longer in that catalog pay for the denormalized-history fetch.
+        var names = Dictionary(exercises.map { ($0.id, $0.name) },
+                               uniquingKeysWith: { _, newest in newest })
+        let missingIDs = Set(resolvedSets.map(\.exerciseID)).subtracting(names.keys)
+        if !missingIDs.isEmpty {
+            let workoutExercises = (try? modelContext.fetch(
+                FetchDescriptor<WorkoutExercise>()
+            )) ?? []
+            for workoutExercise in workoutExercises
+            where workoutExercise.deletedAt == nil
+                && missingIDs.contains(workoutExercise.exerciseID) {
+                names[workoutExercise.exerciseID] = workoutExercise.exerciseNameSnapshot
+            }
         }
         exerciseNames = names
 

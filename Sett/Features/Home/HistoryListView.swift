@@ -2,13 +2,101 @@ import SwiftUI
 import SwiftData
 import SettCore
 
+private struct HistoryWorkoutMetrics: Sendable {
+    var volume = 0
+    var sets = 0
+    var reps = 0
+    var topE1RM = 0
+}
+
+private struct HistoryAnalysis: Sendable {
+    var metrics: [UUID: HistoryWorkoutMetrics] = [:]
+    var prWorkoutIDs: Set<UUID> = []
+    var netByWorkout: [UUID: NetSummary] = [:]
+}
+
+/// One chronological, indexed pass replaces one `workoutNet` full-history scan per
+/// row. It also derives row metrics and PR markers from the same Sendable samples, so
+/// All Scans publishes one analysis snapshot after the main actor extracts data once.
+private func analyzeHistory(samples: [SetSample], eligibleWorkoutIDs: Set<UUID>) -> HistoryAnalysis {
+    struct ExerciseTotals {
+        var reps = 0
+        var volume = 0
+        var bestE1RM = 0
+    }
+    struct SessionTotals {
+        var startedAt = Date.distantFuture
+        var byExercise: [UUID: ExerciseTotals] = [:]
+    }
+
+    var result = HistoryAnalysis()
+    var sessions: [UUID: SessionTotals] = [:]
+
+    for sample in samples where !sample.isWarmup {
+        var metrics = result.metrics[sample.workoutID] ?? HistoryWorkoutMetrics()
+        let e1RM = ProgressEngine.e1RMGrams(weightGrams: sample.weightGrams,
+                                            reps: sample.reps)
+        metrics.volume += sample.weightGrams * sample.reps
+        metrics.sets += 1
+        metrics.reps += sample.reps
+        metrics.topE1RM = max(metrics.topE1RM, e1RM)
+        result.metrics[sample.workoutID] = metrics
+
+        guard !sample.isCasual else { continue }
+        var session = sessions[sample.workoutID] ?? SessionTotals()
+        session.startedAt = min(session.startedAt, sample.completedAt)
+        var exercise = session.byExercise[sample.exerciseID] ?? ExerciseTotals()
+        exercise.reps += sample.reps
+        exercise.volume += sample.weightGrams * sample.reps
+        exercise.bestE1RM = max(exercise.bestE1RM, e1RM)
+        session.byExercise[sample.exerciseID] = exercise
+        sessions[sample.workoutID] = session
+    }
+
+    var priorByExercise: [UUID: ExerciseTotals] = [:]
+    for workoutID in eligibleWorkoutIDs {
+        result.netByWorkout[workoutID] = NetSummary(reps: 0, volumeGrams: 0,
+                                                    isNew: false)
+    }
+    for (workoutID, session) in sessions.sorted(by: {
+        if $0.value.startedAt != $1.value.startedAt {
+            return $0.value.startedAt < $1.value.startedAt
+        }
+        return $0.key.uuidString < $1.key.uuidString
+    }) {
+        var netReps = 0
+        var netVolume = 0
+        var allNew = !session.byExercise.isEmpty
+        for (exerciseID, current) in session.byExercise {
+            netReps += current.reps
+            netVolume += current.volume
+            if let prior = priorByExercise[exerciseID] {
+                allNew = false
+                netReps -= prior.reps
+                netVolume -= prior.volume
+                if current.bestE1RM > prior.bestE1RM {
+                    result.prWorkoutIDs.insert(workoutID)
+                }
+                priorByExercise[exerciseID] = ExerciseTotals(
+                    reps: current.reps,
+                    volume: current.volume,
+                    bestE1RM: max(prior.bestE1RM, current.bestE1RM))
+            } else {
+                priorByExercise[exerciseID] = current
+            }
+        }
+        result.netByWorkout[workoutID] = NetSummary(
+            reps: netReps, volumeGrams: netVolume, isNew: allNew)
+    }
+    return result
+}
+
 /// "All Workouts" — the month-grouped history log (design-ux §2).
 /// Rows: title, date, duration, half-star rating, net chip vs previous
 /// same-exercise sessions, badge count. Sort by date/rating/duration; swipe to
 /// soft-delete.
 struct HistoryListView: View {
     @Environment(AppServices.self) private var services
-    @Environment(\.modelContext) private var modelContext
 
     @Query private var workouts: [Workout]
     @Query private var badgeAwards: [BadgeAward]
@@ -42,29 +130,65 @@ struct HistoryListView: View {
     @State private var ascending = false
     @State private var filter: QuickFilter = .all
     @State private var searchText = ""
-    /// Extracted once per appearance/delete; workoutNet is pure over these.
-    @State private var samples: [SetSample] = []
 
+    /// Immutable scalar values for List rendering. Rendering directly from 79+
+    /// observed SwiftData models made SwiftUI repeatedly tear down and rebuild every
+    /// row's observation graph during a navigation push. The query remains the source
+    /// of truth, but the visible list reads this one-shot value snapshot.
+    private struct HistoryRow: Identifiable, Sendable {
+        let id: UUID
+        let title: String
+        let startedAt: Date
+        let durationSeconds: Int
+        let ratingHalfStars: Int?
+        let isCasual: Bool
+        let phase: TrainingPhase
+        let gymName: String?
+    }
+
+    /// Scalar-only task identities. A count-based identity misses edits that keep the
+    /// number of rows unchanged (rating/title/date changes and award reassignment),
+    /// while hashing relationships here would put SwiftData faults back on the render
+    /// path. These stamps contain only stored scalar fields relevant to this screen.
+    private struct WorkoutRefreshStamp: Hashable {
+        let id: UUID
+        let title: String
+        let startedAt: Date
+        let endedAt: Date?
+        let pausedSeconds: Int
+        let ratingHalfStars: Int?
+        let isCasual: Bool
+        let phaseRaw: String?
+        let gymName: String?
+        let bodyweightGrams: Int?
+        let updatedAt: Date
+    }
+
+    private struct BadgeRefreshStamp: Hashable {
+        let id: UUID
+        let workoutID: UUID?
+        let updatedAt: Date
+    }
+
+    @State private var rowSnapshots: [HistoryRow] = []
+    /// Extracted once per appearance/delete; workoutNet is pure over these.
     /// Per-workout volume/sets/reps/top-e1RM, traversed ONCE (refreshMetrics) rather than
     /// re-summed over every workout's orderedExercises → orderedSets on each render — that
     /// per-frame relationship walk (via the tonnage total + metric sorts) pinned a CPU core
     /// when a navigation push kept this list re-rendering. Finished workouts are immutable.
-    private struct WorkoutMetrics { var volume = 0; var sets = 0; var reps = 0; var topE1RM = 0 }
-    @State private var metrics: [UUID: WorkoutMetrics] = [:]
+    @State private var analysis = HistoryAnalysis()
 
     /// Workouts that set an all-time e1RM record on at least one exercise — the gold
     /// crown signal. Same effective-load e1RM the engine/exercise-detail crown uses,
     /// derived from `samples` (see refreshPRWorkouts). Precomputed ONCE per refresh —
     /// never re-walked in `body` — so a record can lead the net chips without a
     /// per-render scan pinning the CPU (the metrics-cache tenet above).
-    @State private var prWorkoutIDs: Set<UUID> = []
     /// Per-workout net-vs-previous, precomputed ONCE per refresh. Computing
     /// `ProgressEngine.workoutNet` inline in `row(_:)` walked the ENTIRE sample
     /// history per row per render — during a detail push SwiftUI re-evaluates the
     /// list repeatedly, and ~90 rows × thousands of samples × repeated passes
     /// pinned the main thread at 100% (the "All Workouts freezes" bug, round two —
     /// same trap e3103ea's metrics cache closed for volume/sets/reps).
-    @State private var netByWorkout: [UUID: NetSummary] = [:]
     /// The tapped row — drives the item-based push (see row(_:) for why).
     @State private var selectedWorkout: Workout?
     /// Per-workout badge tally, precomputed ONCE per refresh. `badgeCounts` used to be
@@ -80,9 +204,10 @@ struct HistoryListView: View {
     @State private var rowIcons: [UUID: RowIcon] = [:]
 
     var body: some View {
-        List {
+        let displayed = displayedWorkouts
+        return List {
             if sort == .date {
-                ForEach(monthGroups, id: \.key) { group in
+                ForEach(monthGroups(for: displayed), id: \.key) { group in
                     Section {
                         ForEach(group.workouts) { workout in
                             row(workout)
@@ -101,7 +226,7 @@ struct HistoryListView: View {
                 }
             } else {
                 Section {
-                    ForEach(displayedWorkouts) { workout in
+                    ForEach(displayed) { workout in
                         row(workout)
                     }
                 }
@@ -114,15 +239,19 @@ struct HistoryListView: View {
         .animation(.snappy, value: sort)
         .animation(.snappy, value: ascending)
         .dungeonBackground()
-        .safeAreaInset(edge: .top, spacing: 0) { filterBar }
+        .safeAreaInset(edge: .top, spacing: 0) { filterBar(displayed) }
         .overlay {
             if workouts.isEmpty {
                 EmptyChamber(title: "No workouts yet",
                              message: "Your history writes itself.")
-            } else if displayedWorkouts.isEmpty && !searchText.isEmpty {
+            } else if rowSnapshots.isEmpty {
+                ProgressView("Loading scans…")
+                    .tint(SettColor.heroCyan)
+                    .foregroundStyle(SettColor.ash)
+            } else if displayed.isEmpty && !searchText.isEmpty {
                 EmptyChamber(title: "No match",
                              message: "No workout named \u{201C}\(searchText)\u{201D}.")
-            } else if displayedWorkouts.isEmpty {
+            } else if displayed.isEmpty {
                 EmptyChamber(title: "No workouts match",
                              message: "No sessions fit this filter.",
                              actionLabel: "Show all") { select(.all) }
@@ -136,25 +265,41 @@ struct HistoryListView: View {
         .navigationTitle("All Workouts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { sortMenu }
-        .task { refreshSamples() }
+        .task(id: workoutRefreshStamps) {
+            // Publish lightweight rows first. The full comparison pass is deliberately
+            // delayed until after the push animation.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            refreshRowSnapshots()
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            await refreshSamples()
+        }
+        .task(id: badgeRefreshStamps) {
+            // Badge changes do not need to restart the history-wide net calculation.
+            // Rebuild their scalar tally independently and publish it once.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            refreshBadgeCounts()
+        }
     }
 
     // MARK: Sorting & grouping
 
-    private var displayedWorkouts: [Workout] {
-        var result = workouts
+    private var displayedWorkouts: [HistoryRow] {
+        var result = rowSnapshots
         if !searchText.isEmpty {
             result = result.filter { $0.title.localizedStandardContains(searchText) }
         }
         switch filter {
         case .all: break
         case .rated: result = result.filter { ($0.ratingHalfStars ?? 0) > 0 }
-        case .prs: result = result.filter { (badgeCountByWorkout[$0.id] ?? 0) > 0 }
+        case .prs: result = result.filter { analysis.prWorkoutIDs.contains($0.id) }
         case .casual: result = result.filter(\.isCasual)
-        case .gym(let name): result = result.filter { $0.gymNameSnapshot == name }
+        case .gym(let name): result = result.filter { $0.gymName == name }
         }
         // A metric to rank by; date uses startedAt directly.
-        let ranked: [Workout]
+        let ranked: [HistoryRow]
         switch sort {
         case .date:     ranked = result.sorted { $0.startedAt > $1.startedAt }
         case .rating:   ranked = result.sorted { ($0.ratingHalfStars ?? -1) > ($1.ratingHalfStars ?? -1) }
@@ -169,49 +314,25 @@ struct HistoryListView: View {
 
     /// Distinct gyms present in history — one filter chip each.
     private var presentGyms: [String] {
-        Array(Set(workouts.compactMap(\.gymNameSnapshot))).sorted()
+        Array(Set(rowSnapshots.compactMap(\.gymName))).sorted()
     }
 
     // MARK: Per-workout metrics — read from the `metrics` cache (never the DB, per render)
 
-    private func workoutVolumeGrams(_ w: Workout) -> Int { metrics[w.id]?.volume ?? 0 }
-    private func workoutSetCount(_ w: Workout) -> Int { metrics[w.id]?.sets ?? 0 }
-    private func workoutRepCount(_ w: Workout) -> Int { metrics[w.id]?.reps ?? 0 }
-    private func workoutTopE1RM(_ w: Workout) -> Int { metrics[w.id]?.topE1RM ?? 0 }
+    private func workoutVolumeGrams(_ w: HistoryRow) -> Int { analysis.metrics[w.id]?.volume ?? 0 }
+    private func workoutSetCount(_ w: HistoryRow) -> Int { analysis.metrics[w.id]?.sets ?? 0 }
+    private func workoutRepCount(_ w: HistoryRow) -> Int { analysis.metrics[w.id]?.reps ?? 0 }
+    private func workoutTopE1RM(_ w: HistoryRow) -> Int { analysis.metrics[w.id]?.topE1RM ?? 0 }
 
-    /// Traverse every finished workout's sets ONCE into `metrics`. Score power on
-    /// EFFECTIVE load (bodyweight equipment adds the lifter's weight), matching
-    /// ExerciseCard.e1RM. Called on appear and after a delete — never during body.
-    private func refreshMetrics() {
-        var next: [UUID: WorkoutMetrics] = [:]
-        for workout in workouts {
-            var m = WorkoutMetrics()
-            var top = 0
-            for exercise in workout.orderedExercises {
-                for set in exercise.orderedSets where !set.isWarmup {
-                    m.volume += set.weightGrams * set.reps
-                    m.sets += 1
-                    m.reps += set.reps
-                    let e1rm = ProgressEngine.e1RMGrams(
-                        weightGrams: LoadMath.effectiveWeightGrams(
-                            addedGrams: set.weightGrams, equipment: exercise.equipment,
-                            bodyweightGrams: workout.bodyweightGrams),
-                        reps: set.reps)
-                    if e1rm > top { top = e1rm }
-                }
-            }
-            m.topE1RM = top
-            next[workout.id] = m
-        }
-        metrics = next
-    }
-
-    private var monthGroups: [(key: Date, workouts: [Workout])] {
+    private func monthGroups(for displayed: [HistoryRow]) -> [(key: Date, workouts: [HistoryRow])] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: displayedWorkouts) { workout in
+        let grouped = Dictionary(grouping: displayed) { workout in
             calendar.dateInterval(of: .month, for: workout.startedAt)?.start ?? workout.startedAt
         }
-        return grouped.keys.sorted(by: >).map { (key: $0, workouts: grouped[$0] ?? []) }
+        let orderedKeys = grouped.keys.sorted { lhs, rhs in
+            ascending ? lhs < rhs : lhs > rhs
+        }
+        return orderedKeys.map { (key: $0, workouts: grouped[$0] ?? []) }
     }
 
     private func monthTitle(_ date: Date) -> String {
@@ -227,9 +348,7 @@ struct HistoryListView: View {
                     }
                 }
                 Divider()
-                Toggle(isOn: $ascending) {
-                    Label("Ascending", systemImage: "arrow.up")
-                }
+                Toggle("Ascending", isOn: $ascending)
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
             }
@@ -239,7 +358,7 @@ struct HistoryListView: View {
 
     // MARK: Filter bar (quick chips + a live count/tonnage readout)
 
-    private var filterBar: some View {
+    private func filterBar(_ displayed: [HistoryRow]) -> some View {
         VStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -254,10 +373,10 @@ struct HistoryListView: View {
                 .padding(.horizontal, 16)
             }
             HStack(spacing: 6) {
-                Text("\(displayedWorkouts.count) SHOWN")
+                Text("\(displayed.count) SHOWN")
                     .contentTransition(.numericText())
                 Text("·").foregroundStyle(SettColor.iron)
-                Text("\(tonnageText) \(services.settings.unit.symbol.uppercased()) TOTAL")
+                Text("\(tonnageText(for: displayed)) \(services.settings.unit.symbol.uppercased()) TOTAL")
                     .contentTransition(.numericText())
             }
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -280,8 +399,8 @@ struct HistoryListView: View {
         Haptics.selection()
     }
 
-    private var tonnageText: String {
-        let grams = displayedWorkouts.reduce(0) { $0 + workoutVolumeGrams($1) }
+    private func tonnageText(for displayed: [HistoryRow]) -> String {
+        let grams = displayed.reduce(0) { $0 + workoutVolumeGrams($1) }
         return WeightFormat.compactTonnage(grams: grams, unit: services.settings.unit)
     }
 
@@ -289,7 +408,7 @@ struct HistoryListView: View {
 
     /// Each workout is its own HUD slab on the clear chamber (RoutineListView's
     /// hosting pattern) instead of a stock grouped-list cell.
-    private func row(_ workout: Workout) -> some View {
+    private func row(_ workout: HistoryRow) -> some View {
         // A Button + item-based navigationDestination, NOT an eager NavigationLink
         // destination closure: `NavigationLink { WorkoutDetailView(...) }` rebuilt
         // the destination (fresh @Query and all) on every List invalidation — and
@@ -300,7 +419,7 @@ struct HistoryListView: View {
         // an already-pushed view fails to register silently.) The item binding
         // creates the detail exactly once, when the row is actually tapped.
         Button {
-            selectedWorkout = workout
+            selectedWorkout = workouts.first { $0.id == workout.id }
         } label: {
             HStack(spacing: 12) {
                 if let icon = rowIcons[workout.id] {
@@ -309,15 +428,11 @@ struct HistoryListView: View {
                                  equipment: icon.equipment,
                                  muscle: icon.muscle,
                                  size: 40, color: SettColor.heroCyan)
-                } else if let first = workout.orderedExercises.first {
-                    // Miss (a workout inserted since the last refresh) — resolve live so
-                    // the icon is never wrong, just uncached until the next refresh.
-                    ExerciseIcon(name: first.exerciseNameSnapshot,
-                                 equipment: first.equipment,
-                                 muscle: first.muscle,
-                                 size: 40, color: SettColor.heroCyan)
                 } else {
-                    // Fixed 40pt slot so rows keep one grid even with no exercises.
+                    // Never fault a SwiftData relationship while List is evaluating its
+                    // ForEach. Doing that here invalidates the observed row while it is
+                    // still being built, causing an endless render loop on long histories.
+                    // The deferred cache pass replaces this neutral slot after first paint.
                     SettSigil(size: 22, color: SettColor.iron.opacity(0.6))
                         .frame(width: 40, height: 40)
                 }
@@ -345,11 +460,11 @@ struct HistoryListView: View {
                         // Casual sessions are off the record — the engine returns (0,0)
                         // for them, so "+0 lb" would be a lie. Say what it is instead.
                         StatusChip("CASUAL")
-                    } else if let net = netByWorkout[workout.id] {
+                    } else if let net = analysis.netByWorkout[workout.id] {
                         // Cache lookup ONLY — recomputing workoutNet here re-walked the
                         // full sample history per row per render and froze the screen.
                         netChips(net, phase: workout.phase,
-                                 isPR: prWorkoutIDs.contains(workout.id))
+                                 isPR: analysis.prWorkoutIDs.contains(workout.id))
                     }
                     if let count = badgeCountByWorkout[workout.id], count > 0 {
                         Label("\(count)", systemImage: "medal.fill")
@@ -461,90 +576,119 @@ struct HistoryListView: View {
         badgeCountByWorkout = counts
     }
 
-    /// Snapshot each workout's first-exercise icon inputs ONCE. `orderedExercises`
-    /// faults the relationship then filters + sorts on every access, so reading `.first`
-    /// inline in `row(_:)` did that walk per row per scroll pass — now the row reads a
-    /// cached struct. Never during body.
-    private func refreshRowIcons() {
-        var next: [UUID: RowIcon] = [:]
+    /// Traverse the queried workouts' relationships once on the model context, yielding
+    /// both the Sendable engine samples and first-exercise icon cache. The previous path
+    /// called SampleExtractor (which fetched/faulted all workouts), then immediately
+    /// walked the same relationships again for icons and metrics.
+    private func historySampleSnapshot() -> (samples: [SetSample], icons: [UUID: RowIcon]) {
+        var samples: [SetSample] = []
+        var icons: [UUID: RowIcon] = [:]
         for workout in workouts {
-            if let first = workout.orderedExercises.first {
-                next[workout.id] = RowIcon(name: first.exerciseNameSnapshot,
-                                           equipment: first.equipment,
-                                           muscle: first.muscle)
+            let exercises = workout.orderedExercises
+            if let first = exercises.first {
+                icons[workout.id] = RowIcon(name: first.exerciseNameSnapshot,
+                                            equipment: first.equipment,
+                                            muscle: first.muscle)
+            }
+            for exercise in exercises {
+                for set in exercise.orderedSets {
+                    samples.append(SetSample(
+                        exerciseID: exercise.exerciseID,
+                        muscle: exercise.muscle,
+                        secondaryMuscle: exercise.secondaryMuscle,
+                        weightGrams: LoadMath.effectiveWeightGrams(
+                            addedGrams: set.weightGrams,
+                            equipment: exercise.equipment,
+                            bodyweightGrams: workout.bodyweightGrams),
+                        reps: set.reps,
+                        isWarmup: set.isWarmup,
+                        completedAt: set.completedAt,
+                        workoutID: workout.id,
+                        isCasual: workout.isCasual,
+                        isRestedSurge: workout.restedSurge))
+                }
             }
         }
-        rowIcons = next
+        return (samples, icons)
     }
 
     // MARK: Data
 
-    private func refreshSamples() {
-        samples = SampleExtractor.setSamples(context: modelContext)
-        refreshMetrics()
-        refreshPRWorkouts()
-        refreshNets()
-        refreshBadgeCounts()
-        refreshRowIcons()
+    /// Stable, scalar-only revision values for `.task(id:)`. Sorting by UUID keeps
+    /// an equivalent query result from spuriously cancelling/restarting the task if
+    /// SwiftData returns equal rows in a different incidental order.
+    private var workoutRefreshStamps: [WorkoutRefreshStamp] {
+        workouts.map { workout in
+            WorkoutRefreshStamp(id: workout.id,
+                                title: workout.title,
+                                startedAt: workout.startedAt,
+                                endedAt: workout.endedAt,
+                                pausedSeconds: workout.pausedSeconds,
+                                ratingHalfStars: workout.ratingHalfStars,
+                                isCasual: workout.isCasual,
+                                phaseRaw: workout.phaseRaw,
+                                gymName: workout.gymNameSnapshot,
+                                bodyweightGrams: workout.bodyweightGrams,
+                                updatedAt: workout.updatedAt)
+        }
+        .sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    /// One `workoutNet` pass per finished workout, cached off the render path —
-    /// `row(_:)` must only ever do a dictionary lookup (see `netByWorkout`).
-    private func refreshNets() {
-        var next: [UUID: NetSummary] = [:]
-        for workout in workouts where !workout.isCasual {
-            next[workout.id] = ProgressEngine.workoutNet(samples: samples, workoutID: workout.id)
+    private var badgeRefreshStamps: [BadgeRefreshStamp] {
+        badgeAwards.map { award in
+            BadgeRefreshStamp(id: award.id,
+                              workoutID: award.workoutID,
+                              updatedAt: award.updatedAt)
         }
-        netByWorkout = next
+        .sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    /// Mark every workout that set a NEW all-time e1RM record on at least one exercise.
-    /// Mirrors the engine/exercise-detail crown signal from the data the row already
-    /// holds: `samples.weightGrams` is effective load (bodyweight added), so
-    /// `ProgressEngine.e1RMGrams` here matches the store's PR math and the detail
-    /// screen's gold dot. Warmup and casual sets are excluded (casual is off the
-    /// record). A record needs a prior session to beat — a brand-new exercise's first
-    /// session is never crowned (it reads as NEW/positive, never a loss). Traversed
-    /// ONCE per refresh (finished workouts are immutable), never during body.
-    private func refreshPRWorkouts() {
-        struct SessionBest { var workoutID: UUID; var at: Date; var grams: Int }
-        // exercise → its best e1RM per session (keyed by workout).
-        var byExercise: [UUID: [UUID: SessionBest]] = [:]
-        for sample in samples where !sample.isWarmup && !sample.isCasual {
-            let grams = ProgressEngine.e1RMGrams(weightGrams: sample.weightGrams, reps: sample.reps)
-            var sessions = byExercise[sample.exerciseID] ?? [:]
-            if var existing = sessions[sample.workoutID] {
-                existing.grams = max(existing.grams, grams)
-                existing.at = min(existing.at, sample.completedAt)
-                sessions[sample.workoutID] = existing
-            } else {
-                sessions[sample.workoutID] = SessionBest(workoutID: sample.workoutID,
-                                                         at: sample.completedAt, grams: grams)
-            }
-            byExercise[sample.exerciseID] = sessions
+    private func refreshRowSnapshots() {
+        rowSnapshots = workouts.map { workout in
+            HistoryRow(id: workout.id,
+                       title: workout.title,
+                       startedAt: workout.startedAt,
+                       durationSeconds: workout.durationSeconds,
+                       ratingHalfStars: workout.ratingHalfStars,
+                       isCasual: workout.isCasual,
+                       phase: workout.phase,
+                       gymName: workout.gymNameSnapshot)
         }
-
-        var prs: Set<UUID> = []
-        for sessions in byExercise.values {
-            var runningBest = 0
-            var seenPrior = false
-            for session in sessions.values.sorted(by: { $0.at < $1.at }) {
-                if seenPrior && session.grams > runningBest { prs.insert(session.workoutID) }
-                runningBest = max(runningBest, session.grams)
-                seenPrior = true
-            }
-        }
-        prWorkoutIDs = prs
     }
 
-    private func delete(_ workout: Workout) {
+    private func refreshSamples() async {
+        let snapshot = historySampleSnapshot()
+        let sampleSnapshot = snapshot.samples
+        rowIcons = snapshot.icons
+        let eligibleIDs = Set(workouts.lazy.filter { !$0.isCasual }.map(\.id))
+        // Everything after SwiftData extraction is pure Sendable value work. One
+        // indexed pass computes metrics, PRs, and every workout net in O(samples),
+        // then publishes a single state value rather than rebuilding the List for
+        // three independent cache writes.
+        let worker = Task.detached(priority: .utility) {
+            analyzeHistory(samples: sampleSnapshot,
+                           eligibleWorkoutIDs: eligibleIDs)
+        }
+        let next = await withTaskCancellationHandler(operation: {
+            await worker.value
+        }, onCancel: {
+            // Detached work does not inherit cancellation from this view task.
+            // Explicitly stop it when the task is replaced or the view disappears.
+            worker.cancel()
+        })
+        guard !Task.isCancelled else { return }
+        analysis = next
+    }
+
+    private func delete(_ row: HistoryRow) {
+        guard let workout = workouts.first(where: { $0.id == row.id }) else { return }
         // Destroying a session is the weightiest row action here, yet it was the one
         // commit in the app with no tactile confirmation. Match the gym-delete's weight.
         Haptics.medium()
         // Route through the store so the workout's child exercises + sets are tombstoned
         // too (not left live under a deleted parent).
         services.session.deleteWorkout(workout)
-        refreshSamples()
+        rowSnapshots.removeAll { $0.id == row.id }
+        Task { await refreshSamples() }
     }
 }
-

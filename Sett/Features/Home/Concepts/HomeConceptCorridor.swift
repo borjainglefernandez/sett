@@ -1194,7 +1194,7 @@ private struct KiNodeMarker: View {
         .frame(width: 32, height: 32)
         .onAppear {
             guard !sealed, !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+            withAnimation(.easeOut(duration: 0.8)) {
                 breathing = true
             }
         }

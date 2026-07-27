@@ -148,9 +148,13 @@ struct SleepLogSheet: View {
                                          sleepScore: restedScore,
                                          totalSleepSeconds: sleepSeconds))
         }
-        try? modelContext.save()
-        // Sleep feeds recovery badges — recompute now so a night that completes
-        // Recovery Protocol wakes Luma without waiting for the next scan.
-        services.progression.recompute(context: modelContext)
+        do {
+            try modelContext.save()
+            // Sleep feeds recovery badges. Coalesce with any nearby mutation so a
+            // backfill does not immediately force several full-history passes.
+            services.progression.invalidate(context: modelContext)
+        } catch {
+            assertionFailure("Failed to save sleep reading: \(error)")
+        }
     }
 }

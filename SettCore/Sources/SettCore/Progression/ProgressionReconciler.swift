@@ -11,26 +11,61 @@ public enum ProgressionReconciler {
 
     @discardableResult
     public static func reconcile(context: ModelContext, config: ProgressionConfig,
-                                 highestSeenRivalForm: Int = 1) throws -> ProgressionSnapshot {
+                                 highestSeenRivalForm: Int = 1,
+                                 rivalCyclesCompleted: Int = 0,
+                                 trackedMuscleGroups: Set<Muscle> = Set(Muscle.volumeGroups),
+                                 muscleUntrackedSince: [Muscle: Date] = [:],
+                                 plannedDaysPerWeek: Int = 3) throws -> ProgressionSnapshot {
         let now = Date.now
-        var calendar = Calendar.current
-        calendar.firstWeekday = 2
-        calendar.minimumDaysInFirstWeek = 4
-
-        let workouts = SampleExtractor.workoutSamples(context: context)
         let state = context.saiyanState()
+        if state.progressionTimeZoneIdentifier == nil {
+            state.progressionTimeZoneIdentifier = TimeZone.current.identifier
+            state.updatedAt = now
+            state.needsPush = true
+        }
+        let timeZone = state.progressionTimeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+            ?? .current
+        let calendar = Calendar.settISO(timeZone: timeZone)
 
-        let input = ProgressionInput(
-            sets: SampleExtractor.setSamples(context: context),
-            workouts: workouts,
-            sleep: SampleExtractor.sleepSamples(context: context),
+        // Extract each history graph once. Goal reconciliation and the progression
+        // engine share these immutable snapshots instead of independently re-fetching.
+        let history = SampleExtractor.historySamples(context: context)
+        let sets = history.sets
+        let workouts = history.workouts
+        let sleep = SampleExtractor.sleepSamples(context: context)
+        let initialInput = ProgressionInput(
+            sets: sets, workouts: workouts, sleep: sleep,
             goals: SampleExtractor.goalSamples(context: context),
             previousPeakPL: state.allTimePeakPL,
             firstWorkoutDate: workouts.map(\.startedAt).min(),
-            highestSeenRivalForm: highestSeenRivalForm
+            highestSeenRivalForm: highestSeenRivalForm,
+            rivalCyclesCompleted: rivalCyclesCompleted,
+            trackedMuscleGroups: trackedMuscleGroups,
+            muscleUntrackedSince: muscleUntrackedSince,
+            plannedDaysPerWeek: plannedDaysPerWeek)
+        let analysis = ProgressionEngine.analyze(
+            input: initialInput, config: config, calendar: calendar, asOf: now)
+        let verifiedPRs = ProgressionEngine.verifiedPREvidence(analysis: analysis, asOf: now)
+        try reconcileGoals(context: context, sets: sets, workouts: workouts,
+                           verifiedPRs: verifiedPRs, config: config,
+                           calendar: calendar, now: now)
+
+        let input = ProgressionInput(
+            sets: sets,
+            workouts: workouts,
+            sleep: sleep,
+            goals: SampleExtractor.goalSamples(context: context),
+            previousPeakPL: state.allTimePeakPL,
+            firstWorkoutDate: workouts.map(\.startedAt).min(),
+            highestSeenRivalForm: highestSeenRivalForm,
+            rivalCyclesCompleted: rivalCyclesCompleted,
+            trackedMuscleGroups: trackedMuscleGroups,
+            muscleUntrackedSince: muscleUntrackedSince,
+            plannedDaysPerWeek: plannedDaysPerWeek
         )
         let snapshot = ProgressionEngine.compute(input: input, config: config,
-                                                 calendar: calendar, asOf: now)
+                                                 calendar: calendar, asOf: now,
+                                                 analysis: analysis)
 
         try reconcileBadgeAwards(context: context, snapshot: snapshot, now: now)
 
@@ -50,65 +85,101 @@ public enum ProgressionReconciler {
         return snapshot
     }
 
+    // MARK: - Goal completion reconciliation
+
+    private static func reconcileGoals(context: ModelContext, sets: [SetSample],
+                                       workouts: [WorkoutSample],
+                                       verifiedPRs: [VerifiedPREvidence],
+                                       config: ProgressionConfig, calendar: Calendar,
+                                       now: Date) throws {
+        let goals = try context.fetch(FetchDescriptor<Goal>())
+            .filter { $0.deletedAt == nil }
+            .sorted {
+                if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+        for goal in goals {
+            // Normalize rows written by older builds that stamped completion but left
+            // them eligible to win an arbitrary `.first` active-goal lookup forever.
+            if goal.completedAt != nil {
+                if goal.isActive {
+                    goal.isActive = false
+                    goal.updatedAt = now
+                    goal.needsPush = true
+                }
+                continue
+            }
+            guard goal.isActive else { continue }
+            let sample = GoalSample(
+                id: goal.id, kind: goal.kind, targetValue: goal.targetValue,
+                exerciseID: goal.exerciseID, startDate: goal.startDate,
+                endDate: goal.endDate, isActive: goal.isActive,
+                completedAt: goal.completedAt, createdAt: goal.createdAt)
+            let progress = GoalEvaluator.progress(
+                goal: sample, setSamples: sets, workoutSamples: workouts,
+                calendar: calendar, asOf: now, config: config,
+                verifiedPREvidence: verifiedPRs)
+            if progress.isComplete {
+                goal.completedAt = now
+                goal.isActive = false
+                goal.updatedAt = now
+                goal.needsPush = true
+            }
+        }
+    }
+
     // MARK: - Badge ledger reconciliation
 
     private static func reconcileBadgeAwards(context: ModelContext,
                                              snapshot: ProgressionSnapshot, now: Date) throws {
         let awards = try context.fetch(FetchDescriptor<BadgeAward>())
-        let live = awards.filter { $0.deletedAt == nil }
+        // Semantic uniqueness is badge-key based. Old sync races could create two
+        // UUID-distinct rows for one trophy; keep the earliest immutable evidence and
+        // soft-delete the rest so the dedup itself syncs safely.
+        let grouped = Dictionary(grouping: awards, by: \.badgeKey)
         var liveByKey: [String: BadgeAward] = [:]
-        for award in live where liveByKey[award.badgeKey] == nil {
-            liveByKey[award.badgeKey] = award
-        }
-        var grantsByKey: [String: BadgeGrant] = [:]
-        for grant in snapshot.badges where grantsByKey[grant.key] == nil {
-            grantsByKey[grant.key] = grant
+        for (key, rows) in grouped {
+            let live = rows.filter { $0.deletedAt == nil }.sorted {
+                if $0.earnedAt != $1.earnedAt { return $0.earnedAt < $1.earnedAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            guard let canonical = live.first else { continue }
+            liveByKey[key] = canonical
+            for duplicate in live.dropFirst() {
+                duplicate.deletedAt = now
+                duplicate.updatedAt = now
+                duplicate.needsPush = true
+            }
         }
         // Any tombstoned row (from before badges became permanent, or arriving via
         // sync) is revived rather than duplicated when its badge is granted again.
         var tombstoneByKey: [String: BadgeAward] = [:]
-        for award in awards where award.deletedAt != nil && tombstoneByKey[award.badgeKey] == nil {
-            tombstoneByKey[award.badgeKey] = award
+        for (key, rows) in grouped where liveByKey[key] == nil {
+            tombstoneByKey[key] = rows.filter { $0.deletedAt != nil }.sorted {
+                if $0.earnedAt != $1.earnedAt { return $0.earnedAt < $1.earnedAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }.first
         }
 
         // Insert newly earned badges — reviving a tombstone when one exists.
         for grant in snapshot.badges where liveByKey[grant.key] == nil {
             if let revived = tombstoneByKey[grant.key] {
                 revived.deletedAt = nil
-                revived.earnedAt = grant.earnedAt
-                revived.workoutID = grant.workoutID
-                revived.exerciseID = grant.exerciseID
-                revived.valueSnapshot = grant.valueSnapshot
                 revived.updatedAt = now
                 revived.needsPush = true
+                liveByKey[grant.key] = revived
             } else {
                 let award = BadgeAward(badgeKey: grant.key, earnedAt: grant.earnedAt,
                                        workoutID: grant.workoutID, exerciseID: grant.exerciseID,
-                                       valueSnapshot: grant.valueSnapshot, now: now)
+                                       valueSnapshot: grant.valueSnapshot,
+                                       catalogVersion: 3, now: now)
                 context.insert(award)
+                liveByKey[grant.key] = award
             }
         }
 
-        // Badges are PERMANENT: once earned they are never revoked, even if the
-        // evidence is later edited or deleted. A badge whose grant disappears simply
-        // keeps its last-known row (frozen below), rather than being soft-deleted.
-
-        // Refresh drifted grant fields on rows whose badge is STILL granted (an edit
-        // can move the earliest satisfying moment). A badge no longer granted is left
-        // frozen at its earned values — permanence, not a revoke.
-        for award in live {
-            guard let grant = grantsByKey[award.badgeKey] else { continue }
-            if award.earnedAt != grant.earnedAt
-                || award.valueSnapshot != grant.valueSnapshot
-                || award.workoutID != grant.workoutID
-                || award.exerciseID != grant.exerciseID {
-                award.earnedAt = grant.earnedAt
-                award.valueSnapshot = grant.valueSnapshot
-                award.workoutID = grant.workoutID
-                award.exerciseID = grant.exerciseID
-                award.updatedAt = now
-                award.needsPush = true
-            }
-        }
+        // Badges are PERMANENT: once earned, the original date and evidence snapshot
+        // are immutable even if later history/settings would derive a different first
+        // satisfying moment. A disappeared grant likewise leaves its row untouched.
     }
 }

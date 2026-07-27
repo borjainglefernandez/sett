@@ -3,7 +3,8 @@ import SettCore
 
 /// The power level, cracked open. Two reads on the one number the app orbits:
 ///   • "What builds it" — the current PL split into its strength and volume halves
-///     (proportional gold bars) plus the standalone PL the streak stacks on top.
+///     (proportional gold bars). Both rows already include the streak multiplier;
+///     the streak line explains that boost without presenting it as a third addend.
 ///   • "What moved it" — over a chosen window, a signed split across the three levers
 ///     that sums exactly to the delta, with the biggest mover called out.
 /// Gold is the power level's hue by law, so the "builds it" bars are gold; the
@@ -74,10 +75,11 @@ struct PLBreakdownView: View {
                                share: comp.volumeShare, intensity: 0.55)
                 if comp.streakBonusPL > 0 {
                     let cm = comp.consistencyMultiplier.formatted(.number.precision(.fractionLength(2)))
-                    Text("Streak ×\(cm) · +\(comp.streakBonusPL.formatted()) PL")
+                    Text("STREAK ×\(cm) · \(comp.streakBonusPL.formatted()) PL INCLUDED ABOVE")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(SettColor.saiyanGold)
                         .padding(.top, 2)
+                        .accessibilityLabel("Streak multiplier \(cm). Its \(comp.streakBonusPL) power level boost is already included in the strength and volume rows.")
                 }
             } else {
                 teaser

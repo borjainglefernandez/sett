@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import SettCore
 
 // MARK: - The Time Chamber kit (session design language — "training in space")
 //
@@ -173,6 +174,11 @@ enum ChamberBackground: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Small picker-specific renderings. The full realm illustrations remain in the
+    /// bundle for session backgrounds, while these prevent an 11-item strip from
+    /// decoding tens of megapixels merely to draw 54–120 point previews.
+    var thumbnailAssetName: String { "RealmThumb_\(rawValue)" }
+
     var title: String {
         switch self {
         case .nebula: "Nebula Void"
@@ -198,7 +204,7 @@ enum ChamberBackground: String, CaseIterable, Identifiable {
     var hasArt: Bool { UIImage(named: assetName) != nil }
 
     /// Realms the user can actually pick right now — every case whose art exists.
-    static var available: [ChamberBackground] { allCases.filter(\.hasArt) }
+    static let available: [ChamberBackground] = allCases.filter(\.hasArt)
 }
 
 // MARK: - Cosmic palette (session only)
@@ -235,9 +241,19 @@ enum TimeChamber {
 struct TimeChamberBackground: View {
     var tier: AuraTier = .dormant
     var assetName: String = ChamberBackground.nebula.assetName
+    /// False when the session is covered, backgrounded, or running under Low Power
+    /// Mode. The same artwork remains visible, but no TimelineView keeps a display
+    /// link alive behind the list or another app.
+    var motionEnabled: Bool = true
 
     @State private var drift = false
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var animationAllowed: Bool {
+        motionEnabled && scenePhase == .active && !lowPowerMode && !reduceMotion
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -246,18 +262,31 @@ struct TimeChamberBackground: View {
                 heroImage(in: geo.size)
                 scrim
                 tint
-                MoteField(tier: tier)
+                MoteField(tier: tier, motionEnabled: animationAllowed)
             }
             .ignoresSafeArea()
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 26).repeatForever(autoreverses: true)) {
+            guard animationAllowed else { return }
+            // One slow establishing drift, then the session backdrop settles.
+            withAnimation(.easeInOut(duration: 26)) {
                 drift = true
             }
         }
+        .onChange(of: animationAllowed) { _, enabled in
+            if enabled {
+                drift = false
+                withAnimation(.easeInOut(duration: 26)) { drift = true }
+            } else {
+                drift = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name.NSProcessInfoPowerStateDidChange)) { _ in
+                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
     }
 
     private func heroImage(in size: CGSize) -> some View {
@@ -265,8 +294,8 @@ struct TimeChamberBackground: View {
             .resizable()
             .aspectRatio(contentMode: .fill)
             .frame(width: size.width, height: size.height)
-            .scaleEffect(reduceMotion ? 1.06 : (drift ? 1.14 : 1.04))
-            .offset(y: reduceMotion ? 0 : (drift ? -16 : 12))
+            .scaleEffect(animationAllowed ? (drift ? 1.14 : 1.04) : 1.06)
+            .offset(y: animationAllowed ? (drift ? -16 : 12) : 0)
             .clipped()
     }
 
@@ -314,13 +343,22 @@ struct MoteField: View {
     /// Caps the specks for sparse ambient uses (Home's realm glow) — nil keeps the
     /// session's full tier-driven density.
     var maxCount: Int? = nil
+    /// A static fallback preserves depth without maintaining a display link while
+    /// the field is covered or the process is conserving power.
+    var motionEnabled: Bool = true
 
     @State private var spoolBias: CGFloat = 0   // transient inward pull + brighten on tier-up
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var animationAllowed: Bool {
+        motionEnabled && scenePhase == .active && !lowPowerMode && !reduceMotion
+    }
 
     var body: some View {
         Group {
-            if reduceMotion {
+            if !animationAllowed {
                 Canvas { context, size in
                     for track in Self.tracks.prefix(min(28, maxCount ?? 28)) {
                         let x = track.x * size.width
@@ -333,7 +371,9 @@ struct MoteField: View {
                 }
                 .allowsHitTesting(false)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+                // The tracks take 9–24 seconds to cross the field; 12 FPS is visually
+                // continuous at that speed and materially lowers workout idle CPU.
+                TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { timeline in
                     Canvas { context, size in
                         let t = timeline.date.timeIntervalSinceReferenceDate
                         context.blendMode = .plusLighter
@@ -362,7 +402,7 @@ struct MoteField: View {
             }
         }
         .onChange(of: tier) { old, new in
-            guard new.rank > old.rank else { return }
+            guard animationAllowed, new.rank > old.rank else { return }
             spoolBias = 1
             if reduceMotion {
                 withAnimation(.easeOut(duration: 0.5)) { spoolBias = 0 }
@@ -370,6 +410,10 @@ struct MoteField: View {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.6)) { spoolBias = 0 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name.NSProcessInfoPowerStateDidChange)) { _ in
+                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
     }
 
     /// Most motes take the aura colour; a few stay white "stars" for depth.
@@ -420,38 +464,769 @@ struct SeededGen {
 
 // MARK: - Scouter lens (the DBZ scouter HUD that frames the reading)
 
-/// The iconic scouter eyepiece, drawn as an elongated angular lens: aura-tinted
-/// glass (darkened in the middle so the numerals always read), a bright rim with
-/// a glow, horizontal scan lines, a triangular emitter tab on the left, corner
-/// target brackets, and a power-reading tick strip along the bottom. The rim/glass
-/// take the aura colour, so the scouter itself "transforms." `burstToken` flares
-/// it on log. Fills its frame — place numerals over it in a ZStack.
+/// A scanner is a categorical instrument, not a bundle of tiny slider changes.
+/// Identity owns geometry and rhythm only; screen palettes continue to own meaning.
+struct ScouterSkin: Equatable, Sendable {
+    enum Chassis: String, CaseIterable, Sendable {
+        case flameCrown, endlessOrbit, loadSlab, androidShield
+        case precisionOptic, labCapsule, momentumSweep
+    }
+
+    enum Rail: String, CaseIterable, Sendable {
+        case heatSteps, orbitPips, loadPlates, twinCalibration
+        case precisionRuler, circuitNodes, momentumSlashes
+    }
+
+    let character: CharacterKey
+    let chassis: Chassis
+    let rail: Rail
+    let frameWeight: Double
+    let fullSegmentCount: Int
+    let compactSegmentCount: Int
+    let scanAngle: Double
+
+    static let vego = ScouterSkin(character: .vego, chassis: .flameCrown,
+                                  rail: .heatSteps, frameWeight: 1.05,
+                                  fullSegmentCount: 17, compactSegmentCount: 10,
+                                  scanAngle: 0)
+    static let gosi = ScouterSkin(character: .gosi, chassis: .endlessOrbit,
+                                  rail: .orbitPips, frameWeight: 0.95,
+                                  fullSegmentCount: 13, compactSegmentCount: 9,
+                                  scanAngle: 0)
+    static let barok = ScouterSkin(character: .barok, chassis: .loadSlab,
+                                   rail: .loadPlates, frameWeight: 1.45,
+                                   fullSegmentCount: 12, compactSegmentCount: 8,
+                                   scanAngle: 0)
+    static let nyra = ScouterSkin(character: .nyra, chassis: .androidShield,
+                                  rail: .twinCalibration, frameWeight: 1.15,
+                                  fullSegmentCount: 16, compactSegmentCount: 10,
+                                  scanAngle: 0)
+    static let torren = ScouterSkin(character: .torren, chassis: .precisionOptic,
+                                    rail: .precisionRuler, frameWeight: 0.8,
+                                    fullSegmentCount: 19, compactSegmentCount: 11,
+                                    scanAngle: 0)
+    static let luma = ScouterSkin(character: .luma, chassis: .labCapsule,
+                                  rail: .circuitNodes, frameWeight: 0.95,
+                                  fullSegmentCount: 15, compactSegmentCount: 9,
+                                  scanAngle: 0)
+    static let zyn = ScouterSkin(character: .zyn, chassis: .momentumSweep,
+                                 rail: .momentumSlashes, frameWeight: 0.9,
+                                 fullSegmentCount: 16, compactSegmentCount: 10,
+                                 scanAngle: 7)
+
+    static func skin(for character: CharacterKey) -> ScouterSkin {
+        switch character {
+        case .vego: .vego
+        case .gosi: .gosi
+        case .barok: .barok
+        case .nyra: .nyra
+        case .torren: .torren
+        case .luma: .luma
+        case .zyn: .zyn
+        }
+    }
+
+    /// Production artwork is deliberately explicit rather than assembled from the
+    /// enum's raw value. A renamed character can never silently point at a missing
+    /// scanner frame in the workout screen.
+    var chassisAssetName: String {
+        switch character {
+        case .vego: "ScannerChassisVego"
+        case .gosi: "ScannerChassisGosi"
+        case .barok: "ScannerChassisBarok"
+        case .nyra: "ScannerChassisNyra"
+        case .torren: "ScannerChassisTorren"
+        case .luma: "ScannerChassisLuma"
+        case .zyn: "ScannerChassisZyn"
+        }
+    }
+}
+
+/// The two production scanner footprints. All geometry derives from these protected
+/// regions so a future flourish cannot steal space from live workout controls/text.
+enum ScannerLayoutMode: Equatable, Sendable {
+    case full, compact
+
+    static let workoutCanvas = CGSize(width: 344, height: 236)
+    static let workoutReadout = CGRect(x: 22, y: 43, width: 300, height: 150)
+    static let compactReference = CGSize(width: 200, height: 76)
+    static let compactReadout = CGRect(x: 15, y: 5, width: 170, height: 60)
+    /// Actual Home content (number/form/avatar). The larger `compactReadout` remains
+    /// dark glass; this tighter rectangle is the no-chrome envelope around glyphs.
+    static let compactContent = CGRect(x: 15, y: 10, width: 170, height: 50)
+
+    func readoutRect(in rect: CGRect) -> CGRect {
+        let referenceSize: CGSize
+        let referenceReadout: CGRect
+        switch self {
+        case .full:
+            referenceSize = Self.workoutCanvas
+            referenceReadout = Self.workoutReadout
+        case .compact:
+            referenceSize = Self.compactReference
+            referenceReadout = Self.compactReadout
+        }
+        let sx = rect.width / referenceSize.width
+        let sy = rect.height / referenceSize.height
+        return CGRect(x: rect.minX + referenceReadout.minX * sx,
+                      y: rect.minY + referenceReadout.minY * sy,
+                      width: referenceReadout.width * sx,
+                      height: referenceReadout.height * sy)
+    }
+
+    func keepOutRect(in rect: CGRect) -> CGRect {
+        switch self {
+        case .full:
+            let readout = readoutRect(in: rect)
+            let dx = rect.width * 6 / 344
+            let dy = rect.height * 6 / 236
+            return readout.insetBy(dx: -dx, dy: -dy).intersection(rect)
+        case .compact:
+            let sx = rect.width / Self.compactReference.width
+            let sy = rect.height / Self.compactReference.height
+            let content = CGRect(x: rect.minX + Self.compactContent.minX * sx,
+                                 y: rect.minY + Self.compactContent.minY * sy,
+                                 width: Self.compactContent.width * sx,
+                                 height: Self.compactContent.height * sy)
+            return content.insetBy(dx: -3 * sx, dy: -2 * sy).intersection(rect)
+        }
+    }
+
+    func railRect(in rect: CGRect) -> CGRect {
+        switch self {
+        case .full:
+            return CGRect(x: rect.minX + rect.width * 0.19,
+                          y: rect.minY + rect.height * 0.865,
+                          width: rect.width * 0.62,
+                          height: rect.height * 0.075)
+        case .compact:
+            return CGRect(x: rect.minX + rect.width * 0.14,
+                          y: rect.minY + rect.height * 0.86,
+                          width: rect.width * 0.58,
+                          height: rect.height * 0.10)
+        }
+    }
+}
+
+/// One honest telemetry contract for the full workout scanner and compact Home
+/// scanner. Fractions are canonical and clamped before any character renderer sees
+/// them, so visual identity cannot alter the underlying measurement.
+struct ScannerTelemetry: Equatable, Sendable {
+    enum Mode: Equatable, Sendable { case baseline, tracked }
+    enum Transition: Equatable, Sendable { case none, ascended, recalibrated }
+    enum Scale: Equatable, Sendable { case generic, workoutCeiling, formProgress }
+
+    let mode: Mode
+    let scale: Scale
+    let current: Double
+    let previous: Double?
+    let target: Double?
+    let transition: Transition
+
+    init(mode: Mode, scale: Scale = .generic, current: Double, previous: Double? = nil,
+         target: Double? = nil, transition: Transition = .none) {
+        self.mode = mode
+        self.scale = scale
+        self.current = min(1, max(0, current.isFinite ? current : 0))
+        self.previous = previous.map { min(1, max(0, $0.isFinite ? $0 : 0)) }
+        self.target = target.map { min(1, max(0, $0.isFinite ? $0 : 0)) }
+        self.transition = transition
+    }
+
+    static let preview = ScannerTelemetry(mode: .tracked, scale: .workoutCeiling,
+                                           current: 0.68,
+                                           previous: 0.54, target: 1)
+
+    /// Workout rail is a literal percentage of the displayed ceiling. A full bar means
+    /// the ceiling was reached; overload/PEAK visuals communicate anything beyond it.
+    static func workout(current: Int, previous: Int?, ceiling: Int?) -> ScannerTelemetry {
+        guard let ceiling, ceiling > 0 else {
+            return ScannerTelemetry(mode: .baseline, scale: .workoutCeiling, current: 0)
+        }
+        let scale = 1 / Double(ceiling)
+        return ScannerTelemetry(mode: .tracked, scale: .workoutCeiling,
+                                current: Double(max(0, current)) * scale,
+                                previous: previous.map { Double(max(0, $0)) * scale },
+                                target: 1)
+    }
+
+    /// Home uses the current Form as its honest scale. A previous reading from another
+    /// rung becomes an explicit edge marker + transition instead of a silent clamp.
+    static func home(currentPL: Int, previousPL: Int?) -> ScannerTelemetry {
+        let form = UserForm.form(forPL: currentPL)
+        let current = form.progress(currentPL)
+        guard let previousPL else {
+            return ScannerTelemetry(mode: .tracked, scale: .formProgress,
+                                    current: current, target: 1)
+        }
+        let previousForm = UserForm.form(forPL: previousPL)
+        if previousForm.index == form.index {
+            return ScannerTelemetry(mode: .tracked, scale: .formProgress,
+                                    current: current,
+                                    previous: form.progress(previousPL), target: 1)
+        }
+        if previousForm.index < form.index {
+            return ScannerTelemetry(mode: .tracked, scale: .formProgress,
+                                    current: current,
+                                    previous: 0, target: 1, transition: .ascended)
+        }
+        return ScannerTelemetry(mode: .tracked, scale: .formProgress,
+                                current: current,
+                                previous: 1, target: 1, transition: .recalibrated)
+    }
+
+    func index(for fraction: Double?, count: Int) -> Int? {
+        guard let fraction, count > 1 else { return nil }
+        return min(count - 1, max(0, Int((fraction * Double(count - 1)).rounded())))
+    }
+}
+
+/// Seven categorical silhouettes. They are intentionally wider than their concept-art
+/// extremes because the workout content envelope is sacred and identical for everyone.
 struct ScouterLensShape: Shape {
+    var skin: ScouterSkin = .vego
+
     func path(in rect: CGRect) -> Path {
-        let cut = rect.height * 0.32   // angled left/right ends (roomier top/bottom)
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX + cut, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX + cut, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
-        p.closeSubpath()
-        return p
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+        }
+        var path = Path()
+        switch skin.chassis {
+        case .flameCrown:
+            let points: [CGPoint] = [
+                point(0.015, 0.50), point(0.04, 0.18), point(0.18, 0.16),
+                point(0.24, 0.04), point(0.31, 0.15), point(0.39, 0.015),
+                point(0.50, 0.14), point(0.61, 0.015), point(0.69, 0.15),
+                point(0.76, 0.04), point(0.82, 0.16), point(0.96, 0.18),
+                point(0.985, 0.50), point(0.95, 0.84), point(0.72, 0.96),
+                point(0.28, 0.96), point(0.05, 0.84),
+            ]
+            path.addClosedPolygon(points)
+        case .endlessOrbit:
+            path.move(to: point(0.015, 0.50))
+            path.addCurve(to: point(0.18, 0.07), control1: point(0.02, 0.23), control2: point(0.08, 0.08))
+            path.addCurve(to: point(0.77, 0.07), control1: point(0.34, 0.01), control2: point(0.64, 0.01))
+            path.addCurve(to: point(0.86, 0.20), control1: point(0.83, 0.07), control2: point(0.88, 0.12))
+            path.addCurve(to: point(0.98, 0.36), control1: point(0.82, 0.27), control2: point(0.94, 0.27))
+            path.addCurve(to: point(0.985, 0.55), control1: point(1.0, 0.42), control2: point(1.0, 0.49))
+            path.addCurve(to: point(0.78, 0.93), control1: point(0.96, 0.81), control2: point(0.89, 0.91))
+            path.addCurve(to: point(0.18, 0.93), control1: point(0.60, 0.99), control2: point(0.34, 0.99))
+            path.addCurve(to: point(0.015, 0.50), control1: point(0.07, 0.91), control2: point(0.02, 0.73))
+            path.closeSubpath()
+        case .loadSlab:
+            path.addClosedPolygon([
+                point(0.01, 0.24), point(0.08, 0.08), point(0.92, 0.08),
+                point(0.99, 0.24), point(0.99, 0.76), point(0.92, 0.92),
+                point(0.08, 0.92), point(0.01, 0.76),
+            ])
+        case .androidShield:
+            path.addClosedPolygon([
+                point(0.025, 0.34), point(0.11, 0.10), point(0.28, 0.04),
+                point(0.50, 0.10), point(0.72, 0.04), point(0.89, 0.10),
+                point(0.975, 0.34), point(0.94, 0.78), point(0.75, 0.88),
+                point(0.50, 0.98), point(0.25, 0.88), point(0.06, 0.78),
+            ])
+        case .precisionOptic:
+            path.addClosedPolygon([
+                point(0.01, 0.50), point(0.08, 0.18), point(0.18, 0.12),
+                point(0.82, 0.12), point(0.92, 0.18), point(0.99, 0.50),
+                point(0.92, 0.82), point(0.82, 0.88), point(0.18, 0.88),
+                point(0.08, 0.82),
+            ])
+        case .labCapsule:
+            path.move(to: point(0.02, 0.50))
+            path.addCurve(to: point(0.14, 0.10), control1: point(0.02, 0.26), control2: point(0.06, 0.12))
+            path.addLine(to: point(0.37, 0.10))
+            path.addLine(to: point(0.41, 0.025))
+            path.addLine(to: point(0.59, 0.025))
+            path.addLine(to: point(0.63, 0.10))
+            path.addLine(to: point(0.86, 0.10))
+            path.addCurve(to: point(0.98, 0.50), control1: point(0.94, 0.12), control2: point(0.98, 0.26))
+            path.addCurve(to: point(0.86, 0.90), control1: point(0.98, 0.74), control2: point(0.94, 0.88))
+            path.addLine(to: point(0.63, 0.90))
+            path.addLine(to: point(0.59, 0.975))
+            path.addLine(to: point(0.41, 0.975))
+            path.addLine(to: point(0.37, 0.90))
+            path.addLine(to: point(0.14, 0.90))
+            path.addCurve(to: point(0.02, 0.50), control1: point(0.06, 0.88), control2: point(0.02, 0.74))
+            path.closeSubpath()
+        case .momentumSweep:
+            path.addClosedPolygon([
+                point(0.015, 0.50), point(0.13, 0.14), point(0.80, 0.07),
+                point(0.985, 0.18), point(0.94, 0.43), point(0.995, 0.50),
+                point(0.95, 0.57), point(0.99, 0.76), point(0.72, 0.92),
+                point(0.13, 0.86),
+            ])
+        }
+        return path
+    }
+}
+
+/// Fill/clip path. The protected rectangle is unioned into every silhouette, making
+/// dark glass beneath the complete content stack a geometry-level guarantee.
+struct ScannerGlassShape: Shape {
+    let skin: ScouterSkin
+    let layout: ScannerLayoutMode
+
+    func path(in rect: CGRect) -> Path {
+        var path = ScouterLensShape(skin: skin).path(in: rect)
+        path.addRect(layout.readoutRect(in: rect))
+        return path
+    }
+}
+
+/// A final-coordinate mask around the protected content. Apply after rotations,
+/// offsets and jitter so chrome cannot enter the readability envelope accidentally.
+struct ScannerPerimeterMask: Shape {
+    let layout: ScannerLayoutMode
+
+    func path(in rect: CGRect) -> Path {
+        let keepOut = layout.keepOutRect(in: rect)
+        var path = Path()
+        if keepOut.minY > rect.minY {
+            path.addRect(CGRect(x: rect.minX, y: rect.minY,
+                                width: rect.width, height: keepOut.minY - rect.minY))
+        }
+        if keepOut.maxY < rect.maxY {
+            path.addRect(CGRect(x: rect.minX, y: keepOut.maxY,
+                                width: rect.width, height: rect.maxY - keepOut.maxY))
+        }
+        if keepOut.minX > rect.minX {
+            path.addRect(CGRect(x: rect.minX, y: keepOut.minY,
+                                width: keepOut.minX - rect.minX, height: keepOut.height))
+        }
+        if keepOut.maxX < rect.maxX {
+            path.addRect(CGRect(x: keepOut.maxX, y: keepOut.minY,
+                                width: rect.maxX - keepOut.maxX, height: keepOut.height))
+        }
+        return path
+    }
+}
+
+/// The concept-sheet workout chassis, rebuilt as a neutral-metal production overlay.
+/// The asset owns only industrial hardware; SwiftUI still owns glass, live controls,
+/// telemetry, status, color, and motion. Home reuses this exact artwork through
+/// `HomeScouterLens`, preserving its native 344:236 aspect at the smaller call site.
+struct ScannerChassisArtwork: View {
+    let skin: ScouterSkin
+    let accentColor: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            Image(skin.chassisAssetName)
+                .renderingMode(.original)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .brightness(-0.08)
+                .contrast(1.06)
+                .shadow(color: TimeChamber.void.opacity(0.9), radius: 2, y: 1)
+                .shadow(color: accentColor.opacity(0.14), radius: 5)
+        }
+        .mask(ScannerPerimeterMask(layout: .full))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Character detail repeated at the chassis scale. The caller perimeter-masks this
+/// path, so these deliberately assertive motifs remain impossible to draw over data.
+struct ScannerChassisDetailShape: Shape {
+    let skin: ScouterSkin
+
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+        }
+        var path = Path()
+        switch skin.chassis {
+        case .flameCrown:
+            for x in [0.31, 0.50, 0.69] as [CGFloat] {
+                path.move(to: point(x - 0.035, 0.16))
+                path.addLine(to: point(x, 0.055))
+                path.addLine(to: point(x + 0.035, 0.16))
+            }
+        case .endlessOrbit:
+            path.addEllipse(in: rect.insetBy(dx: rect.width * 0.055, dy: rect.height * 0.08))
+            path.addEllipse(in: rect.insetBy(dx: rect.width * 0.095, dy: rect.height * 0.13))
+        case .loadSlab:
+            for y in [0.12, 0.17, 0.83, 0.88] as [CGFloat] {
+                path.move(to: point(0.14, y))
+                path.addLine(to: point(0.86, y))
+            }
+        case .androidShield:
+            for x in [0.075, 0.115, 0.885, 0.925] as [CGFloat] {
+                path.move(to: point(x, 0.24))
+                path.addLine(to: point(x, 0.76))
+            }
+        case .precisionOptic:
+            path.move(to: point(0.02, 0.50)); path.addLine(to: point(0.16, 0.50))
+            path.move(to: point(0.84, 0.50)); path.addLine(to: point(0.98, 0.50))
+            path.move(to: point(0.50, 0.04)); path.addLine(to: point(0.50, 0.15))
+            path.move(to: point(0.16, 0.14)); path.addLine(to: point(0.34, 0.045))
+        case .labCapsule:
+            for center in [point(0.11, 0.18), point(0.89, 0.18),
+                           point(0.11, 0.82), point(0.89, 0.82)] {
+                path.addEllipse(in: CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8))
+            }
+        case .momentumSweep:
+            for offset in [0, 0.035, 0.07] as [CGFloat] {
+                path.move(to: point(0.56, 0.10 + offset))
+                path.addLine(to: point(0.94, 0.18 + offset))
+                path.move(to: point(0.54, 0.90 - offset))
+                path.addLine(to: point(0.93, 0.76 - offset))
+            }
+        }
+        return path
+    }
+}
+
+private extension Path {
+    mutating func addClosedPolygon(_ points: [CGPoint]) {
+        guard let first = points.first else { return }
+        move(to: first)
+        for point in points.dropFirst() { addLine(to: point) }
+        closeSubpath()
+    }
+}
+
+struct ScannerRailPalette {
+    let current: Color
+    let previous: Color
+    let target: Color
+    let inactive: Color
+}
+
+/// The one semantic rail used in both scanner sizes. Character renderers vary the
+/// glyph, never the ordering: left-to-right is always low-to-high, previous is bone,
+/// and the reinforced target wins a marker collision while a separate edge chevron
+/// preserves cross-Form direction.
+struct ScannerTelemetryRail: View {
+    let skin: ScouterSkin
+    let telemetry: ScannerTelemetry
+    let layout: ScannerLayoutMode
+    let palette: ScannerRailPalette
+    var milestoneTick: Int = -1
+    var milestoneGlow: Double = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let canvas = CGRect(origin: .zero, size: geo.size)
+            let rail = layout.railRect(in: canvas)
+            let count = layout == .full ? skin.fullSegmentCount : skin.compactSegmentCount
+            let previousIndex = telemetry.index(for: telemetry.previous, count: count)
+            let targetIndex = telemetry.index(for: telemetry.target, count: count)
+            let milestoneIndex = milestoneTick >= 0
+                ? telemetry.index(for: Double(milestoneTick) / 17, count: count) : nil
+
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(palette.inactive.opacity(0.9))
+                    .frame(height: layout == .full ? 1.5 : 1)
+
+                if telemetry.mode == .tracked, telemetry.current > 0 {
+                    HStack(spacing: 0) {
+                        Capsule()
+                            .fill(palette.current.opacity(0.72))
+                            .frame(width: rail.width * telemetry.current,
+                                   height: layout == .full ? 2 : 1.25)
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                if skin.rail == .circuitNodes {
+                    Rectangle()
+                        .fill(palette.inactive)
+                        .frame(height: layout == .full ? 1 : 0.7)
+                        .padding(.horizontal, rail.width / CGFloat(max(2, count)))
+                }
+
+                HStack(alignment: .bottom, spacing: segmentSpacing) {
+                    ForEach(0 ..< count, id: \.self) { index in
+                        let fraction = count > 1 ? Double(index) / Double(count - 1) : 0
+                        let isTarget = index == targetIndex
+                        let isPrevious = index == previousIndex && !isTarget
+                        let isMilestone = index == milestoneIndex && milestoneGlow > 0
+                        let isLive = telemetry.mode == .tracked
+                            && telemetry.current > 0 && fraction <= telemetry.current
+                        railGlyph(index: index, count: count,
+                                  color: isTarget ? palette.target
+                                      : isPrevious ? palette.previous
+                                      : isMilestone ? palette.target
+                                      : isLive ? palette.current : palette.inactive,
+                                  isLive: isLive, isPrevious: isPrevious,
+                                  isTarget: isTarget, isMilestone: isMilestone)
+                            .brightness(isMilestone ? milestoneGlow * 0.35 : 0)
+                            .offset(y: orbitOffset(index: index, count: count))
+                            .frame(maxWidth: .infinity, alignment: .bottom)
+                    }
+                }
+
+                if telemetry.mode == .baseline {
+                    HStack(spacing: layout == .full ? 5 : 3) {
+                        ForEach(0 ..< 5, id: \.self) { _ in
+                            Capsule()
+                                .fill(palette.previous.opacity(0.38))
+                                .frame(width: layout == .full ? 7 : 4,
+                                       height: layout == .full ? 1.5 : 1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(width: rail.width, height: rail.height, alignment: .bottom)
+            .position(x: rail.midX, y: rail.midY)
+
+            if layout == .full {
+                Text(legendText)
+                    .font(.system(size: 6.5, weight: .heavy, design: .monospaced))
+                    .kerning(0.45)
+                    .foregroundStyle(palette.previous.opacity(0.88))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .frame(width: rail.width + 30)
+                    .background(Capsule().fill(TimeChamber.void.opacity(0.84)))
+                    .shadow(color: TimeChamber.void, radius: 1)
+                    .position(x: rail.midX,
+                              y: min(canvas.maxY - 5, rail.maxY + 8))
+            }
+
+            if telemetry.transition != .none {
+                ScannerTransitionGlyph(transition: telemetry.transition)
+                    .stroke(palette.previous,
+                            style: StrokeStyle(lineWidth: layout == .full ? 1.6 : 1.45,
+                                               lineCap: .round, lineJoin: .round))
+                    .frame(width: layout == .full ? 16 : 13,
+                           height: layout == .full ? 10 : 8)
+                    .shadow(color: TimeChamber.void.opacity(0.92), radius: 0, y: 1)
+                    .shadow(color: palette.previous.opacity(0.28), radius: 2)
+                    .position(
+                        x: telemetry.transition == .ascended
+                            ? max(canvas.minX + 8, rail.minX - (layout == .full ? 13 : 10))
+                            : min(canvas.maxX - 8, rail.maxX + (layout == .full ? 13 : 10)),
+                        y: rail.midY
+                    )
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var segmentSpacing: CGFloat {
+        switch skin.rail {
+        case .loadPlates: layout == .full ? 3 : 2
+        case .orbitPips, .circuitNodes: layout == .full ? 4 : 3
+        default: layout == .full ? 2 : 1.5
+        }
+    }
+
+    private var legendText: String {
+        guard telemetry.mode == .tracked else {
+            return telemetry.scale == .workoutCeiling
+                ? "CALIBRATING · SET A CEILING"
+                : "CALIBRATING"
+        }
+        let now = Int((telemetry.current * 100).rounded())
+        let previous = telemetry.previous.map { Int(($0 * 100).rounded()) }
+        let goal = Int(((telemetry.target ?? 1) * 100).rounded())
+        let currentLabel = telemetry.scale == .formProgress ? "FORM" : "OUTPUT"
+        let targetLabel = telemetry.scale == .workoutCeiling ? "CEILING" : "NEXT"
+        if let previous {
+            return "\(currentLabel) \(now)% · LAST \(previous)% · \(targetLabel) \(goal)%"
+        }
+        return "\(currentLabel) \(now)% · \(targetLabel) \(goal)%"
+    }
+
+    private func orbitOffset(index: Int, count: Int) -> CGFloat {
+        guard skin.rail == .orbitPips, count > 1 else { return 0 }
+        let unit = abs(CGFloat(index) / CGFloat(count - 1) - 0.5) * 2
+        return -(layout == .full ? 3 : 1.5) * unit
+    }
+
+    @ViewBuilder
+    private func railGlyph(index: Int, count: Int, color: Color,
+                           isLive: Bool, isPrevious: Bool,
+                           isTarget: Bool, isMilestone: Bool) -> some View {
+        let marker = isPrevious || isTarget
+        let fullHeight: CGFloat = layout == .full ? 9 : 5
+        let idleHeight: CGFloat = layout == .full ? 4 : 2.5
+        let height = marker ? fullHeight + (isTarget ? 3 : 1)
+            : (isLive ? fullHeight : idleHeight) + (isMilestone ? CGFloat(4 * milestoneGlow) : 0)
+        switch skin.rail {
+        case .heatSteps:
+            HeatStepGlyph()
+                .fill(color)
+                .frame(width: layout == .full ? 7 : 4.5,
+                       height: height + CGFloat(index) / CGFloat(max(1, count - 1)) * (layout == .full ? 4 : 2))
+        case .orbitPips:
+            Circle()
+                .fill(color)
+                .frame(width: marker ? (layout == .full ? 7 : 5) : (layout == .full ? 5 : 3.5),
+                       height: marker ? (layout == .full ? 7 : 5) : (layout == .full ? 5 : 3.5))
+                .overlay {
+                    if isTarget { Circle().stroke(color, lineWidth: 1).padding(-2) }
+                }
+        case .loadPlates:
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                .fill(color)
+                .frame(width: marker ? (layout == .full ? 10 : 7) : (layout == .full ? 8 : 5.5),
+                       height: height)
+                .overlay {
+                    if marker {
+                        RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            .stroke(color.opacity(0.9), lineWidth: 1).padding(-2)
+                    }
+                }
+        case .twinCalibration:
+            VStack(spacing: layout == .full ? 2 : 1) {
+                Rectangle().fill(color).frame(height: marker ? 2 : 1)
+                Rectangle().fill(color).frame(height: marker ? 2 : 1)
+            }
+            .frame(width: layout == .full ? 7 : 4.5, height: height)
+        case .precisionRuler:
+            Rectangle()
+                .fill(color)
+                .frame(width: marker ? (layout == .full ? 2.5 : 2) : 1,
+                       height: marker || index.isMultiple(of: 4) ? height : height * 0.62)
+        case .circuitNodes:
+            Circle()
+                .fill(color)
+                .frame(width: marker ? (layout == .full ? 7 : 5) : (layout == .full ? 5 : 3.5),
+                       height: marker ? (layout == .full ? 7 : 5) : (layout == .full ? 5 : 3.5))
+                .overlay(Circle().stroke(color.opacity(isLive ? 0.8 : 0.3), lineWidth: 1).padding(-2))
+        case .momentumSlashes:
+            MomentumSlashGlyph()
+                .fill(color)
+                .frame(width: marker ? (layout == .full ? 9 : 6) : (layout == .full ? 7 : 4.5),
+                       height: height)
+        }
+    }
+}
+
+private struct HeatStepGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.width * 0.22, y: rect.minY + rect.height * 0.25))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.42))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.closeSubpath()
+        }
+    }
+}
+
+private struct MomentumSlashGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX + rect.width * 0.28, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.28, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.closeSubpath()
+        }
+    }
+}
+
+/// A guarded double-chevron makes a Form-scale reset explicit without adding tiny
+/// text. `|>>` at the leading edge = ascended; `<<|` at the trailing edge =
+/// recalibrated. The guard keeps the cue legible even at the 76pt Home size.
+private struct ScannerTransitionGlyph: Shape {
+    let transition: ScannerTelemetry.Transition
+
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            switch transition {
+            case .none:
+                break
+            case .ascended:
+                path.move(to: CGPoint(x: rect.minX + rect.width * 0.04,
+                                      y: rect.minY + rect.height * 0.08))
+                path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.04,
+                                         y: rect.maxY - rect.height * 0.08))
+                for start in [CGFloat(0.18), 0.52] {
+                    path.move(to: CGPoint(x: rect.minX + rect.width * start, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.minX + rect.width * (start + 0.28), y: rect.midY))
+                    path.addLine(to: CGPoint(x: rect.minX + rect.width * start, y: rect.maxY))
+                }
+            case .recalibrated:
+                path.move(to: CGPoint(x: rect.maxX - rect.width * 0.04,
+                                      y: rect.minY + rect.height * 0.08))
+                path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.04,
+                                         y: rect.maxY - rect.height * 0.08))
+                for start in [CGFloat(0.82), 0.48] {
+                    path.move(to: CGPoint(x: rect.minX + rect.width * start, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.minX + rect.width * (start - 0.28), y: rect.midY))
+                    path.addLine(to: CGPoint(x: rect.minX + rect.width * start, y: rect.maxY))
+                }
+            }
+        }
+    }
+}
+
+/// Finite acquisition/lock state made visible as a real top rail. It never contains
+/// independent controls and never changes the protected geometry.
+struct ScannerStatusRail: View {
+    let skin: ScouterSkin
+    let layout: ScannerLayoutMode
+    let progress: CGFloat
+    let atPeak: Bool
+    let color: Color
+    let targetColor: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width * (layout == .full ? 0.28 : 0.20)
+            let canvas = CGRect(origin: .zero, size: geo.size)
+            let y = layout == .full
+                ? layout.keepOutRect(in: canvas).minY - geo.size.height * 3 / 236
+                : geo.size.height * 0.025
+            HStack(spacing: layout == .full ? 4 : 2) {
+                ForEach(0 ..< 5, id: \.self) { index in
+                    let lit = progress >= CGFloat(index + 1) / 5
+                    RoundedRectangle(cornerRadius: skin.rail == .loadPlates ? 1 : 3,
+                                     style: .continuous)
+                        .fill((atPeak ? targetColor : color).opacity(lit ? 0.9 : 0.16))
+                        .frame(height: layout == .full
+                               ? (skin.rail == .loadPlates ? 4 : 2)
+                               : 1.5)
+                }
+            }
+            .frame(width: width)
+            .position(x: geo.size.width / 2, y: y)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A quiet dark plate directly beneath content. It is deliberately subtle but makes
+/// contrast independent of realm artwork, cracks, scanlines, and character geometry.
+struct ScannerReadoutScrim: View {
+    let layout: ScannerLayoutMode
+
+    var body: some View {
+        GeometryReader { geo in
+            let rect = layout.readoutRect(in: CGRect(origin: .zero, size: geo.size))
+            RoundedRectangle(cornerRadius: layout == .full ? 18 : 8, style: .continuous)
+                .fill(TimeChamber.void.opacity(layout == .full ? 0.28 : 0.22))
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
 struct ScouterLens: View {
     var tier: AuraTier
+    var skin: ScouterSkin = .vego
     var burstToken: Int = 0
-    /// Gauge fill 0…1 — the live power reading vs the ceiling. The tick strip lights
-    /// left→right to this level. Default 1 keeps standalone / preview use full.
-    var charge: Double = 1
-    /// Where the ceiling notch sits on the strip (0…1); −1 hides it.
-    var ceilingFrac: Double = -1
-    /// Where LAST WEEK's reading sits on the strip (0…1); −1 hides it. A nearer,
-    /// shorter marker than the ceiling — the target you actually beat most sessions.
-    var lastWeekFrac: Double = -1
+    /// One shared, honest measurement contract. Baseline explicitly renders as
+    /// calibration rather than inventing a reassuring half-full gauge.
+    var telemetry: ScannerTelemetry = .preview
     /// True when the live reading has crossed the ceiling — flips LOCK→PEAK and
     /// holds the indicator solid (the scouter has locked onto a record).
     var atCeiling: Bool = false
@@ -472,6 +1247,9 @@ struct ScouterLens: View {
     /// (1→0, animated by the caller) fades it. −1 / 0 = none.
     var milestoneTick: Int = -1
     var milestoneGlow: Double = 0
+    /// One subtle slash per earned badge on the lower rail; capped so the rail
+    /// remains an instrument detail rather than a second trophy case.
+    var etchedBadgeCount: Int = 0
 
     @State private var flare: CGFloat = 0
     @State private var sweepPhase: CGFloat = 0  // one-shot acquisition sweep travel (0→1)
@@ -479,19 +1257,21 @@ struct ScouterLens: View {
     @State private var spoolGlow: CGFloat = 0   // rim/bloom overshoot on an upward tier change
     @State private var crackFlash: Double = 0   // extra crack brightness on a PR crossing
     @State private var crackJitter: CGFloat = 0 // ~1px seeded strain buzz past 0.6 overload
+    @State private var blinkTask: Task<Void, Never>?
+    @State private var crackJitterTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = ScouterLensShape()
+        let glassShape = ScannerGlassShape(skin: skin, layout: .full)
         ZStack {
             // Soft aura bloom — charged phosphor (a held win glows brighter than idle),
             // brightening on inhale/burst (flare) and on a tier-up spool (spoolGlow).
-            shape.fill(tier.phosphor.opacity(0.16 * tier.intensity + Double(abs(flare)) * 0.25 + Double(abs(spoolGlow)) * 0.20))
+            glassShape.fill(tier.phosphor.opacity(0.16 * tier.intensity + Double(abs(flare)) * 0.25 + Double(abs(spoolGlow)) * 0.20))
                 .blur(radius: 26)
                 .scaleEffect(1.06 + flare * 0.06 + spoolGlow * 0.05)
 
             // Glass: dark core (legibility) warming to the scouter hue at the edges.
-            shape.fill(
+            glassShape.fill(
                 RadialGradient(
                     colors: [TimeChamber.void.opacity(0.82),
                              TimeChamber.void.opacity(0.5),
@@ -500,27 +1280,41 @@ struct ScouterLens: View {
                 )
             )
 
+            // Hardware sits below every live acquisition/strain effect. Both are
+            // perimeter-masked, so the motion reads across metal without touching
+            // workout controls or copy.
+            ScannerChassisArtwork(skin: skin, accentColor: tier.color)
+
             ZStack {
                 scanLines
                 sweepBar
             }
-            .clipShape(shape)
-            GeometryReader { geo in crackLayer(in: geo.size) }.clipShape(shape)
-            GeometryReader { geo in tickStrip(in: geo.size) }.clipShape(shape)
+            .rotationEffect(.degrees(skin.scanAngle))
+            .scaleEffect(1.1)
+            .clipShape(glassShape)
+            .mask(ScannerPerimeterMask(layout: .full))
+            GeometryReader { geo in crackLayer(in: geo.size) }
+                .clipShape(glassShape)
+                .mask(ScannerPerimeterMask(layout: .full))
+            ScannerTelemetryRail(
+                skin: skin, telemetry: telemetry, layout: .full,
+                palette: ScannerRailPalette(current: tier.color.opacity(0.92),
+                                             previous: SettColor.bone,
+                                             target: tier.secondary,
+                                             inactive: tier.color.opacity(0.16)),
+                milestoneTick: milestoneTick, milestoneGlow: milestoneGlow
+            )
+            ScannerStatusRail(skin: skin, layout: .full,
+                              progress: acquiring ? sweepPhase : 1,
+                              atPeak: atCeiling, color: tier.color,
+                              targetColor: tier.secondary)
             targetBrackets
+                .mask(ScannerPerimeterMask(layout: .full))
+            ScannerReadoutScrim(layout: .full)
             lockIndicator
-
-            // Rim — charged phosphor, its solidity reading the tier's FORM (a held win is
-            // a near-solid rim; idle a faint outline), brightening on flare + spool.
-            shape.stroke(tier.gradient,
-                         style: StrokeStyle(lineWidth: 2.5 + abs(flare) * 2 + abs(spoolGlow) * 1.6, lineJoin: .round))
-                .opacity(0.35 + 0.65 * tier.rimOpacity)
-                .shadow(color: tier.color.opacity(0.7 * tier.rimOpacity), radius: 8 + abs(flare) * 10 + abs(spoolGlow) * 8)
-            shape.stroke(tier.phosphor.opacity(0.35 * tier.rimOpacity), lineWidth: 1).padding(5)
-
-            emitter
+                .mask(ScannerPerimeterMask(layout: .full))
+            badgeEtchings
         }
-        .scaleEffect(1 + flare * 0.03)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onChange(of: tier) { old, new in
@@ -538,24 +1332,42 @@ struct ScouterLens: View {
             }
         }
         .onChange(of: acquiring) { _, isAcquiring in
+            blinkTask?.cancel()
             guard !reduceMotion else { return }
             if isAcquiring {
                 // One downward sweep — the scouter reading the fresh target.
                 sweepPhase = 0
                 withAnimation(.linear(duration: 0.35)) { sweepPhase = 1 }
-                // Lock dot searches (fast flicker) until the read settles.
+                // A short finite search flicker; acquisition itself is a finite beat,
+                // so an unbounded animation would only waste render work.
                 blink = false
-                withAnimation(.easeInOut(duration: 0.16).repeatForever(autoreverses: true)) { blink = true }
+                blinkTask = Task { @MainActor in
+                    for _ in 0 ..< 4 {
+                        try? await Task.sleep(for: .milliseconds(75))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeInOut(duration: 0.06)) { blink.toggle() }
+                    }
+                }
             } else {
-                // Settle: a finite anim replaces the repeatForever, stopping the loop.
+                // Settle the finite search flicker.
                 withAnimation(.easeOut(duration: 0.12)) { blink = false }
             }
         }
         .onChange(of: overload > 0.6) { _, straining in
+            crackJitterTask?.cancel()
             guard !reduceMotion else { return }
             if straining {
                 crackJitter = 0
-                withAnimation(.easeInOut(duration: 0.08).repeatForever(autoreverses: true)) { crackJitter = 1 }
+                crackJitterTask = Task { @MainActor in
+                    for step in 0 ..< 6 {
+                        try? await Task.sleep(for: .milliseconds(65))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.linear(duration: 0.045)) {
+                            crackJitter = step.isMultiple(of: 2) ? 1 : -1
+                        }
+                    }
+                    withAnimation(.easeOut(duration: 0.08)) { crackJitter = 0 }
+                }
             } else {
                 withAnimation(.easeOut(duration: 0.2)) { crackJitter = 0 }
             }
@@ -564,6 +1376,10 @@ struct ScouterLens: View {
             guard !reduceMotion, isPeak else { return }   // PR crossing: flash then reform
             crackFlash = 0.7
             withAnimation(.easeOut(duration: 0.5)) { crackFlash = 0 }
+        }
+        .onDisappear {
+            blinkTask?.cancel()
+            crackJitterTask?.cancel()
         }
     }
 
@@ -595,7 +1411,8 @@ struct ScouterLens: View {
     /// SCAN (searching) while acquiring, LOCK once settled, PEAK at the ceiling.
     private var lockCaption: String {
         if atCeiling { return "PEAK" }
-        return acquiring ? "SCAN" : "LOCK"
+        if acquiring { return "SCAN" }
+        return telemetry.mode == .baseline ? "BASE" : "LOCK"
     }
 
     /// Faint horizontal scan lines — a STATIC phosphor grid (no drift at rest).
@@ -671,44 +1488,26 @@ struct ScouterLens: View {
         .allowsHitTesting(false)
     }
 
-    /// Live power gauge along the bottom inner edge — the scouter scale. Ticks light
-    /// left→right to `charge`; a taller notch marks the ceiling (prior best), so you
-    /// watch the reading march toward it and, on a PR, sweep visibly past. Pure state.
-    private func tickStrip(in size: CGSize) -> some View {
-        let ceilingIndex = ceilingFrac >= 0 ? min(17, max(0, Int((ceilingFrac * 17).rounded()))) : -1
-        let lastIndex = lastWeekFrac >= 0 ? min(17, max(0, Int((lastWeekFrac * 17).rounded()))) : -1
-        return HStack(alignment: .bottom, spacing: 5) {
-            ForEach(0 ..< 18, id: \.self) { i in
-                let lit = Double(i) / 17 <= charge
-                let isCeiling = i == ceilingIndex
-                let isLast = i == lastIndex && i != ceilingIndex   // ceiling wins a tie
-                let isMilestone = i == milestoneTick && milestoneGlow > 0
-                Rectangle()
-                    .fill(isCeiling ? tier.secondary
-                          : isLast ? SettColor.bone                // last-week: a neutral bone marker
-                          : (isMilestone ? tier.secondary : tier.color.opacity(lit ? 0.9 : 0.16)))
-                    .frame(width: (isCeiling || isLast) ? 2 : 1.5,
-                           height: (isCeiling ? 11 : (isLast ? 9 : (lit ? 8 : 4))) + (isMilestone ? CGFloat(5 * milestoneGlow) : 0))
-                    .brightness(isMilestone ? milestoneGlow * 0.3 : 0)
-            }
-        }
-        .frame(width: size.width * 0.62)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .position(x: size.width / 2, y: size.height - 16)
-    }
-
     /// Small corner target brackets inside the top corners — the reticle.
     private var targetBrackets: some View {
-        CornerReticle(arm: 12)
-            .stroke(tier.color.opacity(0.5), lineWidth: 1.5)
-            .padding(.horizontal, 44)
-            .padding(.vertical, 18)
+        GeometryReader { geo in
+            let rect = CGRect(origin: .zero, size: geo.size)
+            let bounds = ScouterLensShape(skin: skin).path(in: rect).boundingRect
+            CornerReticle(arm: 12)
+                .stroke(tier.color.opacity(0.5),
+                        lineWidth: 1.5 * CGFloat(min(1.8, max(0.6, skin.frameWeight))))
+                .frame(width: max(1, bounds.width - 88), height: max(1, bounds.height - 36))
+                .position(x: bounds.midX, y: bounds.midY)
+        }
     }
 
     /// A blinking lock light + "LOCK" caption at the top of the lens — the scouter
     /// has a target. Top-centre so it always sits fully inside the glass.
     private var lockIndicator: some View {
         GeometryReader { geo in
+            let rect = CGRect(origin: .zero, size: geo.size)
+            let bounds = ScouterLensShape(skin: skin).path(in: rect).boundingRect
+            let keepOut = ScannerLayoutMode.full.keepOutRect(in: rect)
             HStack(spacing: 4) {
                 Circle()
                     .fill(tier.color)
@@ -720,32 +1519,485 @@ struct ScouterLens: View {
                     .kerning(1)
                     .foregroundStyle(tier.color.opacity(0.85))
             }
-            .position(x: geo.size.width / 2, y: 16)
+            // Generated metal varies from near-black recesses to silver highlights.
+            // A tiny instrument plate keeps SCAN/LOCK/PEAK readable on every chassis
+            // without moving it into the protected control area.
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(TimeChamber.void.opacity(0.88))
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .stroke(tier.color.opacity(0.28), lineWidth: 0.6)
+                    }
+            }
+            .position(x: bounds.midX,
+                      y: min(bounds.minY + 16, keepOut.minY - 17))
         }
     }
 
-    /// The scouter's characteristic side piece: a triangular emitter off the left
-    /// point with a small hinge dot — the bit that would clip over the ear.
-    private var emitter: some View {
+    /// Accumulated history cut into the lower rim. Iron-on-phosphor keeps it nearly
+    /// subliminal; the cap of twelve matches the halo's legible orbit capacity.
+    private var badgeEtchings: some View {
         GeometryReader { geo in
-            let midY = geo.size.height / 2
-            ZStack {
-                Path { p in
-                    p.move(to: CGPoint(x: 0, y: midY - 14))
-                    p.addLine(to: CGPoint(x: -14, y: midY))
-                    p.addLine(to: CGPoint(x: 0, y: midY + 14))
-                    p.closeSubpath()
+            let count = min(12, max(0, etchedBadgeCount))
+            let rect = CGRect(origin: .zero, size: geo.size)
+            let bounds = ScouterLensShape(skin: skin).path(in: rect).boundingRect
+            HStack(spacing: 3) {
+                ForEach(0 ..< count, id: \.self) { _ in
+                    Rectangle()
+                        .fill(SettColor.iron.opacity(0.86))
+                        .frame(width: 1.25, height: 5)
+                        .rotationEffect(.degrees(28))
                 }
-                .fill(tier.gradient)
-                .shadow(color: tier.color.opacity(0.7), radius: 5)
-                Circle()
-                    .fill(tier.secondary)
-                    .frame(width: 5, height: 5)
-                    .position(x: -8, y: midY)
             }
+            .position(x: bounds.midX, y: bounds.maxY - 3)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Legacy compact vector renderer retained for focused geometry comparisons. Shipping
+/// Home uses `HomeScouterLens` so its identity exactly matches the workout chassis.
+struct CompactScouterLens: View {
+    let skin: ScouterSkin
+    let telemetry: ScannerTelemetry
+    let acquiring: Bool
+    let scanComplete: Bool
+
+    @State private var sweep: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let outline = ScouterLensShape(skin: skin)
+        let glass = ScannerGlassShape(skin: skin, layout: .compact)
+        ZStack {
+            glass.fill(
+                RadialGradient(colors: [TimeChamber.void.opacity(0.92),
+                                        TimeChamber.void.opacity(0.70),
+                                        SettColor.heroCyan.opacity(0.10)],
+                               center: .center, startRadius: 3, endRadius: 140)
+            )
+
+            GeometryReader { geo in
+                let spacing: CGFloat = 9
+                let count = Int(geo.size.height / spacing) + 2
+                ZStack(alignment: .top) {
+                    ForEach(0 ..< count, id: \.self) { index in
+                        Rectangle()
+                            .fill(SettColor.heroCyan.opacity(0.065))
+                            .frame(height: 1)
+                            .offset(y: CGFloat(index) * spacing - spacing)
+                    }
+                    if acquiring && !reduceMotion {
+                        Rectangle()
+                            .fill(LinearGradient(colors: [.clear,
+                                                         SettColor.heroCyan.opacity(0.62),
+                                                         .clear],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(height: 2)
+                            .shadow(color: SettColor.heroCyan.opacity(0.6), radius: 3)
+                            .offset(y: sweep * max(0, geo.size.height - 2))
+                    }
+                }
+                .rotationEffect(.degrees(skin.scanAngle))
+            }
+            .clipShape(glass)
+            .mask(ScannerPerimeterMask(layout: .compact))
+
+            ScannerChassisDetailShape(skin: skin)
+                .stroke(SettColor.heroCyan.opacity(0.42),
+                        style: StrokeStyle(lineWidth: max(0.7, skin.frameWeight * 0.8),
+                                           lineCap: .square, lineJoin: .miter))
+                .mask(ScannerPerimeterMask(layout: .compact))
+
+            ScannerTelemetryRail(
+                skin: skin, telemetry: telemetry, layout: .compact,
+                palette: ScannerRailPalette(current: SettColor.heroCyan.opacity(0.92),
+                                             previous: SettColor.bone,
+                                             target: SettColor.bone.opacity(0.95),
+                                             inactive: SettColor.heroCyan.opacity(0.15))
+            )
+            ScannerStatusRail(skin: skin, layout: .compact,
+                              progress: acquiring ? sweep : 1,
+                              atPeak: scanComplete || telemetry.transition == .ascended,
+                              color: SettColor.heroCyan,
+                              targetColor: SettColor.bone)
+            ScannerReadoutScrim(layout: .compact)
+
+            outline.stroke(SettColor.heroCyan.opacity(0.74),
+                           style: StrokeStyle(lineWidth: max(0.8, 1.15 * skin.frameWeight),
+                                              lineJoin: .round))
+                .shadow(color: SettColor.heroCyan.opacity(0.25), radius: 4)
+                .mask(ScannerPerimeterMask(layout: .compact))
+            outline.stroke(SettColor.heroCyan.opacity(0.18), lineWidth: 0.7)
+                .padding(3)
+                .mask(ScannerPerimeterMask(layout: .compact))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { if acquiring { startSweep() } }
+        .onChange(of: acquiring) { _, isAcquiring in
+            if isAcquiring { startSweep() }
+        }
+    }
+
+    private func startSweep() {
+        guard !reduceMotion else { return }
+        sweep = 0
+        withAnimation(.linear(duration: 0.50)) { sweep = 1 }
+    }
+}
+
+/// Home's readable production scanner. It uses the exact same generated chassis and
+/// 344 × 236 geometry as the workout scanner, scaled proportionally by its caller.
+/// This keeps every patron—including Luma's paired sensor capsule—visually identical
+/// across surfaces while Home retains cyan instrument semantics.
+struct HomeScouterLens: View {
+    let skin: ScouterSkin
+    let telemetry: ScannerTelemetry
+    let acquiring: Bool
+    let scanComplete: Bool
+
+    @State private var sweep: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let outline = ScouterLensShape(skin: skin)
+        let glass = ScannerGlassShape(skin: skin, layout: .full)
+        ZStack {
+            glass.fill(
+                RadialGradient(colors: [TimeChamber.void.opacity(0.94),
+                                        TimeChamber.void.opacity(0.72),
+                                        SettColor.heroCyan.opacity(0.10)],
+                               center: .center, startRadius: 4, endRadius: 180)
+            )
+
+            ScannerChassisArtwork(skin: skin, accentColor: SettColor.heroCyan)
+
+            GeometryReader { geo in
+                let spacing: CGFloat = max(6, geo.size.height / 18)
+                let count = Int(geo.size.height / spacing) + 2
+                ZStack(alignment: .top) {
+                    ForEach(0 ..< count, id: \.self) { index in
+                        Rectangle()
+                            .fill(SettColor.heroCyan.opacity(0.055))
+                            .frame(height: 1)
+                            .offset(y: CGFloat(index) * spacing - spacing)
+                    }
+                    if acquiring && !reduceMotion {
+                        Rectangle()
+                            .fill(LinearGradient(colors: [.clear,
+                                                         SettColor.heroCyan.opacity(0.62),
+                                                         .clear],
+                                                 startPoint: .leading,
+                                                 endPoint: .trailing))
+                            .frame(height: 2)
+                            .shadow(color: SettColor.heroCyan.opacity(0.6), radius: 3)
+                            .offset(y: sweep * max(0, geo.size.height - 2))
+                    }
+                }
+                .rotationEffect(.degrees(skin.scanAngle))
+            }
+            .clipShape(glass)
+            .mask(ScannerPerimeterMask(layout: .full))
+
+            ScannerTelemetryRail(
+                skin: skin, telemetry: telemetry, layout: .full,
+                palette: ScannerRailPalette(current: SettColor.heroCyan.opacity(0.94),
+                                             previous: SettColor.bone,
+                                             target: SettColor.bone.opacity(0.98),
+                                             inactive: SettColor.heroCyan.opacity(0.15))
+            )
+            ScannerStatusRail(skin: skin, layout: .full,
+                              progress: acquiring ? sweep : 1,
+                              atPeak: scanComplete || telemetry.transition == .ascended,
+                              color: SettColor.heroCyan,
+                              targetColor: SettColor.bone)
+            ScannerReadoutScrim(layout: .full)
+
+            outline.stroke(SettColor.heroCyan.opacity(0.36),
+                           style: StrokeStyle(lineWidth: max(0.7, skin.frameWeight * 0.65),
+                                              lineJoin: .round))
+                .mask(ScannerPerimeterMask(layout: .full))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { if acquiring { startSweep() } }
+        .onChange(of: acquiring) { _, isAcquiring in
+            if isAcquiring { startSweep() }
+        }
+    }
+
+    private func startSweep() {
+        guard !reduceMotion else { return }
+        sweep = 0
+        withAnimation(.linear(duration: 0.50)) { sweep = 1 }
+    }
+}
+
+#if DEBUG
+/// Scanner tuning/QA surface. `SETT_DEBUG_SCANNERSKIN=1` opens it; passing a patron
+/// raw value (for example `zyn`) seeds the live controls from that patron's tuple.
+/// The matrix is the visual gate: seven skins, the four outcome colours, one family.
+struct ScannerSkinLab: View {
+    private struct TierSample: Identifiable {
+        let name: String
+        let tier: AuraTier
+        var id: String { name }
+    }
+
+    @State private var selectedCharacter: CharacterKey
+    @State private var showsKeepOut = true
+
+    private let tiers: [TierSample] = [
+        TierSample(name: "HOLD", tier: .base),
+        TierSample(name: "BEAT", tier: .ascended),
+        TierSample(name: "PEAK", tier: .radiant),
+        TierSample(name: "DOWN", tier: .fatigued),
+    ]
+
+    init() {
+        let raw = ProcessInfo.processInfo.environment["SETT_DEBUG_SCANNERSKIN"] ?? ""
+        let character = CharacterKey(rawValue: raw) ?? .vego
+        _selectedCharacter = State(initialValue: character)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                labHeader
+                liveEditor
+                compactMatrix
+                familyMatrix
+            }
+            .padding(14)
+        }
+        .dungeonBackground()
+        .preferredColorScheme(.dark)
+    }
+
+    private var labHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("SCANNER LAB")
+                .font(.system(size: 16, weight: .heavy, design: .monospaced))
+                .kerning(2)
+                .foregroundStyle(SettColor.bone)
+            Text("CATEGORICAL CHASSIS · PROTECTED READOUT QA")
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .kerning(1.2)
+                .foregroundStyle(SettColor.ash)
+        }
+    }
+
+    private var liveEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Eyebrow("FULL FIT · 344 × 236")
+                Spacer()
+                Picker("Patron", selection: $selectedCharacter) {
+                    ForEach(CharacterKey.allCases, id: \.self) { character in
+                        Text(shortName(character)).tag(character)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(SettColor.heroCyan)
+                Toggle("SAFE", isOn: $showsKeepOut)
+                    .labelsHidden()
+                    .tint(TimeChamber.scouterRed)
+            }
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                workoutFixture(character: selectedCharacter)
+                    .padding(.horizontal, 4)
+            }
+            Text("WORST-CASE CONTENT · 44PT CONTROLS · BASE/LAST/CEILING/OVERFLOW")
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .kerning(0.8)
+                .foregroundStyle(SettColor.ash)
+        }
+        .settCard()
+    }
+
+    private func workoutFixture(character: CharacterKey) -> some View {
+        let skin = ScouterSkin.skin(for: character)
+        return ZStack {
+            ScouterLens(tier: .base, skin: skin, telemetry: .preview,
+                        etchedBadgeCount: 8)
+                .frame(width: 344, height: 236)
+            VStack(spacing: 5) {
+                fixtureRow(value: "999.9", unit: "LB")
+                VStack(spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text("PWR")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .kerning(2)
+                            .foregroundStyle(TimeChamber.scouterGreen)
+                        Text("12345")
+                            .font(.system(size: 27, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(TimeChamber.scouterGreen)
+                        Text("+999")
+                            .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(TimeChamber.scouterGreen)
+                    }
+                    Text("LAST 9999   CEILING 12345")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .kerning(1)
+                        .foregroundStyle(SettColor.bone.opacity(0.72))
+                }
+                fixtureRow(value: "99", unit: "REPS")
+            }
+            .frame(width: 300, height: 150)
+            if showsKeepOut {
+                let rect = ScannerLayoutMode.full.keepOutRect(
+                    in: CGRect(origin: .zero, size: ScannerLayoutMode.workoutCanvas))
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(TimeChamber.scouterRed.opacity(0.8),
+                            style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .frame(width: rect.width, height: rect.height)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: 344, height: 236)
+    }
+
+    private func fixtureRow(value: String, unit: String) -> some View {
+        HStack(spacing: 12) {
+            fixtureButton("minus")
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(value)
+                    .font(.system(size: 40, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(SettColor.bone)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(unit)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(SettColor.ash)
+            }
+            fixtureButton("plus")
+        }
+    }
+
+    private func fixtureButton(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(SettColor.bone)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(TimeChamber.void.opacity(0.55)))
+            .overlay(Circle().strokeBorder(SettColor.iron, lineWidth: 1))
+    }
+
+    private var compactMatrix: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("HOME FIT · 214 × 147 · 344:236")
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(spacing: 12) {
+                    ForEach(compactCharacters, id: \.self) { character in
+                        VStack(spacing: 5) {
+                            homeFixture(character: character)
+                            Text(shortName(character).uppercased())
+                                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.bone)
+                        }
+                    }
+                }
+            }
+        }
+        .settCard()
+    }
+
+    /// Mirrors Home's production call site at an exact 344:236 aspect. Keeping this
+    /// fixture proportional catches identity regressions in generated chassis artwork,
+    /// especially Luma's paired sensor capsule, before they reach the overview.
+    private func homeFixture(character: CharacterKey) -> some View {
+        let width: CGFloat = 214
+        let height = width * 236 / 344
+        return ZStack {
+            HomeScouterLens(skin: ScouterSkin.skin(for: character),
+                            telemetry: .home(currentPL: 18_750,
+                                             previousPL: 17_900),
+                            acquiring: false, scanComplete: false)
+                .frame(width: width, height: height)
+            HStack(alignment: .center, spacing: 4) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("18,750")
+                        .font(.system(size: 34, weight: .heavy,
+                                      design: .rounded).italic())
+                        .monospacedDigit()
+                        .foregroundStyle(Aura.gold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.46)
+                    Text("ZENITH")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(SettColor.heroCyan)
+                }
+                Spacer(minLength: 0)
+                CharacterAvatarView(character: character, tier: .base, size: 42)
+                    .shadow(color: SettColor.heroCyan.opacity(0.3), radius: 4)
+            }
+            .frame(width: width * 300 / 344,
+                   height: height * 150 / 236)
+        }
+        .frame(width: width, height: height)
+    }
+
+    private var familyMatrix: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("FAMILY GATE · 7 PATRONS × 4 TIERS")
+            ScrollView(.horizontal, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text("").frame(width: 64)
+                        ForEach(tiers) { item in
+                            Text(item.name)
+                                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                .kerning(1)
+                                .foregroundStyle(item.tier.color)
+                                .frame(width: 144)
+                        }
+                    }
+                    ForEach(CharacterKey.allCases, id: \.self) { character in
+                        HStack(spacing: 8) {
+                            Text(shortName(character).uppercased())
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.bone)
+                                .frame(width: 64, alignment: .leading)
+                            ForEach(tiers) { item in
+                                ScouterLens(tier: item.tier,
+                                            skin: ScouterSkin.skin(for: character),
+                                            telemetry: .preview, etchedBadgeCount: 8)
+                                    .frame(width: 144, height: 92)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .settCard()
+    }
+
+    /// Keep the selected patron first so one screenshot exercises that patron at both
+    /// production footprints without requiring horizontal scrolling in the QA harness.
+    private var compactCharacters: [CharacterKey] {
+        [selectedCharacter] + CharacterKey.allCases.filter { $0 != selectedCharacter }
+    }
+
+    private func shortName(_ character: CharacterKey) -> String {
+        switch character {
+        case .vego: "Vego"
+        case .gosi: "Gosi"
+        case .barok: "Barok"
+        case .nyra: "Nyra"
+        case .torren: "Torren"
+        case .luma: "Luma"
+        case .zyn: "Zyn"
         }
     }
 }
+#endif
 
 // MARK: - Ki convergence (inward speck rush that hands off to the burst)
 
@@ -939,15 +2191,15 @@ struct RealmDoorwayCard<Content: View, Accessory: View>: View {
         .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
         .onAppear {
             guard emphasized && !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 22).repeatForever(autoreverses: true)) {
+            // A single finite Ken-Burns settle keeps Home's mounted doorway idle.
+            withAnimation(.easeInOut(duration: 22)) {
                 drifting = true
             }
         }
     }
 
-    /// Slow Ken-Burns breath on the emphasized doorway only (list rows stay static
-    /// — a screenful of drifting rows would read as noise). Reduce Motion holds a
-    /// fixed mid-drift scale so the crop matches without movement.
+    /// Slow finite Ken-Burns settle on the emphasized doorway only (list rows stay
+    /// static). Reduce Motion holds a fixed mid-drift scale without movement.
     private var artScale: CGFloat {
         guard emphasized else { return 1 }
         if reduceMotion { return 1.08 }

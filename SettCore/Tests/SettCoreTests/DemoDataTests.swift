@@ -24,6 +24,11 @@ struct DemoDataTests {
         #expect(workouts.allSatisfy { $0.needsPush == false })
         #expect(workouts.allSatisfy { $0.routineID != nil && $0.routineNameSnapshot != nil })
         #expect(workouts.allSatisfy { $0.gymID != nil && $0.gymNameSnapshot != nil })
+        #expect(workouts.filter(\.restedSurge).count >= 5)
+
+        let awards = try context.fetch(FetchDescriptor<BadgeAward>())
+            .filter { $0.deletedAt == nil }
+        #expect(awards.contains { $0.badgeKey == "surge_rider" })
 
         let sleepDays = try context.fetch(FetchDescriptor<SleepDay>())
         #expect(sleepDays.count > 170)
