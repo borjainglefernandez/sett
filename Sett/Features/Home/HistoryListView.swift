@@ -146,30 +146,6 @@ struct HistoryListView: View {
         let gymName: String?
     }
 
-    /// Scalar-only task identities. A count-based identity misses edits that keep the
-    /// number of rows unchanged (rating/title/date changes and award reassignment),
-    /// while hashing relationships here would put SwiftData faults back on the render
-    /// path. These stamps contain only stored scalar fields relevant to this screen.
-    private struct WorkoutRefreshStamp: Hashable {
-        let id: UUID
-        let title: String
-        let startedAt: Date
-        let endedAt: Date?
-        let pausedSeconds: Int
-        let ratingHalfStars: Int?
-        let isCasual: Bool
-        let phaseRaw: String?
-        let gymName: String?
-        let bodyweightGrams: Int?
-        let updatedAt: Date
-    }
-
-    private struct BadgeRefreshStamp: Hashable {
-        let id: UUID
-        let workoutID: UUID?
-        let updatedAt: Date
-    }
-
     @State private var rowSnapshots: [HistoryRow] = []
     /// Extracted once per appearance/delete; workoutNet is pure over these.
     /// Per-workout volume/sets/reps/top-e1RM, traversed ONCE (refreshMetrics) rather than
@@ -265,7 +241,7 @@ struct HistoryListView: View {
         .navigationTitle("All Workouts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { sortMenu }
-        .task(id: workoutRefreshStamps) {
+        .task(id: workoutRefreshStamp) {
             // Publish lightweight rows first. The full comparison pass is deliberately
             // delayed until after the push animation.
             await Task.yield()
@@ -275,7 +251,7 @@ struct HistoryListView: View {
             guard !Task.isCancelled else { return }
             await refreshSamples()
         }
-        .task(id: badgeRefreshStamps) {
+        .task(id: badgeRefreshStamp) {
             // Badge changes do not need to restart the history-wide net calculation.
             // Rebuild their scalar tally independently and publish it once.
             await Task.yield()
@@ -614,33 +590,49 @@ struct HistoryListView: View {
 
     // MARK: Data
 
-    /// Stable, scalar-only revision values for `.task(id:)`. Sorting by UUID keeps
-    /// an equivalent query result from spuriously cancelling/restarting the task if
-    /// SwiftData returns equal rows in a different incidental order.
-    private var workoutRefreshStamps: [WorkoutRefreshStamp] {
-        workouts.map { workout in
-            WorkoutRefreshStamp(id: workout.id,
-                                title: workout.title,
-                                startedAt: workout.startedAt,
-                                endedAt: workout.endedAt,
-                                pausedSeconds: workout.pausedSeconds,
-                                ratingHalfStars: workout.ratingHalfStars,
-                                isCasual: workout.isCasual,
-                                phaseRaw: workout.phaseRaw,
-                                gymName: workout.gymNameSnapshot,
-                                bodyweightGrams: workout.bodyweightGrams,
-                                updatedAt: workout.updatedAt)
+    /// Order-independent scalar revision for `.task(id:)`.
+    ///
+    /// SwiftUI re-evaluates a task's id on EVERY body pass, so this has to be cheap.
+    /// The previous version allocated one stamp struct per workout and then sorted
+    /// them by `id.uuidString` — and `UUID.uuidString` mints a fresh 36-character
+    /// String on *each* comparison, so an 80-row history burned roughly a thousand
+    /// String allocations per render, plus an O(n log n) sort and a deep element-wise
+    /// Equatable compare. XOR-folding per-row hashes is O(n), allocates nothing, and
+    /// is inherently order-independent — so incidental SwiftData row ordering still
+    /// can't spuriously cancel and restart the task, which is what the sort was for.
+    ///
+    /// Only stored scalars are hashed; touching a relationship here would put
+    /// SwiftData faults back on the render path.
+    private var workoutRefreshStamp: Int {
+        var digest = workouts.count
+        for workout in workouts {
+            var hasher = Hasher()
+            hasher.combine(workout.id)
+            hasher.combine(workout.title)
+            hasher.combine(workout.startedAt)
+            hasher.combine(workout.endedAt)
+            hasher.combine(workout.pausedSeconds)
+            hasher.combine(workout.ratingHalfStars)
+            hasher.combine(workout.isCasual)
+            hasher.combine(workout.phaseRaw)
+            hasher.combine(workout.gymNameSnapshot)
+            hasher.combine(workout.bodyweightGrams)
+            hasher.combine(workout.updatedAt)
+            digest ^= hasher.finalize()
         }
-        .sorted { $0.id.uuidString < $1.id.uuidString }
+        return digest
     }
 
-    private var badgeRefreshStamps: [BadgeRefreshStamp] {
-        badgeAwards.map { award in
-            BadgeRefreshStamp(id: award.id,
-                              workoutID: award.workoutID,
-                              updatedAt: award.updatedAt)
+    private var badgeRefreshStamp: Int {
+        var digest = badgeAwards.count
+        for award in badgeAwards {
+            var hasher = Hasher()
+            hasher.combine(award.id)
+            hasher.combine(award.workoutID)
+            hasher.combine(award.updatedAt)
+            digest ^= hasher.finalize()
         }
-        .sorted { $0.id.uuidString < $1.id.uuidString }
+        return digest
     }
 
     private func refreshRowSnapshots() {
