@@ -1297,12 +1297,19 @@ public final class WorkoutSessionStore {
         let formBefore = UserForm.form(forPL: plBefore).index
 
         let badgesBefore = earnedBadgeKeys()
-        // Stamp goals this workout completed (completedAt/updatedAt/needsPush) — the
-        // evaluator honors completedAt, and goal-completion badges require the stamp
-        // to exist before reconciliation. This ordering lets finish run one complete
-        // history pass instead of recomputing once before and once after goal stamps.
-        let completedGoals = stampCompletedGoals(among: openGoalsBefore)
+        // Goal completion is stamped by ProgressionReconciler INSIDE recompute — it is
+        // the single stamping authority. It evaluates PR targets against VERIFIED
+        // evidence (a provisional / fat-fingered lift can never close a goal), and it
+        // re-reads the goals after stamping so goal-completion badges still land in the
+        // same pass. Stamping here first would set completedAt with the evaluator's
+        // generous compatibility path, and the reconciler would then skip the row —
+        // letting the unverified stamp win permanently.
         progression.recompute(context: context)
+        // Anything open before the recompute that now carries completedAt was completed
+        // BY this workout.
+        let completedGoals = openGoalsBefore
+            .filter { $0.completedAt != nil }
+            .map { goalTitle($0) }
         let badgesAfter = earnedBadgeKeys()
         let newBadges = badgesAfter.subtracting(badgesBefore).sorted()
         let formAfter = UserForm.form(forPL: progression.snapshotPowerLevel).index
@@ -1430,33 +1437,6 @@ public final class WorkoutSessionStore {
             predicate: #Predicate { $0.deletedAt == nil && $0.isActive && $0.completedAt == nil },
             sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         return (try? context.fetch(descriptor)) ?? []
-    }
-
-    /// Evaluate the given open goals against the post-workout data; stamp any that
-    /// are now complete (completedAt + sync discipline) and return their titles.
-    private func stampCompletedGoals(among goals: [Goal]) -> [String] {
-        guard !goals.isEmpty else { return [] }
-        let setSamples = SampleExtractor.setSamples(context: context)
-        let workoutSamples = SampleExtractor.workoutSamples(context: context)
-        var titles: [String] = []
-        for goal in goals {
-            let sample = GoalSample(id: goal.id, kind: goal.kind, targetValue: goal.targetValue,
-                                    exerciseID: goal.exerciseID, startDate: goal.startDate,
-                                    endDate: goal.endDate, isActive: goal.isActive,
-                                    completedAt: goal.completedAt, createdAt: goal.createdAt)
-            let progress = GoalEvaluator.progress(goal: sample, setSamples: setSamples,
-                                                  workoutSamples: workoutSamples,
-                                                  calendar: canonicalProgressionCalendar,
-                                                  asOf: .now)
-            guard progress.isComplete else { continue }
-            goal.completedAt = .now
-            goal.isActive = false
-            goal.updatedAt = .now
-            goal.needsPush = true
-            titles.append(goalTitle(goal))
-        }
-        if !titles.isEmpty { persist() }
-        return titles
     }
 
     private func goalTitle(_ goal: Goal) -> String {

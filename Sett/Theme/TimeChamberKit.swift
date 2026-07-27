@@ -402,7 +402,12 @@ struct MoteField: View {
             }
         }
         .onChange(of: tier) { old, new in
-            guard animationAllowed, new.rank > old.rank else { return }
+            // Gate on VISIBILITY and power only — deliberately not on `animationAllowed`,
+            // which also excludes Reduce Motion and would make the branch below dead code.
+            // Reduce Motion still gets the tier-up brightness STEP (the static Canvas
+            // fallback reads spoolBias); what it loses is the springy inward drift.
+            guard motionEnabled, scenePhase == .active, !lowPowerMode,
+                  new.rank > old.rank else { return }
             spoolBias = 1
             if reduceMotion {
                 withAnimation(.easeOut(duration: 0.5)) { spoolBias = 0 }

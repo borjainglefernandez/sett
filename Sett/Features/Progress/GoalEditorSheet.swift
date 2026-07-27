@@ -34,6 +34,11 @@ struct GoalEditorSheet: View {
     @State private var selectedExerciseID: UUID?
     @State private var selectedExerciseName: String?
     @State private var isPickingExercise = false
+    /// The selected lift's best e1RM, resolved ONCE per exercise selection. Reading it
+    /// from the view body would walk the entire set history on every re-render — i.e.
+    /// on every stepper tap — which is the per-render O(history) trap this screen used
+    /// to have. 0 = none/not resolved.
+    @State private var currentBestGrams = 0
 
     private var unit: WeightUnit { services.settings.unit }
     private var isEditing: Bool { editing != nil }
@@ -103,12 +108,14 @@ struct GoalEditorSheet: View {
                                            selectedID: selectedExerciseID) { exercise in
                     selectedExerciseID = exercise.id
                     selectedExerciseName = exercise.name
+                    // One history walk per selection, cached for the "CURRENT e1RM" line.
+                    let best = currentBestE1RM(for: exercise.id)
+                    currentBestGrams = best
                     // Seed one plate-step above the lift's current best so a fresh PR goal
                     // never opens already-completed; the flat 135/60 fallback stands for
                     // lifts with no history, and editing never re-seeds a committed target.
-                    if !isEditing {
-                        let best = currentBestE1RM(for: exercise.id)
-                        if best > 0 { prTargetGrams = best + services.settings.incrementGrams }
+                    if !isEditing, best > 0 {
+                        prTargetGrams = best + services.settings.incrementGrams
                     }
                 }
             }
@@ -220,13 +227,10 @@ struct GoalEditorSheet: View {
                                        onTapValue: { isTypingTarget = true })
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                if let id = selectedExerciseID {
-                    let best = currentBestE1RM(for: id)
-                    if best > 0 {
-                        HStack {
-                            Eyebrow("CURRENT e1RM \(services.settings.displayWeight(best))")
-                            Spacer()
-                        }
+                if selectedExerciseID != nil, currentBestGrams > 0 {
+                    HStack {
+                        Eyebrow("CURRENT e1RM \(services.settings.displayWeight(currentBestGrams))")
+                        Spacer()
                     }
                 }
             }
@@ -312,6 +316,8 @@ struct GoalEditorSheet: View {
             prTargetGrams = goal.targetValue
             selectedExerciseID = goal.exerciseID
             selectedExerciseName = goal.exerciseNameSnapshot
+            // Resolve the cached best once on open; the body never walks history itself.
+            currentBestGrams = goal.exerciseID.map(currentBestE1RM(for:)) ?? 0
         }
     }
 

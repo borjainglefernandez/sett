@@ -95,4 +95,52 @@ struct PatronUnlocksTests {
             #expect(!copy.contains("!")) // story voice: no exclamation marks
         }
     }
+
+    /// Badges are PERMANENT: an award already in a user's ledger keeps counting even
+    /// after its key leaves the live config. Dropping a retired key from the lookup
+    /// silently RE-LOCKS a patron the user already awakened, so the reverse index must
+    /// stay a superset of every key ever shipped.
+    @Test("Retired badge keys still wake their patron")
+    func retiredKeysStillUnlock() {
+        let retiredExpectations: [(key: String, patron: CharacterKey)] = [
+            ("midnight_oil", .zyn),        // shipped in the v2 catalog, cut in v3
+            ("reforged", .zyn),
+            ("return_to_form", .zyn),
+            ("dawn_patrol", .gosi),
+            ("million_pound_club", .barok),
+            ("twenty_ton_day", .barok),
+            ("ten_million", .barok),
+            ("hundred_grand", .barok),
+            ("walking_legend", .vego),
+            ("chamber_regular", .nyra),
+            ("by_the_book", .torren),
+            ("planners_pride", .torren),
+            ("lab_partner", .luma),
+            ("well_rested", .luma),
+        ]
+        for (key, patron) in retiredExpectations {
+            #expect(PatronUnlocks.patron(forBadgeKey: key) == patron,
+                    "retired badge \(key) must still map to \(patron)")
+            #expect(PatronUnlocks.unlockedPatrons(badgeKeys: [key]) == [.vego, patron],
+                    "a ledger holding only \(key) must keep \(patron) awake")
+        }
+    }
+
+    /// A live badge with no patron line premieres silent in the workout summary.
+    @Test("Every live badge has a patron voice line")
+    func everyBadgeHasAPatronLine() throws {
+        let config = try ProgressionConfig.load()
+        for def in config.badges {
+            let line = PatronLines.line(forBadgeKey: def.key)
+            #expect(line?.isEmpty == false, "badge \(def.key) has no patron line")
+        }
+    }
+
+    /// Retired keys keep their lines too — a historical medallion still speaks.
+    @Test("Retired badges keep their patron lines")
+    func retiredBadgesKeepLines() {
+        for key in ["midnight_oil", "reforged", "dawn_patrol", "million_pound_club"] {
+            #expect(PatronLines.line(forBadgeKey: key)?.isEmpty == false)
+        }
+    }
 }

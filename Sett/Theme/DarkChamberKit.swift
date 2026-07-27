@@ -1065,6 +1065,9 @@ public struct LevelUpBanner: View {
     @Environment(\.settTabIsActive) private var tabIsActive
     @State private var burst = false
     @State private var burstTask: Task<Void, Never>?
+    /// The ascension beat is a once-per-banner event. Without this, re-entering the
+    /// tab would replay the haptic every time.
+    @State private var hasPlayedBeat = false
 
     public init(form: UserForm, onAcknowledge: @escaping () -> Void) {
         self.form = form
@@ -1108,24 +1111,15 @@ public struct LevelUpBanner: View {
         }
         .buttonStyle(.plain)
         .materialize()
-        .onAppear {
-            guard tabIsActive, scenePhase == .active else { return }
-            Haptics.levelUp()
-            guard !reduceMotion, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-            burst = true
-            burstTask?.cancel()
-            burstTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(900))
-                guard !Task.isCancelled else { return }
-                burst = false
-                burstTask = nil
-            }
-        }
+        .onAppear { playAscensionBeatIfReady() }
         .onChange(of: tabIsActive) { _, active in
-            if !active { stopBurst() }
+            // The banner is persistent, so it can mount while the user is on another
+            // tab (or backgrounded). Deferring the beat until they actually look is the
+            // point — dropping it entirely is not, so fire it on the way IN as well.
+            if active { playAscensionBeatIfReady() } else { stopBurst() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { stopBurst() }
+            if phase == .active { playAscensionBeatIfReady() } else { stopBurst() }
         }
         .onDisappear { stopBurst() }
         .accessibilityElement(children: .combine)
@@ -1136,6 +1130,25 @@ public struct LevelUpBanner: View {
     private func acknowledge() {
         Haptics.selection()
         onAcknowledge()
+    }
+
+    /// Fire the ascension haptic + gold burst the first time the user can actually
+    /// perceive it — i.e. once this banner's tab is selected AND the app is foreground.
+    /// Called from onAppear and from both "became active" transitions, so a banner that
+    /// mounts off-tab defers its beat instead of losing it.
+    private func playAscensionBeatIfReady() {
+        guard !hasPlayedBeat, tabIsActive, scenePhase == .active else { return }
+        hasPlayedBeat = true
+        Haptics.levelUp()
+        guard !reduceMotion, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        burst = true
+        burstTask?.cancel()
+        burstTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            burst = false
+            burstTask = nil
+        }
     }
 
     private func stopBurst() {
