@@ -197,17 +197,22 @@ private func eightWeekStrengthHistory(bodyweightGrams: Int?)
     let exercises = Dictionary(uniqueKeysWithValues: groups.map { ($0, UUID()) })
     var workouts: [WorkoutSample] = []
     var samples: [SetSample] = []
+    // TWO sessions a week across the eight weeks: still 8 LOGGED WEEKS for the history
+    // gates, but 16 distinct qualifying days so the opening PL ramp (12 days) is fully
+    // calibrated — otherwise these fixtures measure the ramp instead of the badge.
     for week in 0..<8 {
-        let start = badgeCalendar().date(byAdding: .day, value: week * 7,
-                                         to: firstMonday)!
-        let workout = badgeWorkout(start: start, bodyweightGrams: bodyweightGrams)
-        workouts.append(workout)
-        for (groupIndex, muscle) in groups.enumerated() {
-            for setIndex in 0..<3 {
-                samples.append(badgeSet(exerciseID: exercises[muscle]!, muscle: muscle,
-                                        workout: workout,
-                                        offset: TimeInterval(300 + groupIndex * 180 + setIndex * 45),
-                                        weightGrams: 140_000))
+        for dayOffset in [0, 3] {
+            let start = badgeCalendar().date(byAdding: .day, value: week * 7 + dayOffset,
+                                             to: firstMonday)!
+            let workout = badgeWorkout(start: start, bodyweightGrams: bodyweightGrams)
+            workouts.append(workout)
+            for (groupIndex, muscle) in groups.enumerated() {
+                for setIndex in 0..<3 {
+                    samples.append(badgeSet(exerciseID: exercises[muscle]!, muscle: muscle,
+                                            workout: workout,
+                                            offset: TimeInterval(300 + groupIndex * 180 + setIndex * 45),
+                                            weightGrams: 140_000))
+                }
             }
         }
     }

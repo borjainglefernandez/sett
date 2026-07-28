@@ -16,13 +16,25 @@ public struct ProgressionConfig {
     }
     public struct E1RM: Sendable { public let repCap: Int, divisor: Int }
     public struct Rival: Sendable {
-        public let startPL: Int
         public let weeklyGrowth: Int
         public let forms: Int
         public let surgeFactor: Double
         public let growthFloor: Int
         /// Fraction of the user's measured weekly pace Vexeth is allowed to match.
         public let paceFactor: Double
+        /// Vexeth's opening base is seeded RELATIVE to the user, not from a constant:
+        /// `max(minStartPL, startFactorOfOpeningPL × PL)` once the user has logged
+        /// `seedAfterQualifyingDays` distinct qualifying days. A fixed 3,000 sat below
+        /// almost every opening PL, so his whole three-form arc could be beaten inside
+        /// the first week — a strong lifter's first upper day alone opened above it.
+        public let startFactorOfOpeningPL: Double
+        public let minStartPL: Int
+        public let seedAfterQualifyingDays: Int
+        /// A form must be worn for this long before it can surge or rebirth. Without a
+        /// dwell floor the machine transitions the instant `userPL` passes him, and
+        /// during the opening ramp that is every session.
+        public let minDaysPerForm: Int
+        public let minSessionsPerForm: Int
     }
     public struct PowerLevel: Sendable {
         public let strengthWindowDays: Int, volumeWindowDays: Int
@@ -32,6 +44,12 @@ public struct ProgressionConfig {
         /// Volume weight for sets logged in a rested-surge workout (first qualifying
         /// session after a full rest day) — the WoW-style rested bonus, made real.
         public let restedSurgeMultiplier: Double
+        /// PL scales in linearly over the lifter's first N distinct qualifying days.
+        /// Without it the full formula fires on session one, so day-one PL is really a
+        /// readout of how many strength buckets that session happened to touch (a legs
+        /// day opened ~1,750, an upper day ~3,600 — for the same person), and three of
+        /// five named forms were consumed in the first four days. 0 disables the ramp.
+        public let openingRampDays: Int
     }
     public struct BadgeDef: Sendable, Hashable {
         public let key: String
@@ -88,10 +106,11 @@ public struct ProgressionConfig {
             volumeWindowDays: pl["volumeWindowDays"] as? Int ?? 28,
             strengthWeight: pl["strengthWeight"] as? Double ?? 4.0,
             volumeWeight: pl["volumeWeight"] as? Double ?? 8.0,
-            consistencyPerWeek: pl["consistencyPerWeek"] as? Double ?? 0.05,
-            consistencyMaxWeeks: pl["consistencyMaxWeeks"] as? Int ?? 10,
+            consistencyPerWeek: pl["consistencyPerWeek"] as? Double ?? 0.025,
+            consistencyMaxWeeks: pl["consistencyMaxWeeks"] as? Int ?? 20,
             streakMinDaysPerWeek: pl["streakMinDaysPerWeek"] as? Int ?? 2,
-            restedSurgeMultiplier: pl["restedSurgeMultiplier"] as? Double ?? 1.25
+            restedSurgeMultiplier: pl["restedSurgeMultiplier"] as? Double ?? 1.25,
+            openingRampDays: max(0, pl["openingRampDays"] as? Int ?? 12)
         )
 
         var defs: [BadgeDef] = []
@@ -111,12 +130,16 @@ public struct ProgressionConfig {
         let rival = json["rival"] as? [String: Any] ?? [:]
         self.rival = rival
         self.rivalValues = Rival(
-            startPL: max(0, rival["startPL"] as? Int ?? 3_000),
             weeklyGrowth: max(0, rival["weeklyGrowth"] as? Int ?? 350),
             forms: max(1, rival["forms"] as? Int ?? 3),
-            surgeFactor: max(1, rival["surgeFactor"] as? Double ?? 1.06),
+            surgeFactor: max(1, rival["surgeFactor"] as? Double ?? 1.12),
             growthFloor: max(0, rival["growthFloor"] as? Int ?? 50),
-            paceFactor: min(0.99, max(0, rival["paceFactor"] as? Double ?? 0.9))
+            paceFactor: min(0.99, max(0, rival["paceFactor"] as? Double ?? 0.9)),
+            startFactorOfOpeningPL: max(1, rival["startFactorOfOpeningPL"] as? Double ?? 1.35),
+            minStartPL: max(0, rival["minStartPL"] as? Int ?? 2_500),
+            seedAfterQualifyingDays: max(1, rival["seedAfterQualifyingDays"] as? Int ?? 4),
+            minDaysPerForm: max(0, rival["minDaysPerForm"] as? Int ?? 21),
+            minSessionsPerForm: max(0, rival["minSessionsPerForm"] as? Int ?? 8)
         )
     }
 

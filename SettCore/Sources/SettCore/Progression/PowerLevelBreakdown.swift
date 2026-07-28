@@ -119,21 +119,27 @@ public enum PowerLevelBreakdown {
     /// Split the current PL into its strength / volume / streak-bonus pieces.
     /// Recomputed from the rounded snapshot levers, so the pieces reconstruct the
     /// PL the user sees (to within one rounding step).
+    /// `openingRamp` is the same 0…1 calibration factor `buildPLBreakdowns` applies over
+    /// the lifter's first qualifying days. It MUST be passed through, or during those
+    /// days the "what builds it" rows would sum to a bigger number than the PL on screen
+    /// — the exact class of trust bug the streak row already had.
     public static func composition(strengthScore: Int, weeklyVolumeLb: Int,
                                    consistencyMultiplier: Double,
+                                   openingRamp: Double = 1,
                                    config: ProgressionConfig) -> PLComposition {
         let plc = config.powerLevel
         let ss = Double(strengthScore)
         let vol = Double(weeklyVolumeLb)
         let cm = consistencyMultiplier
+        let ramp = min(1, max(0, openingRamp))
 
-        let strengthPL = Int((plc.strengthWeight * ss * cm).rounded())
-        let volumePL = Int((plc.volumeWeight * vol.squareRoot() * cm).rounded())
+        let strengthPL = Int((plc.strengthWeight * ss * cm * ramp).rounded())
+        let volumePL = Int((plc.volumeWeight * vol.squareRoot() * cm * ramp).rounded())
 
         // The streak bonus is what the multiplier adds over a cm = 1 world: pl minus
         // the PL you'd have at the same strength/volume with no streak. raw / cm is
         // exactly the cm = 1 bracket, so this is round(raw) − round(raw / cm).
-        let raw = (plc.strengthWeight * ss + plc.volumeWeight * vol.squareRoot()) * cm
+        let raw = (plc.strengthWeight * ss + plc.volumeWeight * vol.squareRoot()) * cm * ramp
         let pl = Int(raw.rounded())
         let streakBonusPL = pl - Int((raw / cm).rounded())
 

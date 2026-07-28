@@ -438,11 +438,17 @@ struct IndexedEngineEquivalenceTests {
             calendar: calendar, asOf: moment)
         let multiplier = 1 + values.consistencyPerWeek
             * Double(min(streak, values.consistencyMaxWeeks))
+        // The indexed path scales PL in over the first N qualifying DAYS; this
+        // independent reference has to model the same ramp or the two diverge.
+        let distinctDays = Set(dates.map { calendar.dateKey(for: $0) }).count
+        let ramp = values.openingRampDays > 0
+            ? min(1.0, Double(distinctDays) / Double(values.openingRampDays))
+            : 1.0
         let raw = (values.strengthWeight * strength
-                   + values.volumeWeight * weeklyVolume.squareRoot()) * multiplier
+                   + values.volumeWeight * weeklyVolume.squareRoot()) * multiplier * ramp
         return ProgressionEngine.PLBreakdown(
             pl: dates.isEmpty ? 0 : Int(raw.rounded()), ssLb: strength,
-            wvlLb: weeklyVolume, cm: multiplier, streak: streak)
+            wvlLb: weeklyVolume, cm: multiplier, streak: streak, openingRamp: ramp)
     }
 
     @Test("Indexed trajectory matches full-scan reference across 80 weeks")

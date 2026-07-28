@@ -49,6 +49,7 @@ public final class ProgressionStore {
             strengthScore: snapshot.strengthScore,
             weeklyVolumeLb: snapshot.weeklyVolumeLb,
             consistencyMultiplier: snapshot.consistencyMultiplier,
+            openingRamp: snapshot.openingRamp,
             config: config)
     }
 
@@ -332,7 +333,9 @@ public final class ProgressionStore {
     /// `advanceRival()` during recompute.
     public var effectiveRival: (pl: Int, form: Int) {
         _ = rivalStateVersion   // observation hook
-        let startPL = (config?.rival["startPL"] as? Int) ?? 0
+        // Pre-seed, Vexeth shows the floor as flavour only — the real base is scaled off
+        // the user once there is enough of a reading to scale from (see seedRivalStateIfNeeded).
+        let startPL = config?.rivalValues.minStartPL ?? 2_500
         guard let snapshot else { return (startPL, 1) }
         guard let state = rivalState, state.formStartPL > 0,
               let formStartDate = state.formStartDate else {
@@ -397,12 +400,32 @@ public final class ProgressionStore {
     /// Seed the form-machine state the first time the user has trained. Legacy cycle
     /// migration has already run in `prepareRivalState`.
     private func seedRivalStateIfNeeded() {
-        guard let state = rivalState,
-              let first = snapshot?.qualifyingDayStarts.first else { return }
+        guard let state = rivalState, let snapshot,
+              let first = snapshot.qualifyingDayStarts.first else { return }
         var changed = false
         if state.formStartPL <= 0 {
-            state.formStartPL = (config?.rival["startPL"] as? Int) ?? 3000
+            // Scale Vexeth's opening base off the USER, and only once there are enough
+            // qualifying days to scale from. A fixed 3,000 sat below almost every opening
+            // PL — a strong lifter's first upper day alone cleared it — so his entire
+            // three-form arc plus a rebirth could be beaten inside the first week, while
+            // onboarding still had him saying "you? starting from zero".
+            let rival = config?.rivalValues
+            let needed = rival?.seedAfterQualifyingDays ?? 4
+            guard snapshot.qualifyingDayStarts.count >= needed else { return }
+            let factor = rival?.startFactorOfOpeningPL ?? 1.35
+            let floor = rival?.minStartPL ?? 2_500
+            // Seed off the SETTLED projection, not the still-ramping reading. At the seed
+            // point the opening calibration is only part-way in, so using the raw PL would
+            // under-seed him and hand the user a rival they pass simply by finishing the
+            // ramp. Dividing the ramp back out makes the base independent of exactly when
+            // in the calibration we happen to seed.
+            let ramp = max(0.0001, min(1, snapshot.openingRamp))
+            let settledPL = Double(snapshot.powerLevel) / ramp
+            state.formStartPL = max(floor, Int((settledPL * factor).rounded()))
             state.currentForm = 1
+            // The growth clock starts when he actually takes the field, not at the
+            // user's first-ever session.
+            state.formStartDate = .now
             changed = true
         }
         // Defensive recovery for partial legacy defaults: a base without its clock
@@ -425,8 +448,13 @@ public final class ProgressionStore {
         guard let snapshot else { return }
         seedRivalStateIfNeeded()
         guard let state = rivalState, state.formStartPL > 0 else { return }
+        // A form has to be WORN for a while before it can break. Without a dwell floor
+        // the machine transitions the instant the user passes him — and during the
+        // opening ramp that is every session, which collapsed the whole three-form arc
+        // into ~8 days (4 for a beginner, whose first-ever workout triggered a surge).
+        guard rivalFormDwellSatisfied(state: state) else { return }
         let eff = effectiveRival
-        let surgeFactor = (config?.rival["surgeFactor"] as? Double) ?? 1.06
+        let surgeFactor = config?.rivalValues.surgeFactor ?? 1.12
         let step = ProgressionEngine.rivalFormStep(
             currentForm: eff.form,
             currentBasePL: state.formStartPL,
@@ -441,6 +469,19 @@ public final class ProgressionStore {
             state.highestSeenForm = max(state.highestSeenForm, step.form)
             touchRivalState()
         }
+    }
+
+    /// Has the current form been worn long enough to be allowed to break? Both a
+    /// calendar floor and a session floor must clear, so neither a long lay-off nor a
+    /// burst of sessions alone can rush the arc.
+    private func rivalFormDwellSatisfied(state: RivalState) -> Bool {
+        guard let snapshot, let formStart = state.formStartDate else { return true }
+        let rival = config?.rivalValues
+        let minDays = rival?.minDaysPerForm ?? 21
+        let minSessions = rival?.minSessionsPerForm ?? 8
+        let days = progressionCalendar.dateComponents([.day], from: formStart, to: .now).day ?? 0
+        let sessions = snapshot.qualifyingDayStarts.filter { $0 >= formStart }.count
+        return days >= minDays && sessions >= minSessions
     }
 
     private func checkRivalRebirth() {

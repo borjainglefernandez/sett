@@ -24,10 +24,11 @@
     "volumeWindowDays": 28,
     "strengthWeight": 4.0,
     "volumeWeight": 8.0,
-    "consistencyPerWeek": 0.05,
-    "consistencyMaxWeeks": 10,
+    "consistencyPerWeek": 0.025,
+    "consistencyMaxWeeks": 20,
     "streakMinDaysPerWeek": 2,
-    "restedSurgeMultiplier": 1.25
+    "restedSurgeMultiplier": 1.25,
+    "openingRampDays": 12
   },
   "badges": {
     "new_ceiling": {
@@ -95,7 +96,9 @@
     "in_the_zone": {
       "name": "In the Zone",
       "rarity": "gold",
-      "character": "barok"
+      "character": "barok",
+      "minGroups": 8,
+      "historyWeeks": 20
     },
     "atlas_month": {
       "name": "Atlas Month",
@@ -173,12 +176,14 @@
       "rarity": "gold",
       "character": "luma",
       "sleepHours": 7,
-      "daysPerWeek": 3
+      "daysPerWeek": 3,
+      "nightsPerWeek": 5
     },
     "rested_edge": {
       "name": "The Rested Edge",
       "rarity": "legendary",
-      "character": "luma"
+      "character": "luma",
+      "restedGroups": 6
     },
     "explorer": {
       "name": "Explorer",
@@ -202,7 +207,8 @@
       "name": "Bottomless",
       "rarity": "legendary",
       "character": "gosi",
-      "threshold": 25
+      "threshold": 20,
+      "groups": 6
     },
     "bounce_back": {
       "name": "Bounce Back",
@@ -234,10 +240,14 @@
     "key": "vexeth",
     "name": "Emperor Vexeth, the Crimson Star",
     "forms": 3,
-    "startPL": 3000,
     "weeklyGrowth": 350,
     "paceFactor": 0.9,
-    "surgeFactor": 1.06,
-    "growthFloor": 50
+    "surgeFactor": 1.12,
+    "growthFloor": 50,
+    "startFactorOfOpeningPL": 1.35,
+    "minStartPL": 2500,
+    "seedAfterQualifyingDays": 4,
+    "minDaysPerForm": 21,
+    "minSessionsPerForm": 8
   }
 }

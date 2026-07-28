@@ -82,13 +82,17 @@ struct PowerLevelTests {
                                                  config: config, calendar: cal, asOf: asOf)
 
         // SS = 225 + 250 = 475 lb; WVL = 10,928.6 / 4 = 2,732 lb;
-        // in-progress week already has 2 qualifying days -> streak 1, CM 1.05;
-        // PL = round((4×475 + 8×√2732.1) × 1.05) = 2,434 — inside 2,390 ± 5%.
-        #expect(abs(snapshot.powerLevel - 2390) <= Int(Double(2390) * 0.05))
+        // in-progress week already has 2 qualifying days -> streak 1, CM 1.025.
+        // The scouter is still CALIBRATING: only 2 of the 12 opening qualifying days
+        // are logged, so the ramp is 2/12 and PL reads a small fraction of its
+        // settled value — by design, so week one is a climb rather than a jackpot.
+        // PL = round((4×475 + 8×√2732.1) × 1.025 × 2/12) = 396.
+        #expect(abs(snapshot.powerLevel - 396) <= Int(Double(396) * 0.05))
         #expect(snapshot.strengthScore == 475)
         #expect(snapshot.weeklyVolumeLb == 2732)
         #expect(snapshot.streakWeeks == 1)
-        #expect(abs(snapshot.consistencyMultiplier - 1.05) < 1e-9)
+        #expect(abs(snapshot.consistencyMultiplier - 1.025) < 1e-9)
+        #expect(abs(snapshot.openingRamp - 2.0 / 12.0) < 1e-9)
         #expect(snapshot.allTimePeakPL == snapshot.powerLevel)
 
         // First workout ever -> ignition (Nyra's bronze).
@@ -101,8 +105,9 @@ struct PowerLevelTests {
         // Nyra: ignition badge (bronze 100), no completed streak weeks yet.
         // Barok tonnage drip: 4,500 lb -> 4 XP, 6,429 lb -> 6 XP.
 
-        // Vexeth: 3 days since first workout -> week 0 -> startPL; user below him.
-        #expect(snapshot.rivalPL == 3000)
+        // Vexeth shows the FLOOR pre-seed — his real opening base is scaled off the
+        // user by the store once enough qualifying days exist to scale from.
+        #expect(snapshot.rivalPL == 2500)
         #expect(snapshot.rivalForm == 1)
     }
 
@@ -114,7 +119,7 @@ struct PowerLevelTests {
             config: config, calendar: madridCalendar(), asOf: date(2025, 6, 5))
         #expect(snapshot.powerLevel == 0)
         #expect(snapshot.badges.isEmpty)
-        #expect(snapshot.rivalPL == 3000)
+        #expect(snapshot.rivalPL == 2500)
         #expect(snapshot.rivalForm == 1)
         // No training days -> nothing to plot.
         #expect(snapshot.powerLevelHistory.isEmpty)
@@ -621,9 +626,12 @@ struct PowerLevelBreakdownTests {
             input: input(workouts: [wA, wB], sets: allSets),
             config: config, calendar: cal, asOf: date(2025, 6, 5, 20))
 
+        // The breakdown must reconstruct the number ON SCREEN, so it takes the same
+        // opening-calibration factor the live PL was scaled by.
         let comp = PowerLevelBreakdown.composition(
             strengthScore: snapshot.strengthScore, weeklyVolumeLb: snapshot.weeklyVolumeLb,
-            consistencyMultiplier: snapshot.consistencyMultiplier, config: config)
+            consistencyMultiplier: snapshot.consistencyMultiplier,
+            openingRamp: snapshot.openingRamp, config: config)
         #expect(abs((comp.strengthPL + comp.volumePL) - snapshot.powerLevel) <= 3)
         #expect(comp.strengthPL > 0 && comp.volumePL > 0)
     }

@@ -85,6 +85,10 @@ public struct ProgressionSnapshot: Sendable {
     public let strengthScore: Int
     public let weeklyVolumeLb: Int
     public let consistencyMultiplier: Double
+    /// 0…1 opening-calibration factor applied to `powerLevel` during the lifter's first
+    /// qualifying days. Exposed so the PL breakdown scales its rows the same way and
+    /// still reconstructs the number on screen. 1 once calibration completes.
+    public let openingRamp: Double
     public let streakWeeks: Int
     public let badges: [BadgeGrant]        // ALL currently-earned badges (derived, idempotent)
     public let rivalPL: Int                // Vexeth's scripted PL as of now
@@ -119,7 +123,7 @@ public struct ProgressionSnapshot: Sendable {
     public let workoutNets: [UUID: NetSummary]
 
     public init(powerLevel: Int, allTimePeakPL: Int, strengthScore: Int, weeklyVolumeLb: Int,
-                consistencyMultiplier: Double, streakWeeks: Int,
+                consistencyMultiplier: Double, openingRamp: Double = 1, streakWeeks: Int,
                 badges: [BadgeGrant],
                 rivalPL: Int, rivalForm: Int, restedBonusActive: Bool = false,
                 badgeCounts: [String: Int] = [:],
@@ -134,6 +138,7 @@ public struct ProgressionSnapshot: Sendable {
         self.strengthScore = strengthScore
         self.weeklyVolumeLb = weeklyVolumeLb
         self.consistencyMultiplier = consistencyMultiplier
+        self.openingRamp = openingRamp
         self.streakWeeks = streakWeeks
         self.badges = badges
         self.rivalPL = rivalPL
@@ -268,7 +273,7 @@ public enum ProgressionEngine {
             plBreakdowns.append((moment, breakdown))
         }
         let current = evaluatedBreakdowns.last
-            ?? PLBreakdown(pl: 0, ssLb: 0, wvlLb: 0, cm: 1, streak: 0)
+            ?? PLBreakdown(pl: 0, ssLb: 0, wvlLb: 0, cm: 1, streak: 0, openingRamp: 1)
 
         // The displayable history: collapse the per-session evals to one point
         // per calendar day (the last breakdown reached that day), so multiple
@@ -325,7 +330,10 @@ public enum ProgressionEngine {
         // state. Here we produce the cycle-1 baseline the snapshot exposes
         // (rivalPL/rivalForm) and the day-starts the store needs for the active-week math.
         let rival = config.rivalValues
-        let startPL = rival.startPL
+        // Cycle-1 BASELINE only. The store seeds the real opening base relative to the
+        // user (`startFactorOfOpeningPL`) once there are enough qualifying days to scale
+        // from; this floor is what the snapshot exposes until then.
+        let startPL = rival.minStartPL
         let configGrowth = rival.weeklyGrowth
         let forms = rival.forms
         let growthFloor = rival.growthFloor
@@ -368,6 +376,7 @@ public enum ProgressionEngine {
             strengthScore: Int(current.ssLb.rounded()),
             weeklyVolumeLb: Int(current.wvlLb.rounded()),
             consistencyMultiplier: current.cm,
+            openingRamp: current.openingRamp,
             streakWeeks: current.streak,
             badges: badges,
             rivalPL: rivalPL,
@@ -689,13 +698,16 @@ public enum ProgressionEngine {
         let wvlLb: Double
         let cm: Double
         let streak: Int
+        /// 0…1 opening-calibration factor already applied to `pl`. Surfaced so the
+        /// PL breakdown can scale its rows identically and still sum to `pl`.
+        var openingRamp: Double = 1
     }
 
     static func plBreakdown(at moment: Date, analysis: Analysis,
                             config: ProgressionConfig, calendar: Calendar) -> PLBreakdown {
         buildPLBreakdowns(at: [moment], analysis: analysis,
                           config: config, calendar: calendar).first
-            ?? PLBreakdown(pl: 0, ssLb: 0, wvlLb: 0, cm: 1, streak: 0)
+            ?? PLBreakdown(pl: 0, ssLb: 0, wvlLb: 0, cm: 1, streak: 0, openingRamp: 1)
     }
 
     /// Evaluate the complete trajectory in one sweep. Verified-set activation and
@@ -753,6 +765,10 @@ public enum ProgressionEngine {
         }
         var sessionIndex = 0
         var daysPerWeek: [Int: Set<Int>] = [:]
+        /// Distinct qualifying DAYS seen so far — drives the opening ramp. Accumulated
+        /// alongside `daysPerWeek` (moments are processed in order and `sessionIndex`
+        /// only advances), so it costs nothing extra per moment.
+        var qualifyingDayKeys: Set<Int> = []
 
         func streak(at moment: Date) -> Int {
             let threshold = max(1, plc.streakMinDaysPerWeek)
@@ -822,8 +838,9 @@ public enum ProgressionEngine {
                   qualifyingSessions[sessionIndex].workout.startedAt <= moment {
                 let session = qualifyingSessions[sessionIndex]
                 let ordinal = weekOrdinal(session.workout.startedAt, calendar: calendar)
-                daysPerWeek[ordinal, default: []].insert(
-                    calendar.dateKey(for: session.workout.startedAt))
+                let dayKey = calendar.dateKey(for: session.workout.startedAt)
+                daysPerWeek[ordinal, default: []].insert(dayKey)
+                qualifyingDayKeys.insert(dayKey)
                 sessionIndex += 1
             }
 
@@ -837,14 +854,23 @@ public enum ProgressionEngine {
             let streakValue = streak(at: moment)
             let cm = 1 + plc.consistencyPerWeek
                 * Double(min(streakValue, plc.consistencyMaxWeeks))
+            // Opening ramp: the scouter "calibrates" over the lifter's first N qualifying
+            // days instead of firing the full formula on session one. Without it, day-one
+            // PL is really a readout of how many strength buckets that ONE session touched
+            // — the same lifter opened ~1,750 after a legs day and ~3,600 after an upper
+            // day, and three of five named forms were consumed in the first four days.
+            let ramp = plc.openingRampDays > 0
+                ? min(1.0, Double(qualifyingDayKeys.count) / Double(plc.openingRampDays))
+                : 1.0
             let raw = (plc.strengthWeight * ssLb
-                       + plc.volumeWeight * wvlLb.squareRoot()) * cm
+                       + plc.volumeWeight * wvlLb.squareRoot()) * cm * ramp
             let pl = sessionIndex == 0 ? 0 : Int(raw.rounded())
             output[indexedMoment.offset] = PLBreakdown(
-                pl: pl, ssLb: ssLb, wvlLb: wvlLb, cm: cm, streak: streakValue)
+                pl: pl, ssLb: ssLb, wvlLb: wvlLb, cm: cm, streak: streakValue,
+                openingRamp: ramp)
         }
 
-        return output.map { $0 ?? PLBreakdown(pl: 0, ssLb: 0, wvlLb: 0, cm: 1, streak: 0) }
+        return output.map { $0 ?? PLBreakdown(pl: 0, ssLb: 0, wvlLb: 0, cm: 1, streak: 0, openingRamp: 1) }
     }
 
     // MARK: - Shared date helpers
@@ -1262,10 +1288,18 @@ private struct BadgeEvaluator {
             let count = qualifying.filter(\.workout.isRestedSurge).count
             return ratio(Double(count), Double(def.params["threshold"] ?? 5))
         case "rested_edge":
+            // Mirrors the grant: full coverage AND `restedGroups` of them rested.
             let interval = lifetimeInterval(endingAt: asOf)
             let required = requiredGroups(in: interval)
-            let covered = restedPRMuscles(upTo: asOf).intersection(required)
-            return BadgeProgress(fraction: required.isEmpty ? 0 : Double(covered.count) / Double(required.count),
+            guard !required.isEmpty else { return BadgeProgress(fraction: 0) }
+            let allCovered = Set(analysis.prEvents.lazy.filter { $0.date <= asOf }.map(\.muscle))
+                .intersection(required)
+            let restedCovered = restedPRMuscles(upTo: asOf).intersection(required)
+            let restedNeeded = min(def.params["restedGroups"] ?? 6, required.count)
+            let coverage = Double(allCovered.count) / Double(required.count)
+            let rested = restedNeeded == 0 ? 1
+                : Double(min(restedCovered.count, restedNeeded)) / Double(restedNeeded)
+            return BadgeProgress(fraction: min(coverage, rested),
                                  earnedLabel: "\(required.count) groups")
         case "explorer":
             let count = Set(analysis.effectiveSets.map(\.sample.exerciseID)).count
@@ -1276,12 +1310,14 @@ private struct BadgeEvaluator {
                                  : Double(state.covered.count) / Double(state.required.count),
                                  earnedLabel: "\(state.required.count) groups")
         case "bottomless":
+            // Mirrors the grant: N exercises with PRs, spread over `groups` of them.
             let state = bottomlessState(upTo: asOf)
-            let exercises = Double(state.exercises) / Double(def.params["threshold"] ?? 25)
-            let coverage = state.required.isEmpty ? 0
-                : Double(state.covered.count) / Double(state.required.count)
+            let exercises = Double(state.exercises) / Double(def.params["threshold"] ?? 20)
+            let needed = min(def.params["groups"] ?? 6, state.required.count)
+            let hit = state.covered.intersection(state.required).count
+            let coverage = needed == 0 ? 1 : Double(min(hit, needed)) / Double(needed)
             return BadgeProgress(fraction: min(exercises, coverage),
-                                 earnedLabel: "\(state.required.count) groups")
+                                 earnedLabel: "\(state.exercises) lifts")
         case "momentum":
             return ratio(Double(bestMomentumRun()), Double(def.params["threshold"] ?? 5))
         case "second_wind", "phoenix":
@@ -1830,27 +1866,33 @@ private struct BadgeEvaluator {
         return nil
     }
 
+    /// Recovery Protocol — a training week backed by real sleep.
+    ///
+    /// `nightsPerWeek` of the seven must clear the hour bar, not all seven. Perfection
+    /// was a coin-flip stack rather than an effort curve: adult sleep runs ~7 h with
+    /// about an hour of night-to-night spread, so demanding 7-of-7 above 7 h asks for an
+    /// outcome the lifter cannot train for — one late night voided the week no matter
+    /// how well they'd slept. Counting nights rewards the habit and survives real life.
     private func recoveryProtocol(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
         let minSleepSeconds = (def.params["sleepHours"] ?? 7) * 3600
         let minDays = def.params["daysPerWeek"] ?? 3
+        let nightsNeeded = min(def.params["nightsPerWeek"] ?? 5, 7)
         guard let firstDate = qualifying.first?.workout.startedAt else { return nil }
         for weekStart in ProgressionEngine.weekStarts(from: firstDate, upToWeekContaining: asOf,
                                                       calendar: calendar, includeFinal: false) {
             let ordinal = ProgressionEngine.weekOrdinal(weekStart, calendar: calendar)
             let trainedDays = qualDaysPerWeek[ordinal]?.count ?? 0
             guard trainedDays >= minDays else { continue }
-            var allNightsRested = true
+            var restedNights = 0
             for dayOffset in 0..<7 {
                 guard let day = calendar.date(byAdding: .day, value: dayOffset, to: weekStart),
                       let night = sleepByDateKey[calendar.dateKey(for: day)],
-                      (night.totalSleepSeconds ?? 0) >= minSleepSeconds else {
-                    allNightsRested = false
-                    break
-                }
+                      (night.totalSleepSeconds ?? 0) >= minSleepSeconds else { continue }
+                restedNights += 1
             }
-            if allNightsRested {
+            if restedNights >= nightsNeeded {
                 let weekEnd = calendar.date(byAdding: .weekOfYear, value: 1, to: weekStart) ?? weekStart
-                return BadgeGrant(key: def.key, earnedAt: weekEnd, valueSnapshot: trainedDays,
+                return BadgeGrant(key: def.key, earnedAt: weekEnd, valueSnapshot: restedNights,
                                   workoutID: nil, exerciseID: nil)
             }
         }
@@ -1897,17 +1939,29 @@ private struct BadgeEvaluator {
         }.map(\.muscle)).intersection(Muscle.volumeGroups)
     }
 
+    /// The Rested Edge — records across the body, MOST of them earned off a rest day.
+    ///
+    /// Previously every required group's PR had to come from a rested (surge) workout,
+    /// which silently made the badge a function of your SPLIT SHAPE rather than your
+    /// training. On Mon/Wed/Fri every session is a surge and the clause costs nothing;
+    /// on a four-day upper/lower run as Mon/Tue/Thu/Fri the lower-body days NEVER follow
+    /// a rest day, so quad/ham/glute/calf PRs could never be credited and the ring froze
+    /// — permanently, with no feedback. Now full coverage is required as before, but only
+    /// `restedGroups` of them must be rested, so the "trained fresh" idea survives while
+    /// the geometric wall does not.
     private func restedEdge(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
         let interval = lifetimeInterval(endingAt: asOf)
         let required = requiredGroups(in: interval)
         guard !required.isEmpty else { return nil }
+        let restedNeeded = min(def.params["restedGroups"] ?? 6, required.count)
         let surgedWorkoutIDs = Set(input.workouts.lazy.filter(\.isRestedSurge).map(\.id))
         var covered: Set<Muscle> = []
+        var restedCovered: Set<Muscle> = []
         var completionDate: Date?
-        for event in analysis.prEvents
-        where required.contains(event.muscle) && surgedWorkoutIDs.contains(event.workoutID) {
+        for event in analysis.prEvents where required.contains(event.muscle) {
             covered.insert(event.muscle)
-            if required.isSubset(of: covered) {
+            if surgedWorkoutIDs.contains(event.workoutID) { restedCovered.insert(event.muscle) }
+            if required.isSubset(of: covered), restedCovered.count >= restedNeeded {
                 completionDate = event.date
                 break
             }
@@ -1997,18 +2051,32 @@ private struct BadgeEvaluator {
                 events.map(\.date).max())
     }
 
+    /// Bottomless — breadth proven by RECORDS, not by browsing: N distinct exercises
+    /// that have each produced a verified PR, spread across `groups` of the lifter's
+    /// tracked groups.
+    ///
+    /// Coverage is a COUNT, not "every required group". Requiring all of them made this
+    /// unearnable twice over: (1) a normal rotation is ~20 lifts, so a 25 threshold
+    /// capped progress below 1.0 forever, and (2) every seeded core exercise is
+    /// bodyweight, and a bodyweight lift's e1RM is frozen (effective load is constant
+    /// and `e1rm.repCap` caps the rep term), so core could never produce a PR at all —
+    /// an unsatisfiable gate no threshold tuning could reach.
     private func bottomless(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let threshold = def.params["threshold"] ?? 25
+        let threshold = def.params["threshold"] ?? 20
+        let groupsNeeded = def.params["groups"] ?? 6
         var exercises: Set<UUID> = []
         var covered: Set<Muscle> = []
         for event in analysis.prEvents where event.date <= asOf {
             exercises.insert(event.exerciseID)
             if Muscle.volumeGroups.contains(event.muscle) { covered.insert(event.muscle) }
             let required = requiredGroups(in: lifetimeInterval(endingAt: event.date))
-            if exercises.count >= threshold, !required.isEmpty,
-               required.isSubset(of: covered) {
+            guard !required.isEmpty else { continue }
+            // Cover `groupsNeeded` of the tracked groups — never more than exist.
+            let needed = min(groupsNeeded, required.count)
+            if exercises.count >= threshold,
+               covered.intersection(required).count >= needed {
                 return BadgeGrant(key: def.key, earnedAt: event.date,
-                                  valueSnapshot: required.count,
+                                  valueSnapshot: exercises.count,
                                   workoutID: event.workoutID,
                                   exerciseID: event.exerciseID)
             }
@@ -2016,14 +2084,20 @@ private struct BadgeEvaluator {
         return nil
     }
 
-    /// In the Zone — a single ISO week where every currently-required volume group
+    /// In the Zone — a single ISO week where every group the lifter ACTUALLY TRAINS
     /// lands inside its productive band. Counts route through WeeklyHardSets so the
-    /// badge and volume card share primary 1.0 + secondary 0.5 semantics.
-    /// inside its productive band [floor…ceiling]: nothing neglected, nothing junk.
-    /// The balanced-week trophy. The earliest qualifying week wins, dated to that
-    /// week's last logged set. (Legacy `.legs`-tagged sets map to no volume group,
-    /// so this reads the split-group era — which is the only era that can satisfy it.)
+    /// badge and the volume card share primary 1.0 + secondary 0.5 semantics.
+    ///
+    /// The judged set is `tracked ∩ trained-this-week`, not all ten volume groups.
+    /// Demanding every group made this unearnable in practice: nine of ten would sit
+    /// in band while CALVES failed forever — its floor is 6 sets and NO seeded exercise
+    /// carries calves as a secondary muscle, so no compound can help a lifter who
+    /// doesn't train them directly. A lifter who never trains calves is simply not
+    /// asked about calves; one who does still has to keep them in band. `minGroups`
+    /// keeps it an honest breadth trophy (a chest-only week can't win), and the history
+    /// gate keeps a gold badge out of month one.
     private func inTheZone(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
+        let minGroups = def.params["minGroups"] ?? 8
         let weekStarts = Set(hardSets.compactMap {
             weekInterval(containing: $0.completedAt)?.start
         }).sorted()
@@ -2031,15 +2105,21 @@ private struct BadgeEvaluator {
             guard let interval = weekInterval(containing: start) else { continue }
             let counts = WeeklyHardSets.byMuscleTotal(samples: hardSets, interval: interval,
                                                       calendar: calendar)
-            let required = requiredGroups(in: interval)
-            let allInZone = !required.isEmpty && required.allSatisfy { muscle in
+            // Only groups with real primary work this week are judged — and only if
+            // they're still tracked (requiredGroups honours the settings toggle plus
+            // its four-week grace on a freshly untracked group).
+            let trained = primaryMuscles(in: interval)
+            let required = requiredGroups(in: interval, coveredPrimaryMuscles: trained)
+                .intersection(trained)
+            guard required.count >= minGroups else { continue }
+            let allInZone = required.allSatisfy { muscle in
                 guard let marks = VolumeLandmarks.landmarks(for: muscle) else { return true }
                 let sets = counts[muscle] ?? 0
                 return sets >= marks.floor && sets <= marks.ceiling
             }
             if allInZone, let last = hardSets.last(where: {
                 $0.completedAt >= interval.start && $0.completedAt < interval.end
-            }) {
+            }), meetsHistoryGate(def, at: last.completedAt) {
                 return BadgeGrant(key: def.key, earnedAt: last.completedAt,
                                   valueSnapshot: required.count,
                                   workoutID: last.workoutID, exerciseID: nil)
