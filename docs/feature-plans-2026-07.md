@@ -397,6 +397,58 @@ shelf materials, Arsenal Wall (PR museum, not badge-gated).
 3. config-read prestige divisors. 4. phaseRaw → WorkoutSample. 5. re-simulate v4.2
 pacing with the sim harness. 6. crimson sign-off. 7. Orin name/story.
 
+### Band-size expansion: TESTED Jul 29, verdict = 1 / 2 / 2 / 1
+
+Borja proposed 3 badges per rarity band, each band's 1st badge paying the FORM,
+2nd the SCANNER, 3rd the DOMAIN. Eight domain agents drafted their three-and-three
+against the real engine; three independent audits (farmability / distinctness /
+pacing) then attacked them. Result:
+
+- **The 3-slot payout survives — three domain badges per band does not.** Unbundling
+  form/scanner/domain into separate payouts is the good idea: it kills the current
+  one-burst-then-dead-zone curve and makes each unlock legible.
+- **Golds cap at 2 per domain.** Two auditors independently found the 3rd gold is
+  always a neighbour's verb at a bigger number (`held_course` = `set_the_course`
+  with the weeks raised; `even_keel` = `trim_the_sails` re-run; `long_game` =
+  `marksman` at 42 days — and it pays for NOT delivering). Confirmed distinct+
+  farm-proof: ~11-13 of 24.
+- **Silvers cap at 2 per domain — for calendar reasons, not criteria reasons.** Law 2
+  pins the earliest silver at ~6 weeks (PR verification needs 4 distinct-day
+  exposures; every median criterion needs a 12-week baseline) and the "first few
+  months" target caps it at 13 — a 7-week window. 24 silvers pile up at 3.43/week
+  with a 5.0/week spike (10 badges in a fortnight) bracketed by dead zones.
+- **SHAPE TO SHIP: 1 bronze / 2 silver / 2 gold / 1 legendary = 6 per character,
+  48 badges.** The 3rd slot in each band is paid by a SHARED CROSS-DOMAIN FEAT
+  (the escape hatch this plan already uses for scanner_breaker and ceiling_defense)
+  rather than 8 more per-domain criteria. Uniform 3/3/3/3 is rejected outright:
+  24 sub-month bronzes = 6.9/week, and sub-month feats can only be raw counts —
+  the least law-1-relative thing possible — while 16 of 24 legendaries would be
+  year-2+ art nobody sees.
+- **Gates must be assigned centrally** (13/18/23 weeks per domain), not picked
+  per-domain — five agents independently chose 16 and created the spike.
+- **Ring honesty problem:** for 19 of 48 proposed badges `progress()` returns
+  `min(criterion, historyGate)` and the gate lands last, so the ring is a
+  weeks-elapsed timer wearing an achievement's clothes. Fix before shipping arcs.
+
+### Four live engine defects found by the test (VERIFIED IN CODE, affect SHIPPED badges)
+
+Filed as a separate task. All are made permanent by the never-revoke rule.
+
+1. **New-exercise instant verification** (ProgressionEngine.swift ~638): the first
+   exposure bootstraps `verifiedBestGrams`, so one session on a never-logged lift
+   inflates Strength Score → PL immediately (lower body is ONE bucket taking the
+   MAX). No PR fires, so PR badges are safe; PL is not.
+2. **No load floor on hard sets** (WeeklyHardSets.swift ~69): filters are only
+   `!isWarmup` + interval, so 5 lb x 1 counts as a hard set — every dose badge
+   including shipped `in_the_zone` is junk-farmable.
+3. **"Net-positive" is arithmetic** (ProgressEngine.swift ~288): an exercise with no
+   prior reference adds full tonnage and subtracts nothing, so any session with one
+   new movement is automatically net-positive — hits `momentum`,
+   `chamber_resident`, `perfect_form`. `NetSummary.isNew` exists and is ignored.
+4. **`planTarget(at:)` ignores its date** (~1742): current-plan semantics are
+   deliberate, the blast radius is not — dropping planned days to 1 retroactively
+   grants the consistency ladder including the Eternal Flame LEGENDARY.
+
 ### Build order
 
 Catalog retunes + re-sim → FormLadder + ceremonies → chassis materials + announce →
