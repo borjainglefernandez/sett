@@ -317,7 +317,7 @@ what makes Zyn's miss-a-week Bounce Back safely skippable).
 Forms are identity ONLY (portraits/materials/voice) — never stats. PL stays the only
 spine. Chassis materials give 8 geometries × 4 materials = 32 scanner looks free.
 
-### The 8th patron: Orin, the Compass ✦ (name swappable — bible integration pending)
+### The 8th patron: Orin, the Compass ✦ (name LOCKED Jul 28 — bible integration pending)
 
 Fills the one roster gap vs hypertrophy virtues: PHASE DISCIPLINE — judged
 phase-agnostically so **no tier ever requires changing your body** (mental-health
@@ -342,8 +342,18 @@ Baseline v3 keys all survive (art + awards carry over). Key retunes vs shipped v
   power_to_weight → RELATIVE (+0.75×BW over own 4-week baseline);
   singularity_witness → rebirth + PL 12,000.
 - Barok: heavy_day → rolling 12-week best (kills fluke-week tail); atlas_month +
-  historyWeeks 40. Nyra: steady_flame 4→6 wks; chamber_resident → BEAT your plan,
-  all net-positive, historyWeeks 16 (was earnable day 7). Torren: anti-farm — goals
+  historyWeeks 40. **atlas_month precise definition (clarified Jul 28):** your
+  rolling 28-day tonnage total sets an ALL-TIME personal best, AND no single week
+  inside that window exceeds your volume ceiling (VolumeLandmarks weekly ceiling,
+  summed over tracked groups) — the biggest month of your life, built sustainably,
+  not via one insane week; 40-wk history gate so "biggest ever" compares against a
+  real career. Nyra: steady_flame 4→6 wks; chamber_resident → BEAT your plan, all
+  net-positive, historyWeeks 16 (was earnable day 7). **chamber_resident precise
+  definition (clarified Jul 28):** one week where you complete EVERY session your
+  routine schedule planned PLUS ≥1 extra qualifying session (beat the plan =
+  over-attend your own promise), and every session that week is net-positive (its
+  net-volume delta vs reference sets ≥ 0 — the green arrow; sessions with no
+  comparable reference count as neutral, not positive). Torren: anti-farm — goals
   set ABOVE best-at-creation, minimum open durations (7d gold / 14d legendary).
   Gosi: explorer → 15 exercises each trained 2+ days; perfect_form → no
   first-exposures + 6 wks; full_arsenal → 16 lifetime coverage-weeks.
@@ -361,7 +371,16 @@ Vexeth's) · High Orbit (ZENITH — the one PL-gated scanner, keeps the spine bu
 Stillwater, Arsenal Vault, Ashreturn, the Meridian — each with a legendary ASCENDED
 overlay. Specials: Crimson Court (rival cycle 2 — crimson in ART only, needs
 sign-off), Shattered Chamber (phoenix), High Orbit (ZENITH), Year One (auto, day 365).
-The 11 current realms STAY FREE — gates only pay with new things.
+REALM RE-GATE (Borja, Jul 28 — supersedes "11 stay free"): only **5 launch realms
+stay free** (Nebula Void, White Void, Volcanic Forge, Storm Realm, Aurora Tundra);
+the other six become **journey realms** paid by spines the user already climbs, so
+month 1 pays realms too: Verdant Ruin = 7-day streak (~wk 1–2) · Frostforge =
+KINDLED PL 2,000 (~wk 1–2) · Dust Barrens = 10 workouts (~wk 3–4) · The Abyss =
+ASCENDANT PL 5,000 (~wk 2–mo 2) · Golden Sanctuary = RADIANT PL 9,000 (~mo 3) ·
+Obsidian Sanctum = defeat Vexeth cycle 1 (~mo 4–6). Migration: retroactive eval off
+PL high-water / best streak / workout count / rival cycles, plus a GRANDFATHER rule
+(any realm already set on settings or a routine stays unlocked for that user). Their
+art already ships — zero art cost; also fixes "PL only pays High Orbit".
 
 ### Mid-workout perk layer (dopamine where the reps live)
 
@@ -581,10 +600,12 @@ should ship before any of the cosmetic plans.
      gold=Form III, legendary=Final Form. Forms are identity only — never stats;
      "level by equipping" rejected (PL is a stock, not a flow).
    - **PR rebalance** (Borja's correction): PR events gate ONLY Vego + Torren.
-   - **8th patron Orin, the Compass** (name swappable): phase discipline judged
+   - **8th patron Orin, the Compass** (name LOCKED Jul 28): phase discipline judged
      PHASE-AGNOSTICALLY — never forces bulk/cut cycles (Borja: "that can be
      mentally unhealthy"); maintaining is a first-class path to Final Form.
-   - **The 11 shipped realms stay free** — gates only pay with new things.
+   - **Realm re-gate (Jul 28):** 5 launch realms stay free; the other six become
+     journey realms (streak 7 / KINDLED / 10 workouts / ASCENDANT / RADIANT /
+     rival cycle 1), with retroactive eval + grandfather rule on migration.
    - Badges are PERMANENT (reconciler never revokes; shipped Jul 23).
 6. **User-configured training groups + badge progress** (Plan 4): ONE user-owned
    list ("the muscle groups I train", default all 10) is the primary concept — every
