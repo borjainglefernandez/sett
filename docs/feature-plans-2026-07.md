@@ -295,6 +295,10 @@ Effort: **M-small** (one tile rebuild + change-triggered readout), plus a ~30-mi
 > Full living spec + visuals (keep in sync):
 > - Proposal: https://claude.ai/code/artifact/81786c79-58b2-4ea3-8d64-d2145fd2b1eb
 > - Master unlock map: https://claude.ai/code/artifact/979d7560-faf7-4da5-b6c4-c4e70b5e8ac8
+> - Catalog v5 (96 badges + 32 realm-state prompts + sigil prompts + scouter stages):
+>   docs/unlock-catalog-v5-2026-07.md
+>   (artifact: https://claude.ai/code/artifact/ddf59a4b-c053-4c63-ae87-5da69b8adf0e)
+> - Unlock roadmap (timeline artifact): https://claude.ai/code/artifact/ba59794e-29a1-441d-851d-556321b12596
 > - Form art plans (25 portraits, copy-paste prompts): docs/form-art-plans-2026-07.md
 >   (artifact: https://claude.ai/code/artifact/a7599897-1f36-4f6e-b99b-dbe4d4bfe2ed)
 
