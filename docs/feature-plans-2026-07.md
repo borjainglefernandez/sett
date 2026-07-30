@@ -397,7 +397,32 @@ shelf materials, Arsenal Wall (PR museum, not badge-gated).
 3. config-read prestige divisors. 4. phaseRaw → WorkoutSample. 5. re-simulate v4.2
 pacing with the sim harness. 6. crimson sign-off. 7. Orin name/story.
 
-### Band-size expansion: TESTED Jul 29, verdict = 1 / 2 / 2 / 1
+### Band-size: DECIDED Jul 29 (Borja) = 3 / 3 / 3 / 3 — catalog v5
+
+**Borja reaffirmed 3 bronze / 3 silver / 3 gold / 3 legendary per character (96
+badges), slot payouts by COUNT within band: 1st badge of a band → FORM rung, 2nd →
+SCOUTER rung, 3rd → DOMAIN (realm state) rung.** This overrides the 1/2/2/1
+recommendation below (kept for the evidence). The two audit objections are answered
+structurally in v5:
+
+- **Staggered in-band pacing** kills the calendar cram: only the FIRST badge of each
+  band must hit the original window (bronze <1mo, silver 1–3mo, gold 3–6mo,
+  legendary ~1yr); #2 and #3 deliberately trail (bronze wk2-4/wk6/wk10 · silver
+  mo1-3/3-5/5-7 · gold mo3-6/6-9/9-14 · legendary mo12/15-20/20-30). The catalog is
+  deliberately a TWO-YEAR game; gates are assigned per-slot, never all equal.
+- **Band roles** kill the padding: every band = one SPARK (arrival → form), one
+  INSTRUMENT (craft/precision → scouter), one TENURE (holding it over time →
+  domain). Tenure is the one slot where duration-scaling is legitimate — one per
+  band, by construction.
+- **Domain realms become 4-STATE** (slot-3 payouts): I THRESHOLD (bronze, dormant) →
+  II STIRRED (silver, lights) → III SOVEREIGN (gold, the flagship look) →
+  IV ASCENDED (legendary, transfigured). 8 realms × 4 states = 32 backdrops.
+- Scouter rungs stay parametric (iron→steel→gold→prismatic + one character detail
+  per stage) — zero art.
+- v5 design run: 8 domain agents (salvaging the tested criteria + audit fixes) + 3
+  auditors + fix pass; output feeds the roadmap artifact + unlock-art plans doc.
+
+### Band-size expansion: TESTED Jul 29, evidence (recommendation was 1/2/2/1, superseded above)
 
 Borja proposed 3 badges per rarity band, each band's 1st badge paying the FORM,
 2nd the SCANNER, 3rd the DOMAIN. Eight domain agents drafted their three-and-three
