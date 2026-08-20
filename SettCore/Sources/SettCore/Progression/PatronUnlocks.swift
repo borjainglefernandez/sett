@@ -9,7 +9,7 @@ import Foundation
 /// makes them idempotent and fully retroactive for existing users.
 public enum PatronUnlocks {
 
-    /// The canonical badge→patron partition, exhaustive over the live 65-badge
+    /// The canonical badge→patron partition, exhaustive over the live 71-badge
     /// catalog. Every badge key appears in exactly one domain; this table is
     /// the single source of truth, and the tests hold it against the config so
     /// a badge rename breaks a test, not the feature. Keys retired from the live
@@ -32,8 +32,10 @@ public enum PatronUnlocks {
                   "even_trace", "deload_discipline", "steady_state",
                   "verified_hypothesis", "controlled_descent", "recovery_protocol",
                   "rested_edge", "unified_theory", "perpetual_motion"],
-        .gosi:   ["explorer", "perfect_form", "full_arsenal", "bottomless",
-                  "full_spectrum", "master_of_arms"],
+        .gosi:   ["explorer", "full_circle", "well_tended",
+                  "many_angles", "no_weak_link", "perfect_form",
+                  "full_arsenal", "full_spectrum", "no_cold_corners",
+                  "bottomless", "master_of_arms", "wellspring_eternal"],
         .zyn:    ["bounce_back", "chain_reaction", "momentum", "second_wind", "phoenix",
                   "unbowed"],
         .orin:   ["true_north", "held_course", "polaris"],
@@ -93,7 +95,7 @@ public enum PatronUnlocks {
         .nyra:   [["steady_flame"], ["chamber_resident"], ["kept_year"]],
         .torren: [["marksman"], ["serial_achiever"], ["called_shot"]],
         .luma:   [["even_trace"], ["verified_hypothesis"], ["rested_edge"]],
-        .gosi:   [["perfect_form"], ["full_arsenal"], ["bottomless"]],
+        .gosi:   [["many_angles"], ["full_arsenal"], ["bottomless"]],
         .zyn:    [["momentum"], ["second_wind"], ["phoenix"]],
         .orin:   [["trim_the_sails", "steady_hand", "set_the_course"],
                   ["cross_bearing", "true_north", "held_course"],

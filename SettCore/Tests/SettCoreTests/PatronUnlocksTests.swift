@@ -31,8 +31,10 @@ struct PatronUnlocksTests {
         "verified_hypothesis", "controlled_descent", "recovery_protocol",
         "rested_edge", "unified_theory", "perpetual_motion",
         // gosi — breadth
-        "explorer", "perfect_form", "full_arsenal", "bottomless", "full_spectrum",
-        "master_of_arms",
+        "explorer", "full_circle", "well_tended",
+        "many_angles", "no_weak_link", "perfect_form",
+        "full_arsenal", "full_spectrum", "no_cold_corners",
+        "bottomless", "master_of_arms", "wellspring_eternal",
         // zyn — rebounds
         "bounce_back", "chain_reaction", "momentum", "second_wind", "phoenix", "unbowed",
         // orin — phase discipline
@@ -92,15 +94,15 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
-        #expect(config.badges.count == 65)
+        #expect(config.badges.count == 71)
         #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
         #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
-                == [.bronze: 13, .silver: 16, .gold: 20, .legendary: 16])
+                == [.bronze: 15, .silver: 18, .gold: 21, .legendary: 17])
         let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
                                         by: \.character).mapValues(\.count)
         #expect(bronzeByPatron == [
             .vego: 1, .barok: 3, .nyra: 3, .torren: 1,
-            .luma: 3, .gosi: 1, .zyn: 1,
+            .luma: 3, .gosi: 3, .zyn: 1,
         ])
     }
 
@@ -125,6 +127,18 @@ struct PatronUnlocksTests {
         #expect(PatronUnlocks.formTier(for: .luma, badgeKeys: ["rested_edge"])
                 == .zenith)
         #expect(PatronUnlocks.formTier(for: .luma, badgeKeys: ["unified_theory"])
+                == .base)
+    }
+
+    @Test("Gosi's form ladder follows the Arsenal Mark lane")
+    func gosiFormRungsFollowArsenalMarkLane() {
+        #expect(PatronUnlocks.formTier(for: .gosi, badgeKeys: ["many_angles"])
+                == .ascendant)
+        #expect(PatronUnlocks.formTier(for: .gosi, badgeKeys: ["full_arsenal"])
+                == .radiant)
+        #expect(PatronUnlocks.formTier(for: .gosi, badgeKeys: ["bottomless"])
+                == .zenith)
+        #expect(PatronUnlocks.formTier(for: .gosi, badgeKeys: ["perfect_form"])
                 == .base)
     }
 

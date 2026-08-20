@@ -34,12 +34,12 @@ struct BadgeSigilView: View {
     private static let commissionedArtKeys: Set<String> = [
         "atlas_age", "atlas_month", "bottomless", "bounce_back", "bullseye", "called_shot",
         "chain_reaction", "chamber_resident", "clockspire_engine", "clockwork", "dawn_patrol",
-        "deload_discipline", "duty_cycle", "even_trace", "explorer",
+        "deload_discipline", "duty_cycle", "even_trace", "explorer", "full_circle",
         "bedrock", "full_arsenal", "full_spectrum", "goal_getter", "heavy_day", "held_course",
         "high_bench",
         "even_burn", "ignition", "in_the_zone",
         "limit_break", "marksman", "midnight_oil", "million_pound_club",
-        "kept_year", "keystone", "long_vigil", "master_of_arms", "momentum", "new_ceiling", "new_seam", "peak_week", "perfect_form", "phoenix", "pilot_light",
+        "kept_year", "keystone", "long_vigil", "many_angles", "master_of_arms", "momentum", "new_ceiling", "new_seam", "no_cold_corners", "no_weak_link", "peak_week", "perfect_form", "phoenix", "pilot_light",
         "polaris",
         "lossless", "perpetual_motion", "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
         "raised_bar", "range_warden", "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
@@ -47,6 +47,7 @@ struct BadgeSigilView: View {
         "standing_stone", "steady_state", "the_ascent", "triple_threat", "true_north", "twenty_ton_day",
         "twice_struck", "unbowed", "unbroken_cadence", "unbroken_year",
         "undimmed", "unified_theory", "verified_hypothesis", "controlled_descent",
+        "well_tended", "wellspring_eternal",
     ]
 
     private var hasCommissionedArt: Bool {
@@ -575,14 +576,8 @@ private struct BadgeDetailSheet: View {
     }
 }
 
-private func earnedBadgeTitle(name: String, key: String, valueSnapshot: Int,
-                              catalogVersion: Int?) -> String {
-    let coverageKeys: Set<String> = ["in_the_zone", "full_arsenal",
-                                     "rested_edge", "bottomless"]
-    guard (catalogVersion ?? 0) >= 3,
-          coverageKeys.contains(key), valueSnapshot > 0 else { return name }
-    return "\(name) · \(valueSnapshot) groups"
-}
+private func earnedBadgeTitle(name: String, key _: String, valueSnapshot _: Int,
+                              catalogVersion _: Int?) -> String { name }
 
 // MARK: - Badge Lab
 
@@ -736,17 +731,24 @@ func criteriaText(for key: String) -> String {
     case "controlled_descent": "Complete 4 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
     case "recovery_protocol": "Bank 30 Recovery Weeks: qualifying workouts on 2 days, including 1 Rested Workout"
     case "rested_edge": "Complete 96 Rested Workouts; each must be the first qualifying workout of a day and 2–15 days after the previous qualifying workout"
-    case "explorer": "Train 20 different exercises"
-    case "perfect_form": "Finish a 4+ exercise session with every movement net-positive"
-    case "full_arsenal": "Train every tracked group with a primary set within 7 days"
-    case "bottomless": "Set verified PRs on 25 exercises across up to 6 enabled groups"
+    case "explorer": "Earn 12 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
+    case "full_circle": "Bank 3 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
+    case "well_tended": "Bank 1 fixed 4-week Coverage Block with 3 Complete Coverage Weeks"
+    case "many_angles": "Earn 120 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
+    case "no_weak_link": "Bank 11 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
+    case "perfect_form": "Bank 4 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks"
+    case "full_arsenal": "Earn 280 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
+    case "full_spectrum": "Bank 26 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
+    case "no_cold_corners": "Bank 8 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks"
+    case "bottomless": "Earn 600 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
+    case "master_of_arms": "Bank 60 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
+    case "wellspring_eternal": "Bank 20 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks"
     case "bounce_back": "After an 8-week baseline, answer a light week within 2 active weeks at 105% volume and on plan"
     case "chain_reaction": "After 8 prior sessions per enabled routine, put every slot net-positive inside the same 14-day window"
     case "momentum": "5 straight net-positive sessions of the same workout"
     case "second_wind": "After 8 logged weeks, recover above a peak after a 5% PL drawdown"
     case "phoenix": "After 12 logged weeks, reclaim a new core-power high after one organic 7% drawdown"
     case "raised_bar": "After 16 logged weeks, set weekly volume 10% above a frozen 8-week norm and hit it in 8 of the next 10 weeks"
-    case "full_spectrum": "Within 16 weeks, give every enabled group 2 movement-relative heavy days and 2 high-rep volume days"
     case "true_north": "Hold every enabled strength region above 90% of its frozen 90-day reference in 20 of 24 weeks; 2 declared vacations may shield misses"
     case "unbowed": "For 32 weeks, answer every sub-80% week within 2 weeks and finish above the opening 4-week average"
     case "held_course": "After 8 baseline weeks, hold one phase for 24 active weeks with 16 on-dose weeks and no back-to-back misses"
@@ -755,7 +757,6 @@ func criteriaText(for key: String) -> String {
     case "range_warden": "Across 24 months, train under called targets in 18 months, cover every enabled strength region, and land 3 calls within 5%"
     case "unified_theory": "Complete 8 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
     case "perpetual_motion": "Bank 80 Recovery Weeks: train on 2 days and begin at least 1 workout after a full rest day"
-    case "master_of_arms": "Pass balance, two-angle variety, 21-day freshness, and plan-sized breadth in 10 of 12 weeks"
     default: "Criteria classified — keep training"
     }
 }
@@ -810,17 +811,22 @@ func crypticHint(for key: String) -> String {
     case "controlled_descent": "Lower the signal on purpose, then restore it."
     case "recovery_protocol": "Make recovery a week-by-week practice."
     case "rested_edge": "Balance work and rest until neither gives way."
-    case "explorer": "Wander the whole armory."
-    case "perfect_form": "A session where nothing slips."
-    case "full_arsenal": "Every front of the body inside a week."
-    case "bottomless": "Return to every tool until it yields."
+    case "explorer": "Return to enough tools for a first taste of the arsenal."
+    case "full_circle": "Feed every enabled front, week after week."
+    case "well_tended": "Let most weeks in one full turn nourish the whole garden."
+    case "many_angles": "Keep returning until every angle feels familiar."
+    case "no_weak_link": "Let no enabled link go unfed."
+    case "perfect_form": "Make complete coverage a rhythm, not a perfect streak."
+    case "full_arsenal": "Return to the whole armory until every tool feels used."
+    case "full_spectrum": "Carry complete coverage through half a year."
+    case "no_cold_corners": "Keep every corner warm, block after block."
+    case "bottomless": "Return to the tools until the arsenal has no bottom."
     case "bounce_back": "Let one light active week sharpen the answer."
     case "chain_reaction": "Bring every road in the split alive at once."
     case "momentum": "The same climb, over and over, never slipping back."
     case "second_wind": "Fall from a peak; return above it."
     case "phoenix": "Let core power fall once, then forge a higher summit."
     case "raised_bar": "Name a higher standard, then make it ordinary."
-    case "full_spectrum": "Show every enabled group both ends of its own spectrum."
     case "true_north": "Keep every enabled line fixed on its star."
     case "unbowed": "Answer every low tide and finish on higher ground."
     case "held_course": "One banner. A long wake. Never drift twice."
@@ -829,7 +835,8 @@ func crypticHint(for key: String) -> String {
     case "range_warden": "Keep the range, cover every front, and land clean."
     case "unified_theory": "Complete the recovery experiment, cycle after cycle."
     case "perpetual_motion": "Keep the machine moving by knowing when to rest."
-    case "master_of_arms": "Keep every tool warm, balanced, and deeply known."
+    case "master_of_arms": "Keep every enabled front in the work for a long campaign."
+    case "wellspring_eternal": "Let complete coverage become an endless source."
     case "atlas_age": "Let eighty solid weeks become an age."
     default: "Some trophies keep their secrets. Keep training."
     }

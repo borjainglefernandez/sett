@@ -97,13 +97,19 @@ public enum PatronLines {
         "lab_partner":       "Seven nights of data. Now I can actually read you. Fascinating.",
         "well_rested":       "Rested, then strong. Recovery isn't idle time — it's the experiment working.",
 
-        // Gosi — the Bottomless: cheerful, hungry for variety and the dawn.
-        "explorer":          "Twenty different lifts! I do love a full plate. What's next?",
-        "perfect_form":      "Four lifts, and every single one improved. You cleaned the whole plate!",
-        "full_arsenal":      "Every muscle inside a week — the whole buffet. That's my kind of appetite.",
-        "bottomless":        "Forty lifts, each one properly revisited, nothing skipped. THAT is a full plate. Ha!",
-        "full_spectrum":     "Heavy and high-rep, every enabled group! Same body, every color on the plate.",
-        "master_of_arms":    "Nothing cold, nothing narrow, nothing neglected. Now that is an arsenal!",
+        // Gosi — the Bottomless: cheerful, hungry for variety and complete coverage.
+        "explorer":          "Twelve arsenal marks already! You came back for seconds. I like you.",
+        "full_circle":       "Three complete coverage weeks. Every enabled group got a seat at the table.",
+        "well_tended":       "Three of four weeks fully covered. The whole garden is fed.",
+        "many_angles":       "One hundred twenty arsenal marks. You keep finding another way in!",
+        "no_weak_link":      "Eleven complete coverage weeks. Nothing on the plate was forgotten.",
+        "perfect_form":      "Four coverage blocks banked. Broad, balanced, repeatable—beautiful!",
+        "full_arsenal":      "Two hundred eighty arsenal marks. Every tool looks used now.",
+        "full_spectrum":     "Twenty-six complete coverage weeks. The whole spectrum keeps returning.",
+        "no_cold_corners":   "Eight coverage blocks. Nothing goes cold when you keep coming back.",
+        "bottomless":        "Six hundred arsenal marks. I can still see the bottom—no, wait. Ha!",
+        "master_of_arms":    "Sixty complete coverage weeks. Every enabled group knows your name.",
+        "wellspring_eternal":"Twenty coverage blocks. The well is not merely deep. It is endless.",
         "dawn_patrol":       "Ten sunrises, ten sessions. The early iron tastes best, doesn't it?",
 
         // Zyn — the Hidden-Power Kid: quiet, shy strength, welcomes you back.

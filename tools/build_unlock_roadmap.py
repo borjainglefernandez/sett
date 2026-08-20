@@ -133,10 +133,10 @@ RETUNE_REMEDIATIONS = {
     },
     "full_spectrum": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 30-38",
-        "problem": "Absolute <=6 and >=10 rep bands make isolation and calisthenic movements unfair; fixed group counts distort custom programs.",
-        "proposal": "Use enabled groups and movement-relative low-rep/high-load versus high-rep volume bands, each demonstrated on 2 days across 16 weeks.",
-        "validation": "Test barbell, machine, lateral-raise and bodyweight-only programs.",
+        "eta": "wk 32-36",
+        "problem": "Heavy/high-rep zones made users alter sound programming and made progress difficult to read.",
+        "proposal": "Use Gosi's shared Complete Coverage Week counter and bank 26 weeks. Weight and rep range do not matter.",
+        "validation": "Barbell, machine, lateral-raise and bodyweight-only programs advance identically when enabled-group coverage is equal.",
     },
     "true_north": {
         "decision": "IMPLEMENTED",
@@ -204,9 +204,9 @@ RETUNE_REMEDIATIONS = {
     "master_of_arms": {
         "decision": "IMPLEMENTED",
         "eta": "wk 72-84",
-        "problem": "A 14-day freshness rule for every group punishes rotating programs; fixed 20-exercise breadth ignores plan size.",
-        "proposal": "Use enabled groups, a 21-day freshness window, breadth target max(12, 2x enabled groups), and require 10 of 12 passing weeks.",
-        "validation": "Test upper/lower, full-body and minimalist plans with four visible sub-bars.",
+        "problem": "Four simultaneous checks made one scouter harder to explain than Gosi's whole earlier ladder.",
+        "proposal": "Use the shared Complete Coverage Week counter and bank 60 weeks; misses delay and never reset it.",
+        "validation": "Upper/lower, full-body, PPL and minimalist plans all show one monotone weeks-banked counter.",
     },
     "atlas_age": {
         "decision": "IMPLEMENTED",
@@ -230,11 +230,11 @@ RETUNE_REMEDIATIONS = {
         "validation": "Unmarked absence never grants; marked 0-60% deloads do, and set count—not lifted weight or exercise choice—defines trained weeks.",
     },
     "perfect_form": {
-        "decision": "PENDING",
-        "eta": "wk 14-20",
-        "problem": "Live code awards one four-exercise positive session; the catalog describes a stable broad routine held for a block.",
-        "proposal": "Track >=12 exercises for 14 weeks, each on 2 days, with at most one roster addition; expose the roster receipt.",
-        "validation": "Test stable, rotating and renamed rosters; one good session must never grant.",
+        "decision": "IMPLEMENTED",
+        "eta": "wk 17-20",
+        "problem": "The old one-session evaluator and proposed fixed-roster replacement were both mismatched to a durable realm unlock.",
+        "proposal": "Use Gosi's shared Coverage Block counter and bank 4 fixed blocks, each passing with 3 Complete Coverage Weeks out of 4.",
+        "validation": "One good session cannot grant; program changes do not reset progress; failed blocks add nothing and erase nothing.",
     },
     "scanner_breaker": {
         "decision": "PENDING",
@@ -258,11 +258,11 @@ RETUNE_REMEDIATIONS = {
         "validation": "No PR, plan, muscle or exercise dependency remains; the visible counter is monotone and never resets.",
     },
     "bottomless": {
-        "decision": "PENDING",
-        "eta": "mo 10-14",
-        "problem": "Live code requires PRs on many lifts, excluding legitimate stable accessory and calisthenics practice.",
-        "proposal": "Use 24 exercises trained on 8 distinct days across enabled groups; expose exercise depth, not PR count.",
-        "validation": "Bodyweight and isolation programs must qualify without record events; renames cost 8 real days.",
+        "decision": "IMPLEMENTED",
+        "eta": "wk 50-58",
+        "problem": "PR and per-exercise depth requirements excluded stable accessory work and produced a cumbersome multi-column receipt.",
+        "proposal": "Use the shared Arsenal Mark counter and earn 600 marks; each mark needs 2+ effective sets on the same exercise on 2 distinct qualifying days.",
+        "validation": "Bodyweight and isolation work qualify without PRs; one-offs, same-day extras and non-qualifying micro-sessions earn zero.",
     },
     "called_shot": {
         "decision": "PENDING",
@@ -456,17 +456,21 @@ def enrich_audit(rows: list[dict]) -> list[dict]:
     nyra_rhythm = {"even_burn", "clockwork", "undimmed", "clockspire_engine"}
     nyra_reliability = {"pilot_light", "long_vigil", "unbroken_cadence", "unbroken_year"}
     nyra_simplified = nyra_presence | nyra_rhythm | nyra_reliability
+    gosi_arsenal = {"explorer", "many_angles", "full_arsenal", "bottomless"}
+    gosi_coverage = {"full_circle", "no_weak_link", "full_spectrum", "master_of_arms"}
+    gosi_blocks = {"well_tended", "perfect_form", "no_cold_corners", "wellspring_eternal"}
+    gosi_simplified = gosi_arsenal | gosi_coverage | gosi_blocks
     enriched = []
     for source in rows:
         row = dict(source)
         # The catalog's older confidence grades describe Nyra's superseded plan,
         # volume, shield, and timing contracts. Her live three-counter ladder has
         # deterministic reference pacing and no longer inherits those warnings.
-        row["confidence"] = "high" if row["key"] in nyra_simplified else confidence[row["key"]]
+        row["confidence"] = "high" if row["key"] in nyra_simplified | gosi_simplified else confidence[row["key"]]
         row["runtime"] = "LIVE" if row["key"] in live_keys else "STAGED"
-        if row["key"] in nyra_presence:
+        if row["key"] in nyra_presence | gosi_arsenal | gosi_coverage:
             row["complexity"] = "SIMPLE"
-        elif row["key"] in nyra_rhythm | nyra_reliability:
+        elif row["key"] in nyra_rhythm | nyra_reliability | gosi_blocks:
             row["complexity"] = "ROLLING"
         else:
             row["complexity"] = progress_complexity(row)

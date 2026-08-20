@@ -405,26 +405,105 @@
       "name": "Explorer",
       "rarity": "bronze",
       "character": "gosi",
-      "threshold": 20
+      "threshold": 12,
+      "setsPerExerciseDay": 2,
+      "daysPerMark": 2
+    },
+    "full_circle": {
+      "name": "Full Circle",
+      "rarity": "bronze",
+      "character": "gosi",
+      "threshold": 3,
+      "setsPerGroup": 2,
+      "trainingDays": 2
+    },
+    "well_tended": {
+      "name": "Well-Tended",
+      "rarity": "bronze",
+      "character": "gosi",
+      "threshold": 1,
+      "setsPerGroup": 2,
+      "trainingDays": 2,
+      "blockWeeks": 4,
+      "coverageWeeksRequired": 3
+    },
+    "many_angles": {
+      "name": "Every Angle",
+      "rarity": "silver",
+      "character": "gosi",
+      "threshold": 120,
+      "setsPerExerciseDay": 2,
+      "daysPerMark": 2
+    },
+    "no_weak_link": {
+      "name": "No Weak Link",
+      "rarity": "silver",
+      "character": "gosi",
+      "threshold": 11,
+      "setsPerGroup": 2,
+      "trainingDays": 2
     },
     "perfect_form": {
       "name": "Perfect Form",
       "rarity": "silver",
       "character": "gosi",
-      "threshold": 4
+      "threshold": 4,
+      "setsPerGroup": 2,
+      "trainingDays": 2,
+      "blockWeeks": 4,
+      "coverageWeeksRequired": 3
     },
     "full_arsenal": {
       "name": "Full Arsenal",
       "rarity": "gold",
       "character": "gosi",
-      "windowDays": 7
+      "threshold": 280,
+      "setsPerExerciseDay": 2,
+      "daysPerMark": 2
+    },
+    "full_spectrum": {
+      "name": "Full Spectrum",
+      "rarity": "gold",
+      "character": "gosi",
+      "threshold": 26,
+      "setsPerGroup": 2,
+      "trainingDays": 2
+    },
+    "no_cold_corners": {
+      "name": "Nothing Goes Cold",
+      "rarity": "gold",
+      "character": "gosi",
+      "threshold": 8,
+      "setsPerGroup": 2,
+      "trainingDays": 2,
+      "blockWeeks": 4,
+      "coverageWeeksRequired": 3
     },
     "bottomless": {
       "name": "Bottomless",
       "rarity": "legendary",
       "character": "gosi",
+      "threshold": 600,
+      "setsPerExerciseDay": 2,
+      "daysPerMark": 2
+    },
+    "master_of_arms": {
+      "name": "Master of Arms",
+      "rarity": "legendary",
+      "character": "gosi",
+      "threshold": 60,
+      "setsPerGroup": 2,
+      "trainingDays": 2
+    },
+    "wellspring_eternal": {
+      "name": "Wellspring Eternal",
+      "rarity": "legendary",
+      "character": "gosi",
       "threshold": 20,
-      "groups": 6
+      "setsPerGroup": 2,
+      "trainingDays": 2,
+      "blockWeeks": 4,
+      "coverageWeeksRequired": 3
     },
     "bounce_back": {
       "name": "Bounce Back",
@@ -471,18 +550,6 @@
       "raisePercent": 10,
       "hitWeeks": 8,
       "windowWeeks": 10
-    },
-    "full_spectrum": {
-      "name": "Full Spectrum",
-      "rarity": "gold",
-      "character": "gosi",
-      "windowWeeks": 16,
-      "baselineDays": 2,
-      "heavyRepPercent": 80,
-      "heavyIntensityPercent": 80,
-      "volumeRepPercent": 120,
-      "volumeIntensityPercent": 40,
-      "daysPerZone": 2
     },
     "true_north": {
       "name": "True North",
@@ -561,21 +628,6 @@
       "deloadCeilingPercent": 60,
       "returnFloorPercent": 80,
       "returnWindowWeeks": 2
-    },
-    "master_of_arms": {
-      "name": "Master of Arms",
-      "rarity": "legendary",
-      "character": "gosi",
-      "windowWeeks": 12,
-      "weeksRequired": 10,
-      "lookbackDays": 84,
-      "freshnessDays": 21,
-      "balanceDays": 28,
-      "balancePercent": 40,
-      "exercisesPerGroup": 2,
-      "minimumBreadth": 12,
-      "breadthPerGroup": 2,
-      "exerciseDays": 2
     }
   },
   "badgeAttention": {
@@ -585,13 +637,6 @@
       "eta": "wk 8-14",
       "problem": "Live code grants on any completed PR target, but the catalog promises a real +3% call held for 14 days and chased on multiple days.",
       "proposedFix": "Reuse the Bullseye evidence ledger for the first call: freeze best-at-declaration, require +3%, 14 open days, 3 chase days, and a verified first crossing."
-    },
-    "perfect_form": {
-      "name": "Perfect Form",
-      "status": "NEXT — WRONG VERB",
-      "eta": "wk 14-20",
-      "problem": "Live code awards one four-exercise positive session; the catalog describes sustaining a stable, broad routine for a full block.",
-      "proposedFix": "Track a visible roster of at least 12 exercises for 14 weeks, each used on 2 days, with at most one roster addition during the block."
     },
     "scanner_breaker": {
       "name": "Scanner-Breaker",
@@ -606,13 +651,6 @@
       "eta": "mo 6-10",
       "problem": "Live code counts any 10 completed goals, including quickly repeated frequency goals, instead of sustained called-shot craft.",
       "proposedFix": "Count 7 qualifying called shots across at least 4 exercises, with no more than 2 counted in one calendar month."
-    },
-    "bottomless": {
-      "name": "Bottomless",
-      "status": "NEXT — PR DEPENDENCY",
-      "eta": "mo 10-14",
-      "problem": "Live code requires PRs on many exercises, excluding legitimate stable accessory and calisthenics practice; catalog intent is training depth, not records.",
-      "proposedFix": "Require 24 exercises each trained on 8 distinct days across enabled groups, and expose an exercise-depth index instead of PR count."
     },
     "called_shot": {
       "name": "Called Shot",

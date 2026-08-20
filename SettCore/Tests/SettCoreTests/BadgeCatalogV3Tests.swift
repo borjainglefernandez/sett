@@ -124,132 +124,182 @@ struct BadgeCoverageStabilityTests {
                     - (1.0 / 14.0)) < 0.000_001)
     }
 
-    @Test("A recent opt-out cannot immediately shrink Full Arsenal")
-    func recentOptOutDoesNotGrant() throws {
-        let asOf = badgeDate(2026, 7, 24, 20)
-        let workout = badgeWorkout(start: badgeDate(2026, 7, 24, 18))
-        let samples = sixTrackedGroups.enumerated().map { index, muscle in
-            badgeSet(muscle: muscle, workout: workout,
-                     offset: TimeInterval(300 + index * 60))
+    @Test("Arsenal Marks require repeated exercise days and ignore same-day extras")
+    func arsenalMarksRequireDistinctDays() throws {
+        let first = badgeWorkout(start: badgeDate(2026, 7, 6, 18))
+        let second = badgeWorkout(start: badgeDate(2026, 7, 13, 18))
+        let exercises = (0..<12).map { _ in UUID() }
+
+        func samples(for workout: WorkoutSample) -> [SetSample] {
+            exercises.enumerated().flatMap { exerciseIndex, exerciseID in
+                (0..<2).map { setIndex in
+                    badgeSet(exerciseID: exerciseID, muscle: .chest,
+                             workout: workout,
+                             offset: TimeInterval(300 + exerciseIndex * 120 + setIndex * 45))
+                }
+            }
         }
-        let removalDate = badgeCalendar().date(byAdding: .day, value: -7, to: asOf)!
-        let input = badgeInput(workouts: [workout], sets: samples,
-                               tracked: sixTrackedGroups,
-                               untrackedSince: Dictionary(uniqueKeysWithValues:
-                                    fourRemovedGroups.map { ($0, removalDate) }))
 
-        let snapshot = ProgressionEngine.compute(input: input,
-                                                 config: try ProgressionConfig.load(),
-                                                 calendar: badgeCalendar(), asOf: asOf)
+        let oneDay = ProgressionEngine.compute(
+            input: badgeInput(workouts: [first], sets: samples(for: first)),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: first.endedAt!)
+        #expect(!oneDay.badges.contains { $0.key == "explorer" })
+        #expect(oneDay.badgeProgress["explorer"]?.fraction == 0)
 
-        #expect(!snapshot.badges.contains { $0.key == "full_arsenal" })
-        #expect(snapshot.badgeProgress["full_arsenal"]?.fraction == 0.6)
-        #expect(snapshot.badgeProgress["full_arsenal"]?.earnedLabel == "10 groups")
+        let repeated = ProgressionEngine.compute(
+            input: badgeInput(workouts: [first, second],
+                              sets: samples(for: first) + samples(for: second)),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: second.endedAt!)
+        #expect(repeated.badges.first { $0.key == "explorer" }?.valueSnapshot == 12)
+        #expect(repeated.badgeProgress["explorer"]?.earnedLabel == "12 arsenal marks")
+
+        let sameDay = badgeWorkout(start: badgeDate(2026, 7, 6, 20))
+        let duplicated = ProgressionEngine.compute(
+            input: badgeInput(workouts: [first, sameDay],
+                              sets: samples(for: first) + samples(for: sameDay)),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: sameDay.endedAt!)
+        #expect(!duplicated.badges.contains { $0.key == "explorer" })
+        #expect(duplicated.badgeProgress["explorer"]?.fraction == 0)
     }
 
-    @Test("A stable opt-out shrinks coverage and snapshots the earned group count")
-    func stableOptOutGrantsWithSnapshot() throws {
-        let asOf = badgeDate(2026, 7, 24, 20)
-        let workout = badgeWorkout(start: badgeDate(2026, 7, 24, 18))
-        let samples = sixTrackedGroups.enumerated().map { index, muscle in
-            badgeSet(muscle: muscle, workout: workout,
-                     offset: TimeInterval(300 + index * 60))
-        }
-        let removalDate = badgeCalendar().date(byAdding: .day, value: -35, to: asOf)!
-        let input = badgeInput(workouts: [workout], sets: samples,
-                               tracked: sixTrackedGroups,
-                               untrackedSince: Dictionary(uniqueKeysWithValues:
-                                    fourRemovedGroups.map { ($0, removalDate) }))
-
-        let snapshot = ProgressionEngine.compute(input: input,
-                                                 config: try ProgressionConfig.load(),
-                                                 calendar: badgeCalendar(), asOf: asOf)
-        let grant = snapshot.badges.first { $0.key == "full_arsenal" }
-
-        #expect(grant?.valueSnapshot == 6)
-        #expect(snapshot.badgeProgress["full_arsenal"]?.fraction == 1)
-        #expect(snapshot.badgeProgress["full_arsenal"]?.earnedLabel == "6 groups")
-    }
-
-    @Test("Secondary credit contributes volume but never satisfies primary coverage")
-    func secondaryDoesNotCoverAGroup() throws {
-        let asOf = badgeDate(2026, 7, 24, 20)
-        let workout = badgeWorkout(start: badgeDate(2026, 7, 24, 18))
-        let primaries = sixTrackedGroups.subtracting([.back])
-        var samples = primaries.enumerated().map { index, muscle in
-            badgeSet(muscle: muscle, workout: workout,
-                     offset: TimeInterval(300 + index * 60))
-        }
-        samples.append(badgeSet(muscle: .chest, secondary: .back, workout: workout,
-                                offset: 900))
-        let removalDate = badgeCalendar().date(byAdding: .day, value: -35, to: asOf)!
-        let input = badgeInput(workouts: [workout], sets: samples,
-                               tracked: sixTrackedGroups,
-                               untrackedSince: Dictionary(uniqueKeysWithValues:
-                                    fourRemovedGroups.map { ($0, removalDate) }))
-
-        let snapshot = ProgressionEngine.compute(input: input,
-                                                 config: try ProgressionConfig.load(),
-                                                 calendar: badgeCalendar(), asOf: asOf)
-
-        #expect(!snapshot.badges.contains { $0.key == "full_arsenal" })
-        #expect(snapshot.badgeProgress["full_arsenal"]?.fraction == 5.0 / 6.0)
-    }
-
-    @Test("Full Arsenal includes the exact seven-day boundary, but nothing older")
-    func fullArsenalWindowBoundary() throws {
-        let candidateDate = badgeDate(2026, 7, 24, 18)
-        let exactStart = badgeCalendar().date(byAdding: .day, value: -7,
-                                              to: candidateDate)!
-        let asOf = candidateDate.addingTimeInterval(3_600)
+    @Test("Complete Coverage Weeks accept compound secondary credit")
+    func coverageWeeksAcceptSecondaryCredit() throws {
+        let firstMonday = badgeDate(2026, 7, 6, 18)
         let tracked: Set<Muscle> = [.chest, .back]
         let removed = Set(Muscle.volumeGroups).subtracting(tracked)
         let removalDate = badgeCalendar().date(byAdding: .day, value: -35,
-                                               to: candidateDate)!
-        let untrackedSince = Dictionary(uniqueKeysWithValues:
-            removed.map { ($0, removalDate) })
+                                               to: firstMonday)!
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
 
-        func snapshot(firstSampleAt firstDate: Date) throws -> ProgressionSnapshot {
-            let first = badgeWorkout(start: firstDate)
-            let candidate = badgeWorkout(start: candidateDate)
-            let samples = [
-                badgeSet(muscle: .chest, workout: first, offset: 0),
-                badgeSet(muscle: .back, workout: candidate, offset: 0),
-            ]
-            return ProgressionEngine.compute(
-                input: badgeInput(workouts: [first, candidate], sets: samples,
-                                  tracked: tracked, untrackedSince: untrackedSince),
-                config: try ProgressionConfig.load(),
-                calendar: badgeCalendar(), asOf: asOf)
+        for week in 0..<3 {
+            for dayOffset in [0, 3] {
+                let start = badgeCalendar().date(byAdding: .day,
+                                                 value: week * 7 + dayOffset,
+                                                 to: firstMonday)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                let firstExercise = UUID()
+                let secondExercise = UUID()
+                for index in 0..<4 {
+                    samples.append(badgeSet(
+                        exerciseID: firstExercise, muscle: .chest,
+                        secondary: dayOffset == 0 ? .back : nil,
+                        workout: workout, offset: TimeInterval(300 + index * 60)))
+                    samples.append(badgeSet(
+                        exerciseID: secondExercise, muscle: .chest,
+                        workout: workout, offset: TimeInterval(600 + index * 60)))
+                }
+            }
         }
+        let asOf = badgeCalendar().date(byAdding: .day, value: 21,
+                                        to: firstMonday)!.addingTimeInterval(1)
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(
+                workouts: workouts, sets: samples, tracked: tracked,
+                untrackedSince: Dictionary(uniqueKeysWithValues:
+                    removed.map { ($0, removalDate) })),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
 
-        let exact = try snapshot(firstSampleAt: exactStart)
-        let outside = try snapshot(firstSampleAt: exactStart.addingTimeInterval(-0.001))
-
-        #expect(exact.badges.first { $0.key == "full_arsenal" }?.earnedAt == candidateDate)
-        #expect(!outside.badges.contains { $0.key == "full_arsenal" })
+        #expect(snapshot.badges.first { $0.key == "full_circle" }?.valueSnapshot == 3)
+        #expect(snapshot.badgeProgress["full_circle"]?.earnedLabel == "3 coverage weeks")
     }
 
-    @Test("Full Arsenal stays responsive with a long incomplete history")
-    func fullArsenalLongIncompleteHistory() throws {
+    @Test("A recent opt-out cannot immediately shrink Complete Coverage Weeks")
+    func recentOptOutDoesNotGrant() throws {
+        let firstMonday = badgeDate(2026, 7, 6, 18)
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+        for week in 0..<3 {
+            for dayOffset in [0, 3] {
+                let start = badgeCalendar().date(byAdding: .day,
+                                                 value: week * 7 + dayOffset,
+                                                 to: firstMonday)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: UUID(), muscle: .chest,
+                                            workout: workout, weightGrams: 60_000,
+                                            count: 4)
+                samples += badgeWorkingSets(exerciseID: UUID(), muscle: .chest,
+                                            workout: workout, weightGrams: 60_000,
+                                            count: 4, startingOffset: 1_200)
+            }
+        }
+        let asOf = badgeCalendar().date(byAdding: .day, value: 21,
+                                        to: firstMonday)!.addingTimeInterval(1)
+        let removalDate = badgeCalendar().date(byAdding: .day, value: -7, to: asOf)!
+        let input = badgeInput(
+            workouts: workouts, sets: samples, tracked: [.chest],
+            untrackedSince: Dictionary(uniqueKeysWithValues:
+                Set(Muscle.volumeGroups).subtracting([.chest]).map { ($0, removalDate) }))
+
+        let snapshot = ProgressionEngine.compute(
+            input: input, config: try ProgressionConfig.load(),
+            calendar: badgeCalendar(), asOf: asOf)
+
+        #expect(!snapshot.badges.contains { $0.key == "full_circle" })
+        #expect(snapshot.badgeProgress["full_circle"]?.fraction == 0)
+    }
+
+    @Test("Coverage Blocks bank three of four weeks without demanding a streak")
+    func coverageBlocksBankThreeOfFour() throws {
+        let firstMonday = badgeDate(2026, 7, 6, 18)
+        let tracked: Set<Muscle> = [.chest]
+        let removed = Set(Muscle.volumeGroups).subtracting(tracked)
+        let removalDate = badgeCalendar().date(byAdding: .day, value: -35,
+                                               to: firstMonday)!
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+        // Weeks 0, 1, and 3 pass; week 2 is deliberately empty.
+        for week in [0, 1, 3] {
+            for dayOffset in [0, 3] {
+                let start = badgeCalendar().date(byAdding: .day,
+                                                 value: week * 7 + dayOffset,
+                                                 to: firstMonday)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: UUID(), muscle: .chest,
+                                            workout: workout, weightGrams: 60_000,
+                                            count: 4)
+                samples += badgeWorkingSets(exerciseID: UUID(), muscle: .chest,
+                                            workout: workout, weightGrams: 60_000,
+                                            count: 4, startingOffset: 1_200)
+            }
+        }
+        let asOf = badgeCalendar().date(byAdding: .day, value: 28,
+                                        to: firstMonday)!.addingTimeInterval(1)
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(
+                workouts: workouts, sets: samples, tracked: tracked,
+                untrackedSince: Dictionary(uniqueKeysWithValues:
+                    removed.map { ($0, removalDate) })),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+
+        #expect(snapshot.badges.first { $0.key == "well_tended" }?.valueSnapshot == 1)
+        #expect(snapshot.badgeProgress["well_tended"]?.earnedLabel == "1 coverage block")
+    }
+
+    @Test("Gosi counters stay responsive with a long incomplete history")
+    func gosiCountersStayResponsive() throws {
         let workout = badgeWorkout(start: badgeDate(2026, 7, 24, 18))
         let exerciseID = UUID()
         let samples = (0..<5_000).map { index in
             badgeSet(exerciseID: exerciseID, muscle: .chest, workout: workout,
                      offset: 60 + TimeInterval(index) * 0.01)
         }
-        let input = badgeInput(workouts: [workout], sets: samples)
-
         let clock = ContinuousClock()
         let started = clock.now
-        let snapshot = ProgressionEngine.compute(input: input,
-                                                 config: try ProgressionConfig.load(),
-                                                 calendar: badgeCalendar(),
-                                                 asOf: workout.endedAt!)
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: [workout], sets: samples),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: workout.endedAt!)
         let elapsed = started.duration(to: clock.now)
 
-        #expect(!snapshot.badges.contains { $0.key == "full_arsenal" })
-        #expect(elapsed < .seconds(5), "Full Arsenal evaluation took \(elapsed)")
+        #expect(!snapshot.badges.contains { $0.key == "explorer" })
+        #expect(elapsed < .seconds(5), "Gosi evaluation took \(elapsed)")
     }
 }
 
@@ -915,16 +965,14 @@ struct BadgeGateAndProgressTests {
         #expect(secondDefeat.badges.contains { $0.key == "singularity_witness" })
     }
 
-    @Test("Binary feats omit cached progress and progress fractions clamp")
+    @Test("Event-only feats omit cached progress and progress fractions clamp")
     func binaryProgressIsAbsent() throws {
         let snapshot = ProgressionEngine.compute(
             input: badgeInput(workouts: [], sets: []),
             config: try ProgressionConfig.load(), calendar: badgeCalendar(),
             asOf: badgeDate(2026, 7, 24))
 
-        for key in ["perfect_form"] {
-            #expect(snapshot.badgeProgress[key] == nil)
-        }
+        #expect(snapshot.badgeProgress["perfect_form"]?.fraction == 0)
         #expect(snapshot.badgeProgress["heavy_day"]?.fraction == 0)
         #expect(snapshot.badgeProgress["chamber_resident"]?.fraction == 0)
         #expect(snapshot.badgeProgress["in_the_zone"]?.fraction == 0)
@@ -950,6 +998,10 @@ struct BadgeGateAndProgressTests {
             "even_trace", "deload_discipline", "steady_state",
             "verified_hypothesis", "controlled_descent", "recovery_protocol",
             "rested_edge", "unified_theory", "perpetual_motion",
+            "explorer", "full_circle", "well_tended",
+            "many_angles", "no_weak_link", "perfect_form",
+            "full_arsenal", "full_spectrum", "no_cold_corners",
+            "bottomless", "master_of_arms", "wellspring_eternal",
         ])
         let config = try ProgressionConfig.load()
         #expect(approved.isSubset(of: Set(config.badges.map(\.key))))
@@ -966,7 +1018,7 @@ struct BadgeGateAndProgressTests {
         }
     }
 
-    @Test("Barok, Nyra, and Luma repairs leave the remaining audit queue visible")
+    @Test("Barok, Nyra, Luma, and Gosi repairs leave the remaining audit queue visible")
     func nextAttentionQueueIsVisible() throws {
         let config = try ProgressionConfig.load()
         let attention = Dictionary(uniqueKeysWithValues: config.badgeAttention.map { ($0.key, $0) })
@@ -991,9 +1043,15 @@ struct BadgeGateAndProgressTests {
             #expect(config.badges.contains { $0.key == key })
             #expect(attention[key] == nil)
         }
-        for key in ["marksman", "perfect_form", "scanner_breaker",
-                    "serial_achiever", "bottomless", "called_shot",
-                    "second_wind"] {
+        for key in ["explorer", "full_circle", "well_tended",
+                    "many_angles", "no_weak_link", "perfect_form",
+                    "full_arsenal", "full_spectrum", "no_cold_corners",
+                    "bottomless", "master_of_arms", "wellspring_eternal"] {
+            #expect(config.badges.contains { $0.key == key })
+            #expect(attention[key] == nil)
+        }
+        for key in ["marksman", "scanner_breaker", "serial_achiever",
+                    "called_shot", "second_wind"] {
             #expect(attention[key]?.status.hasPrefix("NEXT") == true,
                     "\(key) should be flagged as a next-review contract")
         }

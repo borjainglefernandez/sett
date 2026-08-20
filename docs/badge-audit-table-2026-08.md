@@ -3,7 +3,7 @@
 Week = intermediate lifter, 4 days/week from day one, one missed week per twelve, no prior history.
 **52 clean · 28 too complex · 5 real defects · 10 need wording**
 
-> Historical audit snapshot. Nyra and Luma's rows were superseded by locked three-counter contracts on 2026-08-20; use `docs/badge-unlock-chart.md` for their live criteria and timing.
+> Historical audit snapshot. Nyra, Luma, and Gosi's rows were superseded by locked three-counter contracts on 2026-08-20; use `docs/badge-unlock-chart.md` for their live criteria and timing. Gosi now uses only Arsenal Marks, Complete Coverage Weeks, and 3-of-4 Coverage Blocks; every former Gosi complexity/defect flag is resolved in the live catalog.
 
 | wk | badge | patron | tier | how you earn it | audit | proposed fix |
 |---|---|---|---|---|---|---|

@@ -331,8 +331,9 @@ public enum ProgressionEngine {
         let peak = max(input.previousPeakPL, plEvals.map { $0.pl }.max() ?? 0)
 
         // Prestige counts — how many times the countable badge thresholds have
-        // been cleared (limit_break per 10 verified PRs, million_pound_club per
-        // 1M lifetime lb, twenty_ton_day per qualifying 20k-lb day).
+        // been cleared. Gosi's former distinct-exercise repeat counter is retired:
+        // his live ladder already turns repeated exercise work into Arsenal Marks,
+        // and multiplying Explorer would make the same evidence pay twice.
         var badgeCounts: [String: Int] = [:]
         badgeCounts["limit_break"] = analysis.prEvents.count / 10
         let lifetimeGrams = analysis.effectiveSets.reduce(into: 0) { total, record in
@@ -340,7 +341,6 @@ public enum ProgressionEngine {
             total += record.sample.weightGrams * record.sample.reps
         }
         badgeCounts["million_pound_club"] = Int(Units.pounds(fromGrams: lifetimeGrams)) / 1_000_000
-        badgeCounts["explorer"] = Set(analysis.effectiveSets.map(\.sample.exerciseID)).count / 20
 
         // Vexeth's independent script — fixed-rate and absence-frozen. The surge/
         // form state machine, the daily creep and the rebirth are app-side
@@ -1266,8 +1266,6 @@ private struct BadgeEvaluator {
             return prCountGrant(def)
         case "triple_threat":
             return tripleThreat(def)
-        case "perfect_form":
-            return perfectForm(def)
         case "scanner_breaker":
             return scannerBreaker(def)
         case "power_to_weight":
@@ -1316,12 +1314,12 @@ private struct BadgeEvaluator {
             return lumaRecoveryCycleState(def).grant
         case "duty_cycle", "steady_state", "recovery_protocol", "perpetual_motion":
             return lumaRecoveryWeekState(def).grant
-        case "explorer":
-            return explorer(def)
-        case "full_arsenal":
-            return fullArsenal(def)
-        case "bottomless":
-            return bottomless(def)
+        case "explorer", "many_angles", "full_arsenal", "bottomless":
+            return gosiArsenalMarkState(def).grant
+        case "full_circle", "no_weak_link", "full_spectrum", "master_of_arms":
+            return gosiCoverageWeekState(def).grant
+        case "well_tended", "perfect_form", "no_cold_corners", "wellspring_eternal":
+            return gosiCoverageBlockState(def).grant
         case "momentum":
             return momentum(def)
         case "dawn_patrol":
@@ -1344,8 +1342,6 @@ private struct BadgeEvaluator {
                            usesCorePower: true)
         case "raised_bar":
             return raisedBarState(def).grant
-        case "full_spectrum":
-            return fullSpectrumState(def).grant
         case "true_north":
             return trueNorthState(def).grant
         case "unbowed":
@@ -1356,8 +1352,6 @@ private struct BadgeEvaluator {
             return polarisState(def).grant
         case "range_warden":
             return rangeWardenState(def).grant
-        case "master_of_arms":
-            return masterOfArmsState(def).grant
         case "rival_slayer":
             return rivalSlayer(def)
         case "singularity_witness":
@@ -1451,23 +1445,15 @@ private struct BadgeEvaluator {
             let state = lumaRecoveryWeekState(def)
             return BadgeProgress(fraction: state.progress,
                                  earnedLabel: "\(lumaRecoveryWeeks.count) recovery weeks")
-        case "explorer":
-            let count = Set(analysis.effectiveSets.map(\.sample.exerciseID)).count
-            return ratio(Double(count), Double(def.params["threshold"] ?? 20))
-        case "full_arsenal":
-            let state = currentCoverage(windowDays: def.params["windowDays"] ?? 7)
-            return BadgeProgress(fraction: state.required.isEmpty ? 0
-                                 : Double(state.covered.count) / Double(state.required.count),
-                                 earnedLabel: "\(state.required.count) groups")
-        case "bottomless":
-            // Mirrors the grant: N exercises with PRs, spread over `groups` of them.
-            let state = bottomlessState(upTo: asOf)
-            let exercises = Double(state.exercises) / Double(def.params["threshold"] ?? 20)
-            let needed = min(def.params["groups"] ?? 6, state.required.count)
-            let hit = state.covered.intersection(state.required).count
-            let coverage = needed == 0 ? 1 : Double(min(hit, needed)) / Double(needed)
-            return BadgeProgress(fraction: min(exercises, coverage),
-                                 earnedLabel: "\(state.exercises) lifts")
+        case "explorer", "many_angles", "full_arsenal", "bottomless":
+            let state = gosiArsenalMarkState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "full_circle", "no_weak_link", "full_spectrum", "master_of_arms":
+            let state = gosiCoverageWeekState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "well_tended", "perfect_form", "no_cold_corners", "wellspring_eternal":
+            let state = gosiCoverageBlockState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "momentum":
             return ratio(Double(bestMomentumRun()), Double(def.params["threshold"] ?? 5))
         case "bounce_back":
@@ -1476,8 +1462,6 @@ private struct BadgeEvaluator {
             return BadgeProgress(fraction: chainReactionState(def).progress)
         case "raised_bar":
             return BadgeProgress(fraction: raisedBarState(def).progress)
-        case "full_spectrum":
-            return BadgeProgress(fraction: fullSpectrumState(def).progress)
         case "true_north":
             return BadgeProgress(fraction: trueNorthState(def).progress)
         case "unbowed":
@@ -1488,8 +1472,6 @@ private struct BadgeEvaluator {
             return BadgeProgress(fraction: polarisState(def).progress)
         case "range_warden":
             return BadgeProgress(fraction: rangeWardenState(def).progress)
-        case "master_of_arms":
-            return BadgeProgress(fraction: masterOfArmsState(def).progress)
         case "second_wind":
             let rebound = reboundProgress(dropPercent: def.params["dropPercent"] ?? 5,
                                           usesCorePower: false)
@@ -1502,7 +1484,7 @@ private struct BadgeEvaluator {
             let history = Double(loggedWeekCount(upTo: asOf))
                 / Double(def.params["historyWeeks"] ?? 12)
             return BadgeProgress(fraction: min(rebound, history))
-        // Perfect Form and Deload Discipline are binary feats.
+        // Remaining event-only feats are intentionally binary.
         default:
             return nil
         }
@@ -1540,12 +1522,6 @@ private struct BadgeEvaluator {
             if !stable || primaryWorkExists { required.insert(muscle) }
         }
         return required
-    }
-
-    private func primaryMuscles(in interval: DateInterval) -> Set<Muscle> {
-        Set(hardSets.lazy.filter {
-            $0.completedAt >= interval.start && $0.completedAt < interval.end
-        }.map(\.muscle)).intersection(Muscle.volumeGroups)
     }
 
     private func median(_ values: [Double]) -> Double {
@@ -1589,23 +1565,6 @@ private struct BadgeEvaluator {
             if musclesPerWeek[ordinal, default: []].count >= needed {
                 return BadgeGrant(key: def.key, earnedAt: event.date, valueSnapshot: needed,
                                   workoutID: event.workoutID, exerciseID: event.exerciseID)
-            }
-        }
-        return nil
-    }
-
-    private func perfectForm(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let minExercises = def.params["threshold"] ?? 4
-        for session in qualifying where session.effectiveExerciseIDs.count >= minExercises {
-            let allPositive = session.effectiveExerciseIDs.allSatisfy { exerciseID in
-                let exerciseSets = analysis.workingSets.filter { $0.exerciseID == exerciseID }
-                return ProgressEngine.workoutNet(samples: exerciseSets,
-                                                 workoutID: session.workout.id).volumeGrams > 0
-            }
-            if allPositive {
-                return BadgeGrant(key: def.key, earnedAt: session.endedAt,
-                                  valueSnapshot: session.effectiveExerciseIDs.count,
-                                  workoutID: session.workout.id, exerciseID: nil)
             }
         }
         return nil
@@ -2068,88 +2027,6 @@ private struct BadgeEvaluator {
             }
         }
         return ContractState(grant: nil, progress: min(1, bestProgress))
-    }
-
-    private struct SpectrumBaseline {
-        let medianReps: Double
-        let bestE1RM: Int
-    }
-
-    private func spectrumScore(start: Date, end: Date,
-                               def: ProgressionConfig.BadgeDef) -> Double {
-        let interval = DateInterval(start: start, end: end)
-        let required = requiredGroups(in: interval)
-        guard !required.isEmpty else { return 0 }
-        let baselineDays = max(1, def.params["baselineDays"] ?? 2)
-        let prior = analysis.effectiveSets.filter {
-            $0.sample.completedAt < start && ($0.verifiedAt ?? .distantFuture) <= start
-        }
-        var baselines: [UUID: SpectrumBaseline] = [:]
-        for (exerciseID, records) in Dictionary(grouping: prior, by: { $0.sample.exerciseID }) {
-            let days = Set(records.map { calendar.dateKey(for: $0.sample.completedAt) })
-            guard days.count >= baselineDays else { continue }
-            baselines[exerciseID] = SpectrumBaseline(
-                medianReps: median(records.map { Double($0.sample.reps) }),
-                bestE1RM: records.map(\.e1RMGrams).max() ?? 0)
-        }
-
-        let heavyRepFraction = Double(def.params["heavyRepPercent"] ?? 80) / 100
-        let heavyLoadFraction = Double(def.params["heavyIntensityPercent"] ?? 80) / 100
-        let volumeRepFraction = Double(def.params["volumeRepPercent"] ?? 120) / 100
-        let volumeLoadFraction = Double(def.params["volumeIntensityPercent"] ?? 40) / 100
-        let daysPerZone = max(1, def.params["daysPerZone"] ?? 2)
-        var heavyDays: [Muscle: Set<Int>] = [:]
-        var volumeDays: [Muscle: Set<Int>] = [:]
-        for record in verifiedRecords(in: interval) {
-            guard required.contains(record.sample.muscle),
-                  let baseline = baselines[record.sample.exerciseID],
-                  baseline.bestE1RM > 0 else { continue }
-            let day = calendar.dateKey(for: record.sample.completedAt)
-            if Double(record.sample.reps) <= baseline.medianReps * heavyRepFraction,
-               Double(record.e1RMGrams) >= Double(baseline.bestE1RM) * heavyLoadFraction {
-                heavyDays[record.sample.muscle, default: []].insert(day)
-            }
-            if Double(record.sample.reps) >= baseline.medianReps * volumeRepFraction,
-               Double(record.e1RMGrams) >= Double(baseline.bestE1RM) * volumeLoadFraction {
-                volumeDays[record.sample.muscle, default: []].insert(day)
-            }
-        }
-        let filled = required.reduce(0.0) { total, muscle in
-            total
-                + min(1, Double(heavyDays[muscle]?.count ?? 0) / Double(daysPerZone))
-                + min(1, Double(volumeDays[muscle]?.count ?? 0) / Double(daysPerZone))
-        }
-        return filled / Double(required.count * 2)
-    }
-
-    /// Full Spectrum — movement-relative loading bands avoid punishing high-rep
-    /// accessories or calisthenics and scope the matrix to the groups the user keeps.
-    private func fullSpectrumState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let windowWeeks = max(1, def.params["windowWeeks"] ?? 16)
-        let weeks = completedWeekVolumes()
-        guard !weeks.isEmpty else { return ContractState(grant: nil, progress: 0) }
-        var best = 0.0
-        if weeks.count >= windowWeeks {
-            for endIndex in (windowWeeks - 1)..<weeks.count {
-                let startIndex = endIndex - windowWeeks + 1
-                let score = spectrumScore(start: weeks[startIndex].interval.start,
-                                          end: weeks[endIndex].interval.end, def: def)
-                best = max(best, score)
-                if score >= 1 {
-                    return ContractState(
-                        grant: BadgeGrant(key: def.key, earnedAt: weeks[endIndex].lastDate,
-                                          valueSnapshot: requiredGroups(in: DateInterval(
-                                            start: weeks[startIndex].interval.start,
-                                            end: weeks[endIndex].interval.end)).count,
-                                          workoutID: weeks[endIndex].workoutID),
-                        progress: 1)
-                }
-            }
-        }
-        let latestStart = weeks[max(0, weeks.count - windowWeeks)].interval.start
-        let liveScore = spectrumScore(start: latestStart, end: weeks.last!.interval.end, def: def)
-        let maturity = min(1, Double(weeks.count) / Double(windowWeeks))
-        return ContractState(grant: nil, progress: max(best, min(liveScore, maturity)))
     }
 
     /// True North — enabled strength regions are measured against references frozen
@@ -2629,78 +2506,6 @@ private struct BadgeEvaluator {
                 return ContractState(
                     grant: BadgeGrant(key: def.key, earnedAt: earnedAt,
                                       valueSnapshot: active), progress: 1)
-            }
-        }
-        return ContractState(grant: nil, progress: min(1, best))
-    }
-
-    private func masterOfArmsPass(at close: Date,
-                                  def: ProgressionConfig.BadgeDef) -> Bool {
-        let lookbackDays = max(1, def.params["lookbackDays"] ?? 84)
-        let freshnessDays = max(1, def.params["freshnessDays"] ?? 21)
-        let balanceDays = max(1, def.params["balanceDays"] ?? 28)
-        let balanceFraction = Double(def.params["balancePercent"] ?? 40) / 100
-        let exercisesPerGroup = max(1, def.params["exercisesPerGroup"] ?? 2)
-        let minimumBreadth = max(1, def.params["minimumBreadth"] ?? 12)
-        let breadthPerGroup = max(1, def.params["breadthPerGroup"] ?? 2)
-        let exerciseDays = max(1, def.params["exerciseDays"] ?? 2)
-        guard let start = calendar.date(byAdding: .day, value: -lookbackDays, to: close),
-              let freshStart = calendar.date(byAdding: .day, value: -freshnessDays, to: close),
-              let balanceStart = calendar.date(byAdding: .day, value: -balanceDays, to: close)
-        else { return false }
-        let interval = DateInterval(start: start, end: close)
-        let required = requiredGroups(in: interval)
-        guard !required.isEmpty else { return false }
-        let records = verifiedRecords(in: interval).filter { required.contains($0.sample.muscle) }
-
-        let fresh = Set(records.lazy.filter { $0.sample.completedAt >= freshStart }
-            .map { $0.sample.muscle })
-        guard fresh.isSuperset(of: required) else { return false }
-
-        var balanceCounts: [Muscle: Int] = [:]
-        for record in records where record.sample.completedAt >= balanceStart {
-            balanceCounts[record.sample.muscle, default: 0] += 1
-        }
-        let strongest = required.map { balanceCounts[$0] ?? 0 }.max() ?? 0
-        guard strongest > 0, required.allSatisfy({
-            Double(balanceCounts[$0] ?? 0) >= Double(strongest) * balanceFraction
-        }) else { return false }
-
-        let exerciseDayMap = Dictionary(grouping: records, by: { $0.sample.exerciseID })
-            .mapValues { Set($0.map { calendar.dateKey(for: $0.sample.completedAt) }) }
-        let matureExercises = Set(exerciseDayMap.filter { $0.value.count >= exerciseDays }.keys)
-        let breadthTarget = max(minimumBreadth, breadthPerGroup * required.count)
-        guard matureExercises.count >= breadthTarget else { return false }
-
-        for muscle in required {
-            let movements = Set(records.lazy.filter {
-                $0.sample.muscle == muscle && matureExercises.contains($0.sample.exerciseID)
-            }.map { $0.sample.exerciseID })
-            if movements.count < exercisesPerGroup { return false }
-        }
-        return true
-    }
-
-    /// Master of Arms — balance, multiple angles, 21-day freshness, and plan-sized
-    /// breadth must coexist in ten of twelve weekly closes.
-    private func masterOfArmsState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let windowWeeks = max(1, def.params["windowWeeks"] ?? 12)
-        let weeksRequired = max(1, def.params["weeksRequired"] ?? 10)
-        let weeks = completedWeekVolumes()
-        guard !weeks.isEmpty else { return ContractState(grant: nil, progress: 0) }
-        let passes = weeks.map { masterOfArmsPass(at: $0.interval.end, def: def) }
-        var best = 0.0
-        for endIndex in passes.indices {
-            let startIndex = max(0, endIndex - windowWeeks + 1)
-            let count = passes[startIndex...endIndex].count(where: { $0 })
-            let maturity = Double(endIndex - startIndex + 1) / Double(windowWeeks)
-            best = max(best, min(maturity, Double(count) / Double(weeksRequired)))
-            if endIndex - startIndex + 1 == windowWeeks, count >= weeksRequired {
-                let week = weeks[endIndex]
-                return ContractState(
-                    grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
-                                      valueSnapshot: count, workoutID: week.workoutID),
-                    progress: 1)
             }
         }
         return ContractState(grant: nil, progress: min(1, best))
@@ -3774,113 +3579,190 @@ private struct BadgeEvaluator {
             progress: 1)
     }
 
-    // MARK: Gosi — breadth & dawn
+    // MARK: Gosi — one breadth language, three visible counters
 
-    private func explorer(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let threshold = def.params["threshold"] ?? 20
-        var seen: Set<UUID> = []
-        for record in analysis.effectiveSets where !seen.contains(record.sample.exerciseID) {
-            seen.insert(record.sample.exerciseID)
-            if seen.count == threshold {
-                return BadgeGrant(key: def.key, earnedAt: record.sample.completedAt,
-                                  valueSnapshot: threshold,
-                                  workoutID: record.sample.workoutID,
-                                  exerciseID: record.sample.exerciseID)
-            }
-        }
-        return nil
+    private struct GosiCounterState {
+        let grant: BadgeGrant?
+        let progress: Double
+        let label: String
     }
 
-    private func fullArsenal(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let windowDays = def.params["windowDays"] ?? 7
-        let volumeGroups = Set(Muscle.volumeGroups)
-        var counts: [Muscle: Int] = [:]
-        var addedThrough = 0
-        var removedThrough = 0
+    private struct GosiArsenalMark {
+        let date: Date
+        let workoutID: UUID
+        let exerciseID: UUID
+    }
 
-        // The set samples are sorted once in init. Maintain a rolling seven-day
-        // multiset instead of rescanning and resorting the entire history for every
-        // candidate endpoint (the old path was superlinear enough to freeze Power).
-        for sample in hardSets {
-            let start = calendar.date(byAdding: .day, value: -windowDays,
-                                      to: sample.completedAt) ?? sample.completedAt
-            let end = sample.completedAt.addingTimeInterval(0.001)
+    /// One Arsenal Mark is one PAIR of distinct local days on which the same
+    /// exercise received at least two effective working sets. A one-off movement
+    /// earns nothing, duplicate sessions on one day cannot accelerate the counter,
+    /// and every additional honest pair still counts—there is no monthly cap.
+    private func gosiArsenalMarks(_ def: ProgressionConfig.BadgeDef) -> [GosiArsenalMark] {
+        let setsPerDay = max(1, def.params["setsPerExerciseDay"] ?? 2)
+        let daysPerMark = max(1, def.params["daysPerMark"] ?? 2)
+        let qualifyingWorkoutIDs = Set(qualifying.map(\.workout.id))
+        var setsByExerciseAndDay: [UUID: [Int: Int]] = [:]
+        var qualifyingDaysByExercise: [UUID: Int] = [:]
+        var marks: [GosiArsenalMark] = []
 
-            while addedThrough < hardSets.count,
-                  hardSets[addedThrough].completedAt < end {
-                let muscle = hardSets[addedThrough].muscle
-                if volumeGroups.contains(muscle) { counts[muscle, default: 0] += 1 }
-                addedThrough += 1
+        for record in analysis.effectiveSets
+        where qualifyingWorkoutIDs.contains(record.sample.workoutID)
+            && record.sample.completedAt <= asOf {
+            let exerciseID = record.sample.exerciseID
+            let day = calendar.dateKey(for: record.sample.completedAt)
+            let count = (setsByExerciseAndDay[exerciseID]?[day] ?? 0) + 1
+            setsByExerciseAndDay[exerciseID, default: [:]][day] = count
+            guard count == setsPerDay else { continue }
+            let dayCount = (qualifyingDaysByExercise[exerciseID] ?? 0) + 1
+            qualifyingDaysByExercise[exerciseID] = dayCount
+            if dayCount.isMultiple(of: daysPerMark) {
+                marks.append(GosiArsenalMark(date: record.sample.completedAt,
+                                             workoutID: record.sample.workoutID,
+                                             exerciseID: exerciseID))
             }
-            while removedThrough < addedThrough,
-                  hardSets[removedThrough].completedAt < start {
-                let muscle = hardSets[removedThrough].muscle
-                if let count = counts[muscle] {
-                    if count == 1 { counts.removeValue(forKey: muscle) }
-                    else { counts[muscle] = count - 1 }
+        }
+        return marks
+    }
+
+    private func gosiArsenalMarkState(_ def: ProgressionConfig.BadgeDef) -> GosiCounterState {
+        let target = max(1, def.params["threshold"] ?? 12)
+        let marks = gosiArsenalMarks(def)
+        guard marks.count >= target else {
+            return GosiCounterState(grant: nil,
+                                    progress: Double(marks.count) / Double(target),
+                                    label: "\(marks.count) arsenal marks")
+        }
+        let mark = marks[target - 1]
+        return GosiCounterState(
+            grant: BadgeGrant(key: def.key, earnedAt: mark.date,
+                              valueSnapshot: target, workoutID: mark.workoutID,
+                              exerciseID: mark.exerciseID),
+            progress: 1,
+            label: "\(target) arsenal marks")
+    }
+
+    private struct GosiCoverageWeekEvidence {
+        let week: WeekVolume
+        let requiredGroups: Int
+        let coveredGroups: Int
+        let passes: Bool
+    }
+
+    /// A Complete Coverage Week asks only for the user's enabled scope: two
+    /// qualifying training days and at least two effective set-credits in every
+    /// enabled group. Primary work earns one credit; the app-wide compound rule gives
+    /// a secondary muscle half credit. This lets compounds cover real work without
+    /// forcing isolation exercises, while the 28-day opt-out grace prevents toggling
+    /// groups merely to close a week.
+    private func gosiCoverageWeekEvidence(_ def: ProgressionConfig.BadgeDef)
+        -> [GosiCoverageWeekEvidence] {
+        let setsPerGroup = Double(max(1, def.params["setsPerGroup"] ?? 2))
+        let trainingDays = max(1, def.params["trainingDays"] ?? 2)
+        let qualifyingWorkoutIDs = Set(qualifying.map(\.workout.id))
+        return completedWeekVolumes().map { week in
+            let required = requiredGroups(in: week.interval)
+            var credits: [Muscle: Double] = [:]
+            for record in analysis.effectiveSets
+            where record.sample.completedAt >= week.interval.start
+                && record.sample.completedAt < week.interval.end
+                && qualifyingWorkoutIDs.contains(record.sample.workoutID) {
+                let primary = record.sample.muscle
+                if Muscle.volumeGroups.contains(primary) {
+                    credits[primary, default: 0] += 1
                 }
-                removedThrough += 1
+                if let secondary = record.sample.secondaryMuscle,
+                   secondary != primary, Muscle.volumeGroups.contains(secondary) {
+                    credits[secondary, default: 0] += WeeklyHardSets.secondaryCredit
+                }
             }
+            let covered = required.count { (credits[$0] ?? 0) >= setsPerGroup }
+            return GosiCoverageWeekEvidence(
+                week: week,
+                requiredGroups: required.count,
+                coveredGroups: covered,
+                passes: !required.isEmpty
+                    && week.qualifyingDayCount >= trainingDays
+                    && covered == required.count)
+        }
+    }
 
-            let interval = DateInterval(start: start, end: end)
-            let covered = Set(counts.keys)
-            let required = requiredGroups(in: interval, coveredPrimaryMuscles: covered)
-            if !required.isEmpty, required.isSubset(of: covered) {
-                return BadgeGrant(key: def.key, earnedAt: sample.completedAt,
-                                  valueSnapshot: required.count,
-                                  workoutID: sample.workoutID, exerciseID: nil)
+    private func gosiCoverageWeekState(_ def: ProgressionConfig.BadgeDef)
+        -> GosiCounterState {
+        let target = max(1, def.params["threshold"] ?? 3)
+        let passes = gosiCoverageWeekEvidence(def).filter(\.passes)
+        guard passes.count >= target else {
+            return GosiCounterState(grant: nil,
+                                    progress: Double(passes.count) / Double(target),
+                                    label: "\(passes.count) coverage weeks")
+        }
+        let evidence = passes[target - 1]
+        return GosiCounterState(
+            grant: BadgeGrant(key: def.key, earnedAt: evidence.week.lastDate,
+                              valueSnapshot: target, workoutID: evidence.week.workoutID),
+            progress: 1,
+            label: "\(target) coverage weeks")
+    }
+
+    private struct GosiCoverageBlockLedger {
+        let completions: [WeekVolume]
+        let partialProgress: Double
+        let partialWeeks: Int
+        let partialHits: Int
+    }
+
+    /// Coverage Blocks are fixed, non-overlapping four-week blocks anchored to the
+    /// first completed training week. Three Complete Coverage Weeks make a pass.
+    /// A failed block adds nothing and erases nothing, so the realm lane rewards a
+    /// durable habit without demanding a brittle uninterrupted streak.
+    private func gosiCoverageBlockLedger(_ def: ProgressionConfig.BadgeDef)
+        -> GosiCoverageBlockLedger {
+        let blockWeeks = max(1, def.params["blockWeeks"] ?? 4)
+        let required = min(blockWeeks,
+                           max(1, def.params["coverageWeeksRequired"] ?? 3))
+        let rows = gosiCoverageWeekEvidence(def)
+        var completions: [WeekVolume] = []
+        let completeBlockCount = rows.count / blockWeeks
+        for block in 0..<completeBlockCount {
+            let start = block * blockWeeks
+            let slice = rows[start..<(start + blockWeeks)]
+            if slice.count(where: { $0.passes }) >= required, let last = slice.last {
+                completions.append(last.week)
             }
         }
-        return nil
+
+        let partial = Array(rows.suffix(rows.count % blockWeeks))
+        let partialHits = partial.count(where: { $0.passes })
+        let partialProgress = partial.isEmpty ? 0 : min(
+            Double(partial.count) / Double(blockWeeks),
+            Double(partialHits) / Double(required))
+        return GosiCoverageBlockLedger(completions: completions,
+                                       partialProgress: partialProgress,
+                                       partialWeeks: partial.count,
+                                       partialHits: partialHits)
     }
 
-    private func currentCoverage(windowDays: Int) -> (required: Set<Muscle>, covered: Set<Muscle>) {
-        let start = calendar.date(byAdding: .day, value: -windowDays, to: asOf) ?? asOf
-        let interval = DateInterval(start: start, end: asOf.addingTimeInterval(0.001))
-        return (requiredGroups(in: interval), primaryMuscles(in: interval))
-    }
-
-    private func bottomlessState(upTo date: Date)
-        -> (exercises: Int, required: Set<Muscle>, covered: Set<Muscle>, lastDate: Date?) {
-        let events = analysis.prEvents.filter { $0.date <= date }
-        let required = requiredGroups(in: lifetimeInterval(endingAt: date))
-        return (Set(events.map(\.exerciseID)).count,
-                required,
-                Set(events.map(\.muscle)).intersection(Muscle.volumeGroups),
-                events.map(\.date).max())
-    }
-
-    /// Bottomless — breadth proven by RECORDS, not by browsing: N distinct exercises
-    /// that have each produced a verified PR, spread across `groups` of the lifter's
-    /// tracked groups.
-    ///
-    /// Coverage is a COUNT, not "every required group". Requiring all of them made this
-    /// unearnable twice over: (1) a normal rotation is ~20 lifts, so a 25 threshold
-    /// capped progress below 1.0 forever, and (2) every seeded core exercise is
-    /// bodyweight, and a bodyweight lift's e1RM is frozen (effective load is constant
-    /// and `e1rm.repCap` caps the rep term), so core could never produce a PR at all —
-    /// an unsatisfiable gate no threshold tuning could reach.
-    private func bottomless(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let threshold = def.params["threshold"] ?? 20
-        let groupsNeeded = def.params["groups"] ?? 6
-        var exercises: Set<UUID> = []
-        var covered: Set<Muscle> = []
-        for event in analysis.prEvents where event.date <= asOf {
-            exercises.insert(event.exerciseID)
-            if Muscle.volumeGroups.contains(event.muscle) { covered.insert(event.muscle) }
-            let required = requiredGroups(in: lifetimeInterval(endingAt: event.date))
-            guard !required.isEmpty else { continue }
-            // Cover `groupsNeeded` of the tracked groups — never more than exist.
-            let needed = min(groupsNeeded, required.count)
-            if exercises.count >= threshold,
-               covered.intersection(required).count >= needed {
-                return BadgeGrant(key: def.key, earnedAt: event.date,
-                                  valueSnapshot: exercises.count,
-                                  workoutID: event.workoutID,
-                                  exerciseID: event.exerciseID)
-            }
+    private func gosiCoverageBlockState(_ def: ProgressionConfig.BadgeDef)
+        -> GosiCounterState {
+        let target = max(1, def.params["threshold"] ?? 1)
+        let required = max(1, def.params["coverageWeeksRequired"] ?? 3)
+        let ledger = gosiCoverageBlockLedger(def)
+        guard ledger.completions.count >= target else {
+            let noun = ledger.completions.count == 1 ? "block" : "blocks"
+            let label = ledger.partialWeeks == 0
+                ? "\(ledger.completions.count) coverage \(noun)"
+                : "\(ledger.completions.count) blocks · \(ledger.partialHits)/\(required) this block"
+            return GosiCounterState(
+                grant: nil,
+                progress: (Double(ledger.completions.count) + ledger.partialProgress)
+                    / Double(target),
+                label: label)
         }
-        return nil
+        let week = ledger.completions[target - 1]
+        return GosiCounterState(
+            grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
+                              valueSnapshot: target, workoutID: week.workoutID),
+            progress: 1,
+            label: "\(target) coverage \(target == 1 ? "block" : "blocks")")
     }
 
     /// In the Zone — a single ISO week where the requested number of USER-ENABLED

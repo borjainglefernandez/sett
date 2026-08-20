@@ -968,6 +968,8 @@ Use case: stylized-concept. Asset type: full-screen chamber-domain backdrop for 
 
 # Gosi, the Bottomless — *variety / breadth*
 
+> **LIVE CONTRACT OVERRIDE — 2026-08-20.** The detailed Gosi design below is retained as art and pacing provenance; its old criteria are archived. Live Gosi uses only three plan-free counters. **Arsenal Marks** pay forms at 12 / 120 / 280 / 600; one mark needs 2+ effective sets on the same exercise on two distinct qualifying workout days. **Complete Coverage Weeks** pay scouters at 3 / 11 / 26 / 60; each completed week needs qualifying workouts on two days and 2+ set-credits for every enabled group, with primary sets worth 1 and compound secondary muscles worth 1/2. Fixed four-week **Coverage Blocks** pay realms at 1 / 4 / 8 / 20; each block passes with three Complete Coverage Weeks. A qualifying workout is 25+ active minutes and 8+ effective working sets. Misses never erase banked progress, and no live Gosi badge reads a plan, PR, load, rep range, fixed roster, or minimum enabled-group count. Authoritative names, ETAs, and unlocks are in `docs/badge-unlock-chart.md`.
+
 ## BRONZE band — pays Form **The Cheerful Powerhouse** · scouter **iron** · realm **THRESHOLD**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
 |---|---|---|---|---|---|

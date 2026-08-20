@@ -316,7 +316,7 @@ High-resolution pixel art on a 128-256px grid upscaled with crisp nearest-neighb
 ## Form I — "The cheerful powerhouse" (unlocked by Explorer, bronze)
 Ships unchanged as the existing golem portrait — no new art. Its anchors define the ladder: cog-void head, heart-cased chest well with circuit ring, palms-forward gesture, gold circuit traces as the sole warm accent. Bronze = iron: bare dark plating, no frame language — already correct.
 
-## Form II — "A broader grin, a heavier gut-plate" (unlocked by Perfect Form, silver)
+## Form II — "A broader grin, a heavier gut-plate" (unlocked by Every Angle, silver)
 - **Concept** — Focused power-up: Gosi has eaten well. The torso bulks into a broad rounded-superellipse gut-plate (chassis rhyme); the face-void widens horizontally so the cyan oval reads as a grin without gaining features. The chest well dilates slightly and gains its first "dishes": EXACTLY FOUR small cyan orbs orbiting the circuit ring.
 - **Pose + framing** — Same palms-forward presenting gesture, arms a touch wider; centered waist-up bust, ~85% of frame, cropped flat at hips.
 - **Costume + material shift** — Silver tier: restrained brushed-steel internal relief lines etched into the new gut-plate and forearm segments. Gold stays confined to the existing circuit traces, shoulder trim, and hinge.
