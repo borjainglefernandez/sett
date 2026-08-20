@@ -110,7 +110,10 @@ struct PowerTabView: View {
                                       taunt: progression.rivalTaunt,
                                       raceLines: progression.rivalRaceLines(weeks: 10),
                                       revealPending: progression.pendingRivalFormReveal != nil,
+                                      awaitingRebirth: progression.rivalAwaitingRebirth,
+                                      rebirthReady: progression.rivalRebirthReady,
                                       rebirthAnnounce: progression.rivalRebirthAnnounce,
+                                      onTriggerRebirth: { withAnimation(.snappy) { progression.triggerRivalRebirth() } },
                                       onAcknowledgeRebirth: { withAnimation(.snappy) { progression.acknowledgeRivalRebirth() } })
                                 .id(PowerSection.rival)
                         }
@@ -263,6 +266,10 @@ struct PowerTabView: View {
         progression.userFormTier
     }
 
+    private var activePatronTier: TransformationTier {
+        progression.patronFormTier(for: activeCharacter)
+    }
+
     /// The single-colour reading of Aura.forTier — the ki-gauge fill wants a Color,
     /// not a gradient. Cyan holds through ASCENDANT, the sacred gold arrives at RADIANT
     /// (where the PL itself turns gold), a scarce white-cyan caps Zenith. Mirrors the
@@ -371,7 +378,10 @@ struct PowerTabView: View {
                 BreathingAura(gradient: Aura.forTier(activeTier))
                     .frame(width: 118, height: 118)
                     .opacity(0.55)   // the PL below is the lead; the aura is ambience
-                CharacterAvatarView(character: activeCharacter, tier: activeTier, size: 132)
+                CharacterAvatarView(character: activeCharacter,
+                                    tier: activeTier,
+                                    formTier: activePatronTier,
+                                    size: 132)
                 HeroBadgeHalo(entries: heroHaloEntries) {
                     Haptics.selection()
                     showingTrophyCase = true
@@ -797,6 +807,7 @@ struct PowerTabView: View {
             VStack(spacing: 6) {
                 CharacterAvatarView(character: character,
                                     tier: isActive ? activeTier : .base,
+                                    formTier: progression.patronFormTier(for: character),
                                     locked: isLocked)
                 Text(shortName(character))
                     .font(.caption2.weight(isActive ? .bold : .regular))
@@ -874,7 +885,10 @@ struct PowerTabView: View {
             withAnimation(.snappy) { progression.acknowledgePatronAwakening() }
         } label: {
             HStack(spacing: 12) {
-                CharacterAvatarView(character: patron, tier: .base, size: 56)
+                CharacterAvatarView(character: patron,
+                                    tier: .base,
+                                    formTier: progression.patronFormTier(for: patron),
+                                    size: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Eyebrow("PATRON AWAKENED", tint: SettColor.saiyanGold)
                     Text(patron.displayName)
@@ -1168,7 +1182,10 @@ private struct RivalCard: View {
     var raceLines: [(weekStart: Date, you: Int, rival: Int)] = []
     /// True while a form reveal is unacknowledged — fires the one-shot portrait burn-in.
     var revealPending: Bool = false
+    var awaitingRebirth: Bool = false
+    var rebirthReady: Bool = false
     var rebirthAnnounce: Bool = false
+    var onTriggerRebirth: () -> Void = {}
     var onAcknowledgeRebirth: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1200,6 +1217,9 @@ private struct RivalCard: View {
     /// out-pacing his growth, how many weeks until the catch — mirrors Home's
     /// Weekly Reading VEXETH row.
     private var gapLine: String {
+        if awaitingRebirth {
+            return rebirthReady ? "DEFEATED · REBIRTH READY" : "DEFEATED · VEGO GOLD GATE"
+        }
         let gap = rivalPL - userPL
         if gap > 0 {
             let eta = pace > growth ? " · CATCH IN \(Int((Double(gap) / Double(pace - growth)).rounded(.up))) WK" : ""
@@ -1210,6 +1230,30 @@ private struct RivalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if awaitingRebirth {
+                Button(action: onTriggerRebirth) {
+                    HStack(spacing: 8) {
+                        Image(systemName: rebirthReady ? "arrow.triangle.2.circlepath" : "checkmark.seal.fill")
+                        Text(rebirthReady
+                             ? "VEGO GOLD COMPLETE · SUMMON NEXT CYCLE"
+                             : "FORM III DEFEATED · COMPLETE VEGO GOLD TO TRIGGER REBIRTH")
+                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                            .kerning(1)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(SettColor.villainCrimson)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(SettColor.villainCrimson.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!rebirthReady)
+                .accessibilityLabel(rebirthReady
+                    ? "Vego Gold complete. Summon Vexeth's next cycle."
+                    : "Vexeth's final form is defeated. Complete all Vego Gold objectives to trigger his rebirth.")
+            }
             if rebirthAnnounce {
                 // The endless race: beating the final form doesn't end the story.
                 Button(action: onAcknowledgeRebirth) {

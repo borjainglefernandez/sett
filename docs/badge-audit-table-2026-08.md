@@ -3,6 +3,8 @@
 Week = intermediate lifter, 4 days/week from day one, one missed week per twelve, no prior history.
 **52 clean · 28 too complex · 5 real defects · 10 need wording**
 
+> Historical audit snapshot. Nyra's rows were superseded by the locked three-counter contract on 2026-08-20; use `docs/badge-unlock-chart.md` for her live criteria and timing.
+
 | wk | badge | patron | tier | how you earn it | audit | proposed fix |
 |---|---|---|---|---|---|---|
 | 2 | **New Ceiling** | Vego | bronze | Repeat any exercise a second time and lift more than you did the first time — one heavier or better set on a substantial lift. | — |  |

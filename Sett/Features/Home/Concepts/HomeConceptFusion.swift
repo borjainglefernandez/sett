@@ -1313,7 +1313,10 @@ private struct FusionPowerScannerTile: View {
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 0)
-                                CharacterAvatarView(character: activeCharacter, tier: .base, size: 34)
+                                CharacterAvatarView(character: activeCharacter,
+                                                    tier: .base,
+                                                    formTier: services.progression.patronFormTier(for: activeCharacter),
+                                                    size: 34)
                                     .shadow(color: SettColor.heroCyan.opacity(0.3), radius: 4)
                                     .id(activeCharacter)
                                     .accessibilityHidden(true)

@@ -114,14 +114,14 @@ Character/state naming). Sigils: `Badge_<key>` (kept by prefix rule).
 **Scanner-Breaker** `scanner_breaker`
 - Criterion: {threshold: 9000, historyWeeks: 12}. Peak Power Level >= 9,000 — the law-1 sole-exception PL threshold, placed as the gold ARRIVAL: power that breaks the instrument. Coexists with Plan 4's Cracked Lens feat (same event also sets the scanner crack-layer flag — one moment, two payouts, no conflict) and mirrors the Golden Sanctuary journey realm at the same figure.
 - Gate: historyWeeks: 12 — the mo-3 band floor; deliberately the shallowest gold gate (slot-1), staggered against rival_slayer's 20 and power_to_weight's 32.
-- Farm-proofing: PL = (4xSS + 8xsqrt(weeklyVolume)) x CM x ramp; with engine fix (a) a first-day invented exercise no longer spikes SS, fix (b) puts a load floor under hard sets so sqrt(volume) cannot be junk-fed, and the CM slope (0.025 x 20wk) plus the 12-day opening ramp make 9,000 unreachable by any burst. Known honest caveat, stated plainly: as an absolute floor it carries the ~4x ETA spread across starting strength (intermediate mo 4-6, true novice mo 9-12+).
+- Farm-proofing: PL = 4xSS x (1 + 0.15V + 0.50C) x ramp. Strength remains at least ~61% of a mature full-lane reading; recent work is strength-relative and capped at 15% of core; consistency has a 12-week half-life and never exceeds 50% of core. Existing intensity, set, same-day and verification filters apply before the math. The 12-day opening ramp blocks a first-week burst.
 - Ring: peakPL / 9000 — pure criterion; gate chip separate.
 - Sigil scene: *A swept hexagonal lens rendered in plain molten gold, crossed by EXACTLY ONE branching crack running corner to corner with faint blue light behind the fracture.*
 
 **Rival Slayer** `rival_slayer`
-- Criterion: {form: 3, requireDefeat: true, historyWeeks: 20}. The user's day PL EXCEEDS Vexeth's rivalPL on a day the rival stands at Form III — an actual defeat, per the pacing audit (the shipped highestSeenRivalForm >= 3 check only proved the rival was SEEN, landing at wk ~9 = silver pacing). The fixed plFloor 6000 is dropped: the rival's own pace-tracked PL is the relative bar, which is more law-1-pure. Engine: rival state machine must emit a defeat flag (PL > rivalPL while form == 3) into the analysis input.
+- Criterion: {form: 3, requireDefeat: true}. The user's day PL EXCEEDS Vexeth's live PL while the rival stands at Form III. The defeat freezes visibly and counts cycle 1 immediately; rebirth waits for the complete Vego Gold set.
 - Gate: historyWeeks: 20 (audit's number), reinforced by the rival machine's own floors: minDaysPerForm 21 and minSessionsPerForm 8 across 3 forms = a hard 63-day / 24-session structural floor beneath it.
-- Farm-proofing: Vexeth seeds at max(2500, 1.35x settled PL) and grows at 0.9x the user's OWN trailing pace with 1.12 surges, so out-racing it is inherently relative — there is no fixed wall to camp under. Growth is absence-frozen, so you cannot beat it by not training; per-form dwell minimums stop a burst from collapsing the forms. Honest caveat carried from the draft: highestSeenRivalForm/defeat state is app-side, so this badge's integrity is the rival machine's integrity — the one Vego badge not re-derivable from raw logs.
+- Farm-proofing: Vexeth seeds at max(2500, 1.35x settled PL), compounds independently at 0.5% per active week, and surges to 1.12x current user PL between forms. Growth is absence-frozen, so not training cannot manufacture a win; 21-day and 8-session per-form floors stop a burst from collapsing the arc. His curve never reads the user's recent PL pace.
 - Ring: While the rival is at Form III: current PL / rivalPL (capped at 1); before Form III: highestSeenRivalForm / 3 — both criterion clauses, gate as chip.
 - Sigil scene: *A straight ceremonial blade rendered in plain molten gold driven point-down through a shattered star of EXACTLY FOUR points, the fragments falling away from the blade.*
 
@@ -137,17 +137,17 @@ Character/state naming). Sigils: `Badge_<key>` (kept by prefix rule).
 ## LEGENDARY band — pays Form **Sovereign Flame** · scouter **prismatic** · realm **ASCENDED**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
 |---|---|---|---|---|---|
-| 1st pays FORM | spark | **Singularity Witnessed** `singularity_witness` (retune) | See Vexeth through a full rebirth cycle and drive your peak Power Level past 12,000. | mo 12 | min(rivalCyclesCompleted / 1, peakPL / 12000) |
+| 1st pays FORM | spark | **Singularity Witnessed** `singularity_witness` (retune) | Beat Vexeth's final form twice: complete cycle 1, pass the Vego Gold rebirth gate, then climb and defeat all three forms again. | live forecast | rivalCyclesCompleted / 2 |
 | 2nd pays SCOUTER | instrument | **Six Crowns** `six_crowns` (new) | Break records in all 6 muscle areas within 12 weeks — each on a lift trained 10+ days, beating a best that stood 8+ weeks. | mo 16-19 | Best-ever 12-week window's crowned-bucket count / 6 |
 | 3rd pays DOMAIN | tenure | **Ember Dynasty** `ember_dynasty` (new) | Set 2+ personal records across 2+ muscle areas every quarter for 8 straight quarters, on lifts trained 10+ days each. | mo 24-27 | Best consecutive qualifying-quarter run / 8 |
 
 <details><summary>Exact criteria + farm-proofing + sigil prompts</summary>
 
 **Singularity Witnessed** `singularity_witness`
-- Criterion: {cycles: 1, plFloor: 12000, historyWeeks: 40}. rivalCyclesCompleted >= 1 (a full Vexeth rebirth cycle closed) AND peak PL >= 12,000 (Plan 4's retune) — the arrival into legend: you have seen the Crimson Star die and return, and your own power has outgrown the scale that measured it. Evaluator shape unchanged (ProgressionEngine.swift:2155), threshold and gate retuned.
-- Gate: historyWeeks: 40 (~mo 10) — raised from the draft's 32 to land the slot at ~mo 12; the rebirth cycle's own dwell floors are the structural co-gate.
-- Farm-proofing: The 40-week gate makes PL 12,000 honest — reached over a real career, not a hot quarter; the cycle clause is uncompressible (dwell minimums per form, growth pace-tracked and absence-frozen). Same PL-substrate caveats as scanner_breaker apply and are disclosed rather than hidden: this is the spine's exception, used exactly where law 1 permits it.
-- Ring: min(rivalCyclesCompleted / 1, peakPL / 12000) — both criterion clauses; the 40-wk gate is a chip.
+- Criterion: {cycles: 2}. rivalCyclesCompleted >= 2: two true Form-III victories, separated by the first rebirth and a complete second three-form climb.
+- Gate: the rival machine itself supplies the structural gates: 21 days and 8 qualifying session-days per form, an independent 0.5%-per-active-week curve, and the complete Vego Gold set before the first rebirth.
+- Farm-proofing: the cycle clause is uncompressible: each form has dwell minimums, the rival's independent curve is absence-frozen, and the first rebirth cannot occur until all three Vego Gold objectives are complete. The user cannot accelerate Vexeth by creating PL volatility.
+- Ring: rivalCyclesCompleted / 2, with live sub-status for current form, remaining dwell, PL gap, and the first rebirth's Gold gate.
 - Sigil scene: *EXACTLY THREE concentric engraved rings collapsing inward toward a single white-core point of blue flame, with a contained prismatic edge accent.*
 
 **Six Crowns** `six_crowns`
@@ -211,20 +211,37 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 
 # Barok, the Mountain — *tonnage / volume*
 
+> **LOCKED RUNTIME CONTRACT — Aug 19, 2026.** This table supersedes every older Barok criterion in the expandable historical section below. The live app, tests, badge chart, catalog table, and phone roadmap all use these rules.
+
+### Shared definitions
+
+- **Productive work:** each established exercise is compared only with itself using work per set. New exercises and heavier compound substitutions are ignored; extra sets cannot increase an exercise's work-per-set score.
+- **Balanced Cycle:** one fixed 14-day period after a 2-logged-week calibration. Every currently enabled muscle group needs 2+ working sets on 2 separate days. Passing cycles accumulate; failed cycles erase nothing; disabled groups never count.
+- **Solid Week:** 2+ training days and at least 80% of **Usual Week** working sets. Usual Week is the median of up to 4 prior active weeks. Each calendar week can add at most one credit; missed weeks erase nothing; there is no upper ceiling.
+
+| Band | Form payout | Scouter payout | Realm payout |
+|---|---|---|---|
+| Bronze | **Heavy Day** — after 10 workouts, set a same-exercise one-workout productivity record · *wk 3* | **Twice-Struck Stone** — 1 Balanced Cycle · *wk 4* | **Standing Stone** — 2 Solid Weeks · *wk 5* |
+| Silver | **Peak Week** — after 6 logged weeks, +5% work/set across established exercises at 80%+ usual sets · *wk 13* | **New Seam** — 8 Balanced Cycles · *wk 18–21* | **Bedrock** — 16 Solid Weeks · *wk 21* |
+| Gold | **The High Bench** — after 16 weeks, one full 28-day span at +5% work/set and 80%+ usual sets · *wk 26* | **In the Zone** — 14 Balanced Cycles · *wk 30* | **The Ascent** — 30 Solid Weeks · *wk 36* |
+| Legendary | **Atlas Month** — after 48 logged weeks, beat the frozen first-year 28-day productivity record by 5% at 80%+ sets · *wk 68* | **The Keystone** — 36 Balanced Cycles · *wk 74* | **Age of Atlas** — 80 Solid Weeks · *wk 87* |
+
+<details><summary>Superseded Barok contract history (kept for audit provenance)</summary>
+
 ## BRONZE band — pays Form **The Stone Giant** · scouter **iron** · realm **THRESHOLD**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
 |---|---|---|---|---|---|
-| 1st pays FORM | spark | **Heavy Day** `heavy_day` (retune) | Lift more total weight in a single workout than in any workout from your past 12 weeks (needs 10 workouts logged first). | wk 3 | Most recent qualifying session's badgeTonnageGrams as a fraction of the trailing 12-week session best |
+| 1st pays FORM | spark | **Heavy Day** `heavy_day` | Log 10 qualifying workouts; on workout 11 or later, set a new personal record for total productive weight moved in one workout. | wk 3 | Ten-workout eligibility gate, followed by a binary single-workout record event |
 | 2nd pays SCOUTER | instrument | **Twice-Struck Stone** `twice_struck` (new) | Hit each of your 3 most-trained muscle groups with 2+ sets on 2 different days, all in the same week. | wk 6 | Of the SIX required exposures (3 groups x 2 distinct days), how many are satisfied in the current ISO week |
 | 3rd pays DOMAIN | tenure | **Standing Stone** `standing_stone` (new) | Train 2+ times a week for 4 straight weeks while keeping weekly total weight at 60% or more of your recent norm. | wk 10 | Consecutive held weeks in the current run / 4 |
 
 <details><summary>Exact criteria + farm-proofing + sigil prompts</summary>
 
 **Heavy Day** `heavy_day`
-- Criterion: Grant when a qualifying session's badgeTonnageGrams (per-set credit = weight x min(reps, e1rm.repCap 12), effective sets only — the rep-padding fix from the farm audit, applied to ALL Barok tonnage below) strictly exceeds the max badgeTonnageGrams of every qualifying session in the trailing rollingWeeks:12 weeks. Config: {priorSessions: 10, rollingWeeks: 12}. This is the Plan-4 retune (all-prior best -> rolling 12-week best).
+- Criterion: Grant when a qualifying workout's total productive weight strictly exceeds every earlier qualifying workout, provided at least 10 earlier qualifying workouts exist. Config: {priorSessions: 10}. The comparison is all prior qualifying workouts; there is no 12-week history gate or rolling window.
 - Gate: priorSessions:10 earlier qualifying sessions (a session-count gate, not historyWeeks) — ~week 3 at 3-4x/week, sized to the wk 2-4 slot.
-- Farm-proofing: Rep-padding is closed by the rep-12 tonnage cap (one 30-rep light set no longer outweighs a heavy triple); junk sets are blocked by the fixed-engine load floor plus the qualifying-session filter; the rolling 12-week window kills the fluke-week-tails-you-forever problem; the bar is your own trailing best, so the only exploit is out-lifting yourself.
-- Ring: Most recent qualifying session's badgeTonnageGrams as a fraction of the trailing 12-week session best — pure criterion, never min()'d with the gate; the 10-session gate renders as a separate 'unlocks after N sessions' chip.
+- Farm-proofing: Warm-ups and sets outside the app's rep, load, per-exercise, and per-workout limits do not count. Because this bronze badge intentionally measures a workout total, valid additional work can still raise it; the ten-workout gate keeps it from rewarding an onboarding outlier before a personal baseline exists.
+- Progress: Binary after eligibility. The app explains that 10 earlier qualifying workouts are required; the first later all-time workout record earns the badge.
 - Sigil scene: *A single colossal granite block split clean by one downward wedge stroke, with EXACTLY ONE deep engraved fissure running its full height.*
 
 **Twice-Struck Stone** `twice_struck`
@@ -246,24 +263,24 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 ## SILVER band — pays Form **Molten Veins** · scouter **steel** · realm **STIRRED**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
 |---|---|---|---|---|---|
-| 1st pays FORM | spark | **Peak Week** `peak_week` (retune) | Lift 25% more total weight in one week than your typical week from the past 12 weeks. | wk 12 | Current ISO week's badgeTonnageGrams / (1 |
-| 2nd pays SCOUTER | instrument | **New Seam** `new_seam` (retune) | Surge one muscle group 50% above its usual weekly sets (or +6 sets) for 4 weeks, using 2+ exercises, without dropping the rest. | mo 4 | Run weeks completed with all three clauses green / 4, naming G once a run is live |
+| 1st pays FORM | spark | **Peak Week** `peak_week` | Average 15% more productive work per set across established exercises while using at least 90% of your normal set budget. | wk 13 | Six-week baseline gate, then current established-exercise productivity / 115% target |
+| 2nd pays SCOUTER | instrument | **New Seam** `new_seam` | Improve the same 2 established exercises for one muscle group by 5% per set in 5 of 8 weeks, without adding volume. | wk 21 | Baseline phase plus qualifying weeks banked / 5 |
 | 3rd pays DOMAIN | tenure | **Bedrock** `bedrock` (retune) | Hold every regularly trained muscle group at 50%+ of its usual weekly sets for 8 straight weeks — one off week forgiven. | mo 6 | Weeks held in the current window / 8, with the shield shown as a burnable notch |
 
 <details><summary>Exact criteria + farm-proofing + sigil prompts</summary>
 
 **Peak Week** `peak_week`
-- Criterion: One ISO week whose badgeTonnageGrams >= multiplePercent:125 / 100 x the median weekly badgeTonnageGrams of the trailing medianWeeks:12 QUALIFYING weeks (>= minBaselineWeeks:6 qualifying weeks must exist in that window; empty weeks excluded — the zero-fill in weekVolumes() is kept only for consecutiveness logic, never for medians), AND >= 100 percent of the MEAN of those same qualifying weeks (floor clause: a spike over a hollowed-out median cannot grant). Config: {multiplePercent: 125, medianWeeks: 12, minBaselineWeeks: 6, historyWeeks: 11}.
-- Gate: historyWeeks:11 (loggedWeekCount >= 11) plus the structural >= 6 qualifying weeks inside the trailing 12 — pushed from 8 to 11 to drain the wk 8-12 congestion fortnight (the locked bronze #3 pulse), landing the earn in the wk 12-15 valley while staying inside silver #1's mo 1-3 window.
-- Farm-proofing: The zero-median fix removes the audit-confirmed reward-for-absence hole (5 empty weeks used to halve the bar); the mean-floor clause closes the spike-over-hollow-median path; rep-padding closed by badgeTonnageGrams; junk sets bounded by effectiveSet caps (6/exercise, 30/workout) plus the fixed-engine load floor. Residual taper-then-spike is disclosed and accepted: that IS peaking, and the payoff is one silver, once.
-- Ring: Current ISO week's badgeTonnageGrams / (1.25 x qualifying-week median) — criterion only; the 11-week gate is a separate chip.
+- Criterion: After baselineWeeks:6 logged training weeks, an ISO week must average multiplePercent:115 of the baseline work per set across established exercises while completing at least setFloorPercent:90 of the baseline weekly set budget. Exercises qualify only after minBaselineDays:3 baseline days; at least minExercises:3 must be established. Config: {multiplePercent:115, baselineWeeks:6, historyWeeks:6, minExercises:3, minBaselineDays:3, setFloorPercent:90}.
+- Gate: Six prior logged training weeks. The structural floor is week 7; ordinary intermediate variation and progression place the expected first qualifying peak around week 13.
+- Farm-proofing: Every exercise is compared only with itself. New exercises and switches to naturally heavier compounds contribute nothing until they establish their own future baseline. The score is average productive work per set, using tapered high-rep credit, so adding sets cannot raise it; the 90% set floor prevents cherry-picking one or two top sets.
+- Ring: Baseline phase fills the first 40%; the remaining 60% shows current established-exercise productivity against the 115% target, gated by the normal-set floor.
 - Sigil scene: *A terraced quarry silhouette rising to EXACTLY ONE towering central peak block above the bench line, with restrained brushed-steel and silver internal relief cues along the terrace edges.*
 
 **New Seam** `new_seam`
-- Criterion: There exists ONE muscle group G whose baseline median credited weekly sets >= minBaselineSets:2 over the baselineWeeks:8 qualifying weeks immediately preceding a run of runWeeks:4 consecutive ISO weeks, where in EVERY run week: G's credited weekly sets >= max(surgeFactorPercent:150 / 100 x baseline median, baseline median + addSets:6) while staying <= G's VolumeLandmarks.ceiling; G receives primary effective sets from >= minExercises:2 distinct exercises across the run; and every other group with non-zero baseline median holds >= holdPercent:50 of its own baseline median each run week. Config: {baselineWeeks: 8, runWeeks: 4, minBaselineSets: 2, surgeFactorPercent: 150, addSets: 6, minExercises: 2, holdPercent: 50, historyWeeks: 12}.
-- Gate: historyWeeks:12, plus the structural 8-week baseline + 4-week run (earliest possible earn week 12; realistic mo 3.5-4.5).
-- Farm-proofing: Both audit fixes applied: minBaselineSets:2 kills the fatal never-train-core-then-collect path (the group must be one you FEED but under-feed), and the target is now relative to G's own median — landmarks appear only as a ceiling GUARD, resolving the law-1 complaint; the pacing fix is honored because a balanced lifter always has an earnable group (12 -> 18 sets fits under every ceiling except hams; the badge needs only ONE group to qualify). The 8-week median resists one-light-week eligibility manufacture; 2 distinct exercises block single-machine cheese; the anti-collapse clause blocks earning by abandoning the rest; the ceiling cap makes junk-piling self-defeating.
-- Ring: Run weeks completed with all three clauses green / 4, naming G once a run is live.
+- Criterion: After historyWeeks:12, freeze the preceding baselineWeeks:8 trained weeks. For one enabled muscle group, the same minExercises:2 established exercises must each reach improvementPercent:5 more productive work per set in weeksNeeded:5 of a rolling trialWeeks:8 completed weeks. The group's weekly set count must remain between setFloorPercent:80 and setCeilingPercent:110 of baseline. Each exercise needs minBaselineDays:3 baseline days. Config: {historyWeeks:12, baselineWeeks:8, trialWeeks:8, weeksNeeded:5, improvementPercent:5, minExercises:2, minBaselineDays:3, setFloorPercent:80, setCeilingPercent:110}.
+- Gate: Twelve logged history weeks. Five passing weeks produce a structural floor around week 17; the reference lifter lands near week 21.
+- Farm-proofing: The pair is frozen from established baseline exercises, so substitutions cannot count. Work per set means extra sets do not create progress; the 80-110% budget keeps the trial representative. Failed or empty weeks use one of the eight slots but never erase already banked passing weeks.
+- Ring: Baseline readiness fills 40%; each of the five passing weeks fills 12%.
 - Sigil scene: *A cross-section of stratified rock with EXACTLY ONE fresh seam opening diagonally through the strata, picked out in restrained brushed-steel and silver internal relief cues.*
 
 **Bedrock** `bedrock`
@@ -287,7 +304,7 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 **The High Bench** `high_bench`
 - Criterion: A rolling windowDays:28 badgeTonnageGrams total >= multiplePercent:115 / 100 x the median badgeTonnageGrams of the trailing blocks:3 non-overlapping 28-day blocks immediately preceding the window, each trailing block containing >= minSessionsPerBlock:8 qualifying sessions (sparser blocks do not form a baseline — no zero-deflation at block scale), AND atlasCeilingsHold(in: window) (no required group above its VolumeLandmarks ceiling in any ISO week inside). Config: {windowDays: 28, blocks: 3, multiplePercent: 115, minSessionsPerBlock: 8, historyWeeks: 16}.
 - Gate: historyWeeks:16, matching the structural floor (3 x 28-day baseline blocks + the 28-day window = 16 weeks).
-- Farm-proofing: Rep-padding closed by badgeTonnageGrams; junk-set piling trips the ceiling guard; the baseline is a median of three session-dense blocks, so one light month cannot deflate it and empty months cannot form it. Residual path disclosed: tapering 2 of 3 baseline blocks then spiking is possible, but it costs 8 weeks of deliberate under-training that simultaneously breaks bedrock and standing_stone runs and drops PL's consistency multiplier — the cost exceeds the single payoff.
+- Farm-proofing: Rep-padding closed by badgeTonnageGrams; junk-set piling trips the ceiling guard; the baseline is a median of three session-dense blocks, so one light month cannot deflate it and empty months cannot form it. Residual path disclosed: tapering 2 of 3 baseline blocks then spiking is possible, but it costs 8 weeks of deliberate under-training that simultaneously breaks bedrock and standing_stone runs and lowers PL's recent-work bonus — the cost exceeds the single payoff.
 - Ring: Current rolling 28-day badgeTonnageGrams / (1.15 x trailing 3-block median), ceilings clause as a binary tick.
 - Sigil scene: *A grand quarry bench of EXACTLY THREE ascending terraced steps crowned by a rising sun disc, rendered in plain molten gold.*
 
@@ -296,7 +313,7 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 - Gate: historyWeeks:24 (loggedWeekCount >= 24) — moves the gold instrument into the mo 6-9 slot behind high_bench.
 - Farm-proofing: The audit's junk-floor purchase is closed by the fixed engine (defect b: hard sets now carry a load floor), so the floor edge can no longer be bought in three minutes with 5 lb sets; both edges enforced means extra sets past ceiling actively void the week; requiredGroups' 28-day untrack grace plus the primary-work override block configure-collect-revert; a full 8-group in-band week needs ~60+ effective sets across the week — no session exploit.
 - Ring: Groups currently in-band this ISO week / 8 — the criterion at full fidelity, never min(criterion, gate); the 24-week gate is a separate 'unlocks in N weeks' chip.
-- Sigil scene: *A mason's square and hanging plumb line centered over a balanced stack of EXACTLY EIGHT stone courses, rendered in plain molten gold.*
+- Sigil scene: *A mason's square and hanging plumb line centered over a balanced stack of EXACTLY EIGHT brick courses of equal height, each with visible vertical mortar joints. The eighth is a normal full-height jointed course; there is no separate base plinth, cap strip, foot rail or ninth thin band. Rendered in plain molten gold.*
 
 **The Ascent** `the_ascent`
 - Criterion: Three consecutive non-overlapping blockDays:28 blocks with badgeTonnageGrams T1 < T2 < T3, each step >= minStepPercent:3 above the previous (noise floor); T1 >= the median of the trailing medianBlocks:3 preceding 28-day blocks (anti-sandbag); and atlasCeilingsHold over all three measured blocks. Config: {blockDays: 28, blocks: 3, minStepPercent: 3, medianBlocks: 3, historyWeeks: 36}.
@@ -310,17 +327,17 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 ## LEGENDARY band — pays Form **The Peak** · scouter **prismatic** · realm **ASCENDED**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
 |---|---|---|---|---|---|
-| 1st pays FORM | spark | **Atlas Month** `atlas_month` (retune) | Post an all-time-best 28-day total, at least 5% beyond your earlier best, without pushing any muscle past its ceiling. | mo 14 | Current rolling 28-day badgeTonnageGrams / (1 |
+| 1st pays FORM | spark | **Atlas Month** `atlas_month` | After 48 logged weeks, beat your frozen best established-exercise 28-day work per set by 5% at a normal set budget and below every group ceiling. | mo 15-16 | First-year gate, then current sustainable 28-day productivity / frozen +5% target |
 | 2nd pays SCOUTER | instrument | **The Keystone** `keystone` (new) | Hit the recommended set range for all muscle groups in 8 of 12 straight weeks while lifting at least your usual total volume. | mo 16 | Zone weeks banked in the best live 12-week window / 8, with the magnitude clause as a secondary tick |
 | 3rd pays DOMAIN | tenure | **Age of Atlas** `atlas_age` (new) | Post your biggest 26-week total ever while keeping every core muscle group steadily trained the whole way through. | mo 22 | Current rolling 26-week badgeTonnageGrams / previous all-time best 26-week total, with continuity and ceiling clauses as binary ticks |
 
 <details><summary>Exact criteria + farm-proofing + sigil prompts</summary>
 
 **Atlas Month** `atlas_month`
-- Criterion: A rolling windowDays:28 badgeTonnageGrams total that (a) sets an ALL-TIME personal best, (b) >= (100 + marginPercent:5) / 100 x the best rolling 28-day badgeTonnageGrams total recorded BEFORE the historyWeeks gate opened (the pre-gate best is FROZEN at gate-open), AND (c) atlasCeilingsHold(in: window) — the biggest month of your life, built sustainably and measurably beyond everything the gate ever saw. Both clauses are purely self-relative (law 1 clean). Config: {windowDays: 28, marginPercent: 5, historyWeeks: 48} (blocker retune: 40 -> 48 plus the +5% pre-gate margin).
-- Gate: historyWeeks:48 (loggedWeekCount >= 48, earliest gate-open ~mo 11.0) — raised from 40 so the gate cannot open before month 10, and the +5% frozen pre-gate margin means the criterion is no longer already-true at gate-open for a trending lifter: the ring gets ~12 weeks of genuine climb after unlock.
-- Farm-proofing: An all-time best 28-day SUM cannot be one session; rep-padding closed by badgeTonnageGrams (this retune moves atlas_month off raw verifiedTonnageGrams — the audit showed raw tonnage is ~4x inflatable per set); junk volume trips the ceiling guard in whichever week it lands; the 48-week gate makes the comparison career-scale; and the +5% margin over the frozen pre-gate best kills the folded-gate pathology — the grant is criterion-driven, never timer-driven. Sim-verified against the live-engine harness (scratchpad/barok) plus a day-granularity margin sim calibrated to it: trending-up deterministic reference earns wk 61.1 (mo 14.1) vs wk 49 (mo 11.3, gate-driven) without the margin; noisy 10-seed earliest earn moves mo 11.3 -> 13.0; the margin's effect on the noisy median is +0.1 wk (wk 65.6 -> 65.7), i.e. the margin itself does not move the median past mo 14 — the median's position is set by the gate raise the blocker dictated.
-- Ring: Current rolling 28-day badgeTonnageGrams / (1.05 x the pre-gate all-time best 28-day total, frozen at gate-open; before the gate opens, the running all-time best stands in) — criterion only, gate as chip, with real post-unlock climb instead of a pinned 100%.
+- Criterion: When historyWeeks:48 logged weeks open the gate, freeze each exercise's pre-gate work-per-set reference and the best eligible rolling windowDays:28 average. A full post-gate 28-day window must beat that benchmark by marginPercent:5, contain at least candidateSetFloorPercent:90 of the benchmark's set count, and pass every enabled group's weekly ceiling. Exercises need minBaselineDays:4 pre-gate days; at least minExercises:3 are required. Config: {windowDays:28, historyWeeks:48, marginPercent:5, minExercises:3, minBaselineDays:4, benchmarkSetFloorPercent:80, candidateSetFloorPercent:90}.
+- Gate: The 48th logged week freezes the benchmark, near calendar week 53 for the reference lifter. A complete post-gate month is mandatory; the expected 5% climb lands around week 68.
+- Farm-proofing: Every set is normalized to its own exercise's frozen pre-gate work per set with tapered high-rep credit. New machines or heavier compound substitutions are excluded, extra sets cannot raise the average, the 90% set floor prevents cherry-picking, and weekly group ceilings reject junk-volume spikes.
+- Ring: History fills the first 50%; after the freeze, the second half shows the best sustainable post-gate month against the frozen +5% target and set-count floor.
 - Sigil scene: *A titan's stone shoulder-yoke bearing EXACTLY TWO hemispherical carved worlds in perfect balance, finished with a contained prismatic edge accent.*
 
 **The Keystone** `keystone`
@@ -328,7 +345,7 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 - Gate: historyWeeks:56 (~mo 14), sized to the legendary #2 slot; structurally also requires the dosing skill in_the_zone certifies.
 - Farm-proofing: Compound mastery, not a longer timer: two axes held simultaneously that cannot be bought separately — tapering to make in-band weeks easy fails the magnitude clause (a full normal quarter by your own 26-week median), while piling tonnage breaches ceilings and voids zone weeks. Baseline median over qualifying weeks only (zero-median fix); rep-padding closed; 12 weeks of dual constraint is the anti-farm; no PR, phase, or bodyweight involvement.
 - Ring: Zone weeks banked in the best live 12-week window / 8, with the magnitude clause as a secondary tick.
-- Sigil scene: *A monumental stone arch of EXACTLY TWELVE voussoirs locked by one central keystone, finished with a contained prismatic edge accent.*
+- Sigil scene: *A monumental stone arch built from EXACTLY SIX wedge-shaped voussoirs on the left and EXACTLY SIX matching wedge-shaped voussoirs on the right, plus ONE distinct central keystone at the crown — 6 + 6 + 1 = EXACTLY THIRTEEN arch stones total — finished with a contained prismatic edge accent.*
 
 **Age of Atlas** `atlas_age`
 - Criterion: A rolling windowWeeks:26 span whose total badgeTonnageGrams sets an ALL-TIME 26-week personal best, AND every ISO week inside the span holds every CORE group (bedrock's derivation: groups present in >= 5 of the baselineWeeks:8 qualifying weeks preceding the span, |CORE| >= minGroups:5) at >= holdPercent:50 of its own preceding-baseline median with at most shieldWeeks:2 failing weeks, AND atlasCeilingsHold over the entire span. Config: {windowWeeks: 26, baselineWeeks: 8, minGroups: 5, holdPercent: 50, shieldWeeks: 2, historyWeeks: 80}.
@@ -336,6 +353,8 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622 portrait, rich matte digit
 - Farm-proofing: Three axes held simultaneously for half a year: career-best magnitude (monotone — sandbagging is pointless against an all-time best), per-muscle dose continuity (no group you feed may starve), and ceiling sustainability (no group may fry). None is purchasable in a session; rep-padding closed by badgeTonnageGrams; the 2-week shield absorbs life without ever requiring absence (law 5). This is the biggest half-year of your life in which nothing was sacrificed to build it.
 - Ring: Current rolling 26-week badgeTonnageGrams / previous all-time best 26-week total, with continuity and ceiling clauses as binary ticks — never folded into the gate.
 - Sigil scene: *A mountain rendered as EXACTLY SIX stacked strata bands from root to summit, each band engraved deeper than the one below, finished with a contained prismatic edge accent.*
+
+</details>
 
 </details>
 
@@ -378,11 +397,38 @@ Painterly full-bleed 9:16 fantasy backdrop, approximately 1206x2622. A titanic g
 - **gold**: A molten seam inlay — a 1pt gradient stroke from #F5A623 to #FFD34D — runs the full length of the lower rail and up the inner edges of the two lower corner blocks; each corner block gains an engraved keystone notch; gauge tick caps fill gold.
 - **prismatic**: A contained prismatic edge light traces the trapezoid perimeter as a thin angular gradient stroke; the four corner blocks detach and float at a 1.5pt parametric offset from the frame (static, no animation — CPU-trap law); three faint parallel strata hairlines cross the glass at 8 percent opacity.
 
+> **Current contract note — Aug 19, 2026:** Barok's locked runtime contract is the compact table at the start of this chapter. All four scouter badges share Balanced Cycles, all four realm badges share cumulative Solid Weeks, and the form lane uses same-exercise productive work. The older design record remains collapsed for provenance only.
+
 > Designer's honesty note: Weakest of the 12, in order: (1) twice_struck — for a 5-6x/week full-body or upper/lower lifter it grants semi-passively in the first arranged week; I accepted that because the bronze instrument must be reachable by week 6 on 4 weeks of history, and it still genuinely fails every bro-split week (the target user for the frequency nudge). (2) high_bench — the spark lane is deliberately a scale ladder (day -> week -> month -> career), so this is peak_week's verb at month scale; its residual farm (taper 2 of 3 baseline blocks) is disclosed and costed rather than closed. (3) standing_stone — Nyra-adjacent in the way the audit flagged for bedrock; the defense (tonnage-held vs attendance) is real but a faithful attendee with stable loads earns both together. (4) atlas_age is partly a composite of atlas_month stretched to 26 weeks plus bedrock's continuity clause — but that composition is the point of the tenure lane, and the three simultaneous axes keep it from being a longer timer. Tenure-scaling was used ONLY in the sanctioned tenure slots: standing_stone (4 wk), bedrock (8 wk), the_ascent (3 ratcheting blocks), atlas_age (26 wk). Two engine dependencies must land before any of this ships: badgeTonnageGrams (per-set credit = weight x min(reps, 12), effective sets only) is a NEW entry point demanded by the farm audit and assumed by 8 of the 12 criteria — without it the whole tonnage layer stays ~4x rep-paddable; and all medians here use qualifying weeks only (zero-fill retained solely for consecutiveness), per the peak_week finding. Law-1 gray zone acknowledged: in_the_zone and keystone use VolumeLandmarks floor/ceiling as TARGETS (inherited precedent from shipped in_the_zone); high_bench, the_ascent, atlas_month and atlas_age use ceilings only as sustainability GUARDS; every NEW dose bar elsewhere (bedrock, new_seam, standing_stone, atlas_age continuity) is relative to the user's own median. All 12 are computable from the training log alone — no sleep, goals, bodyweight, phase, or routineID conditionality, so this domain contributes zero holes to the conditional-badge census. BLOCKER REVISIONS (Jul 29), both sim-verified: (a) peak_week historyWeeks 8 -> 11 (ETA wk 12, still inside silver #1's mo 1-3 window) drains the wk 8-12 congestion; the residual ~5 badges/2wk at wk 9-10 is purely the eight locked bronze #3 tenure badges landing together and is RECORDED AS INTENTIONAL — marksman and many_angles are other domains' badges and are moved in their own designs. (b) atlas_month historyWeeks 40 -> 48 plus a +5% margin over the FROZEN pre-gate best 28-day total: re-verified in the harness (live-engine sweep in scratchpad/barok plus a day-granularity margin sim calibrated against it — replication matched the engine at hw=40 median wk ~56-57, range 41-69). Results: the trending-up archetype the blocker centers now earns wk 61.1 (mo 14.1, at the mo-14 bound) instead of at gate-open (wk 41, mo 9.4); noisy 10-seed earliest earn moves mo 11.3 -> 13.0, i.e. every grant is now criterion-driven, not gate-driven. Honest caveat: the noisy-population median sits at ~mo 15.1 (range 13.0-19.7) — but that position is created by the gate raise the blocker itself dictated (the live engine's hw=48 sweep shows the same, median wk 68 of those earned in 90w); the +5% margin's marginal effect on the median is +0.1 wk (~1 day), so the margin does not push the median — it only removes the pinned-ring pathology. etaTarget updated from mo 12 to mo 14 to reflect the verified archetype; if the team later wants the noisy median nearer mo 14, historyWeeks 44 + 5% gives median mo 14.4 at the cost of earliest mo 10.7, which cuts too close to the month-10 line — rejected here in favor of the dictated 48.
 
 ---
 
 # Nyra Voss, the Tireless — *consistency*
+
+> **LOCKED RUNTIME CONTRACT — Aug 20, 2026:** Nyra now has one vocabulary and three visible counters. Nothing in this ladder reads a declared workout plan, workload, start time, workout duration, sleep, vacations, deloads, or shield passes.
+
+- **Active Week:** a completed calendar week with qualifying workouts on at least 2 different days. Sett's qualifying-workout filter requires at least 25 active minutes and 8 effective working sets, so token check-ins do not count.
+- **Presence lane → forms:** bank Active Weeks in any order. A missed week adds nothing and erases nothing.
+- **Rhythm lane → scouters:** fixed, non-overlapping 4-week blocks. A block banks when at least 3 of its 4 weeks are Active. A failed block adds nothing and erases nothing.
+- **Reliability lane → realms:** meet one visible Active-Weeks-within-calendar-weeks target in a rolling window. The spare weeks are the entire forgiveness system; there are no shields or hidden resets.
+- **Farm resistance:** one calendar week can contribute at most one Active Week, one four-week span can contribute at most one Rhythm Block, same-day doubles collapse to one day, and extra sessions never accelerate any counter.
+
+| Tier | Payout | Badge | Locked criterion | Reference ETA |
+|---|---|---|---|---|
+| Bronze | Form I | **Ignition** `ignition` | Bank 1 Active Week. | wk 2 |
+| Bronze | Iron scouter | **Even Burn** `even_burn` | Bank 1 Rhythm Block. | wk 5 |
+| Bronze | Threshold realm | **Pilot Light** `pilot_light` | Complete 4 Active Weeks inside any 5-week window. | wk 6 |
+| Silver | Form II | **Steady Flame** `steady_flame` | Bank 8 Active Weeks. | wk 9 |
+| Silver | Steel scouter | **Clockwork** `clockwork` | Bank 3 Rhythm Blocks. | wk 13 |
+| Silver | Stirred realm | **The Long Vigil** `long_vigil` | Complete 17 Active Weeks inside any 20-week window. | wk 21 |
+| Gold | Form III | **Chamber Resident** `chamber_resident` | Bank 24 Active Weeks. | ~wk 26 |
+| Gold | Gold scouter | **Undimmed** `undimmed` | Bank 7 Rhythm Blocks. | ~wk 29 |
+| Gold | Sovereign realm | **Unbroken Cadence** `unbroken_cadence` | Complete 28 Active Weeks inside any 32-week window. | ~wk 33 |
+| Legendary | Final form | **The Kept Year** `kept_year` | Bank 52 Active Weeks. | ~wk 57 |
+| Legendary | Prismatic scouter | **The Clockspire Engine** `clockspire_engine` | Bank 15 Rhythm Blocks. | ~wk 61 |
+| Legendary | Ascended realm | **Eternal Flame** `unbroken_year` | Complete 72 Active Weeks inside any 84-week window. | ~wk 85 |
+
+<details><summary>Superseded Nyra contract history (retained for provenance)</summary>
 
 ## BRONZE band — pays Form **The Android Sentinel** · scouter **iron** · realm **THRESHOLD**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
@@ -462,7 +508,7 @@ Painterly full-bleed 9:16 fantasy backdrop, approximately 1206x2622. A titanic g
 - Gate: historyWeeks: 14 — deliberately claims the empty wk-13-16 rung the pacing audit found ('the criterion is one week, so the gate is free to move'); beating your plan only means something once the plan is a habit.
 - Farm-proofing: Day-counted, so a second same-day session cannot manufacture the +1; the surplus is measured against the median-floored effectiveTarget, so lowering the promise does not cheapen it; nets are referenced-only under fixed-engine c, so the audit's rotate-in-new-exercises exploit (workoutNets crediting full unreferenced tonnage) is closed and junk sets cannot flip a referenced delta; the 14-week gate kills bursts.
 - Ring: For the best week in the trailing 4: net-clean qualifying days / (effectiveTarget + 1) — a two-part criterion ring, never the gate timer.
-- Sigil scene: *Chamber Resident, gold rarity with Nyra as tonal patron: an open vaulted chamber door in plain molten gold with a steady flame on a pedestal within, beneath an arch of EXACTLY SEVEN engraved wedge-stones and one blazing extra keystone at the crown, symbolizing the week kept beyond its promise.*
+- Sigil scene: *Chamber Resident, gold rarity with Nyra as tonal patron: an open vaulted chamber door in plain molten gold with a steady flame on a pedestal within, beneath a curved arch ring containing EXACTLY SEVEN stones total — ONE blazing central keystone flanked by SIX wedge-shaped voussoirs, THREE per side, so 3 + 1 + 3 = 7. Below the springline there are ZERO masonry jamb or pier blocks; use plain dark wooden door leaves only. Symbolizes the week kept beyond its promise.*
 
 **Undimmed** `undimmed`
 - Criterion: 12 consecutive completed weeks (windowWeeks 12) in which >= 11 weeks have a weekly hard-set total (effective-set filtered with the load floor, primary 1.0 + secondary 0.5 via WeeklyHardSets.byMuscleTotal over tracked groups) >= floorPercent 85 of that week's TRAILING median weekly hard sets over the medianWeeks 12 ACTIVE weeks (weeks with >= 1 qualifying session) preceding it — the median is recomputed per week, not frozen before the window; at most allowedLowWeeks 1 non-exempt low week and never two consecutive (maxConsecutiveLow 1); any week passing the deload test (total <= deloadLowPercent 60 of median AND followed within returnWindowWeeks 2 by a week >= median) is EXEMPT and never counts as low. Config: {windowWeeks: 12, floorPercent: 85, medianWeeks: 12, activeWeeksMedian: true, rollingMedian: true, allowedLowWeeks: 1, maxConsecutiveLow: 1, deloadExempt: true, deloadLowPercent: 60, returnWindowWeeks: 2, historyWeeks: 26}.
@@ -509,6 +555,8 @@ Painterly full-bleed 9:16 fantasy backdrop, approximately 1206x2622. A titanic g
 - Farm-proofing: R1 is the fix that matters most here — today this legendary is retroactively conjurable by dropping the frequency goal to 1/week; with per-week plan-in-effect (post-targetDeclaredAt) plus R2's median floor, only 84 real weeks of the promise you actually held can pay it. Shields are earned, capped, and configuration-free; the ledger-audit item from the findings should re-check any award already granted under current-plan semantics before rarityAtGrant becomes a gate.
 - Ring: shieldedStreak.weeks / 84 (the shape already implemented at ProgressionEngine.swift:1275).
 - Sigil scene: *Eternal Flame, legendary rarity with Nyra as tonal patron: a tall torch-flame seated in a twin-pillared cradle and encircled by EXACTLY TWO engraved concentric year-rings, with a contained prismatic edge accent along only the outer ring, symbolizing the flame carried through a second year.*
+
+</details>
 
 </details>
 
@@ -742,7 +790,7 @@ Use case: stylized-concept. Asset type: full-screen chamber-domain backdrop for 
 **Surge Rider** `surge_rider`
 - Criterion: The 5th qualifying workout that started with the rested surge armed — WorkoutSample.isRestedSurge, banked at session START via ProgressionEngine.isRested: the previous local calendar day contained ZERO qualifying workouts and the last training day was 2-15 days back; a day can bank the surge at most once. Config unchanged: {threshold: 5}.
 - Gate: None — a count of distinct qualifying days, not a self-comparison; the 15-day recency cap already zeroes long absences (law 5 safe: rest days are chosen, gaps pay nothing).
-- Farm-proofing: isRestedSurge is persisted at session start so it can never be backfilled; one credit per day; junk sets cannot make a workout qualify (>=3 effective sets with the load floor per fixed engine (b), >=10 active minutes).
+- Farm-proofing: isRestedSurge is persisted at session start so it can never be backfilled; one credit per day; junk sets cannot make a workout qualify (>=8 effective sets with the load floor per fixed engine (b), >=25 active minutes).
 - Ring: Rested sessions / 5 (shipped).
 - Sigil scene: *Surge Rider, bronze rarity with Luma as tonal patron: one bold cresting energy-wave rising out of a small resting crescent at its base, symbolizing power gathered during a rest day and released on return*
 
@@ -1013,7 +1061,7 @@ Use case: stylized-concept. Asset type: full-screen chamber-domain backdrop for 
 - Gate: historyWeeks 40; the 8-days-per-lift depth requirement is the real gate - accessory lifts 16-20 take most of a year to reach 8 exposures.
 - Farm-proofing: One day per lift per session maximum - no burst path. Junk sets excluded by the load floor. Muting floor via the groups term. The exercise-identity hole is shared and accepted: a fake name needs 8 real training days, the costliest fake in the domain.
 - Ring: Exercises at >= 8 logged days / 20.
-- Sigil scene: *Bottomless, LEGENDARY rarity with Gosi as tonal patron: a well shaft seen from above descending through EXACTLY SEVEN concentric diminishing rings to one tiny brilliant point at infinite depth, with a contained prismatic edge accent on the outermost rim*
+- Sigil scene: *Bottomless, LEGENDARY rarity with Gosi as tonal patron: a well shaft seen from above descending through EXACTLY SEVEN gold ring courses total to one tiny brilliant point at infinite depth — SIX thin concentric courses plus ONE wide ornamented outer rim, with that rim counted as course seven — with broad near-black gaps between courses and a contained prismatic edge accent on the outermost rim.*
 
 **Master of Arms** `master_of_arms`
 - Criterion: One trailing windowDays(84) evaluation in which FOUR conditions hold SIMULTANEOUSLY: (1) BALANCE - every g in R has in-window credit >= balanceSharePercent(40)% of the P75 of {c(g)} (no_weak_link's bar over the longer window); (2) ANGLES - >= coverGroups(6) groups each served by >= 2 distinct exercises with primary effective sets on >= 2 days each; (3) WARMTH - no g in R has a touch-day gap > maxGapDays(14) anywhere in-window (touch = 2 primary effective sets/day); (4) BREADTH - >= breadthLifts(24) distinct exercises trained on >= 2 days each in-window. |R| >= minGroups(6); strayAdmissionSets(4) admission applies throughout. Config {windowDays: 84, balanceSharePercent: 40, coverGroups: 6, maxGapDays: 14, breadthLifts: 24, minGroups: 6, strayAdmissionSets: 4, historyWeeks: 60}. Compound mastery, not a bigger number: each axis alone is a silver or gold - holding all four inside one 12-week window is the legendary craft.
@@ -1150,9 +1198,9 @@ Use case: stylized-concept. Asset type: full-screen chamber-domain backdrop for 
 <details><summary>Exact criteria + farm-proofing + sigil prompts</summary>
 
 **Second Wind** `second_wind`
-- Criterion: Rebound machinery moved to CORE PL (basis: "core" — PL recomputed from the ssLb + wvlLb terms with the consistency multiplier factored OUT, per the distinctness/pacing audit fix): at some evaluation the core series falls to <= (100 - dropPercent: 7)% of its running all-time core peak (arming that peak), and a later evaluation strictly exceeds the armed peak. Config: dropPercent: 7, basis: "core", historyWeeks: 16. On the core basis a ~1-week disruption or ordinary deload (28-day volume term, sqrt-damped) arms 7%, while a single sub-2-day week no longer detonates 33% of PL — the drawdown now measures training, not streak bookkeeping, and the ETA stops being calendar luck.
+- Criterion: Rebound machinery uses CORE PL: `4×SS×(1+0.15V)×ramp`, with the consistency bonus removed. At some evaluation the core series falls to <= (100 - dropPercent: 7)% of its running all-time core peak, and a later evaluation strictly exceeds that frozen peak. Config: dropPercent: 7, basis: "core", historyWeeks: 16. The drawdown measures strength plus recent productive work, not streak bookkeeping.
 - Gate: historyWeeks: 16 logged weeks checked at the grant moment (meetsHistoryGate), so the reclaim happens on a real career, not a week-3 wobble.
-- Farm-proofing: The payoff cannot be faked: the grant requires core PL to strictly exceed its own prior ALL-TIME peak — no single session or junk set manufactures that (90-day best-e1RM buckets + sqrt-damped 28-day volume, first-exposure SS spike fixed per defect a). Buckets are fixed, so group muting is inert. Absence is a permitted route to the drawdown but never required — a deliberate lighter block arms it; and with CM removed, absence is no longer the CHEAPEST route either.
+- Farm-proofing: The payoff cannot be faked: the grant requires core PL to strictly exceed its own prior all-time peak. Strength uses 90-day verified bucket bests; the 28-day recent-work lane is strength-relative, filtered, and capped at 15% of core. Buckets are fixed, so group muting is inert. Absence can produce a drawdown but is never required; a deliberate lighter block can arm it without making streak loss the cheapest route.
 - Ring: reboundProgress on the core series: climb from trough back toward the armed peak; unarmed shows no arc (nothing yet to answer). Criterion-bound, gate as separate chip.
 - Sigil scene: *A bolt of plain molten gold plunging below a single engraved horizon groove and returning above it twice as tall, its crest breaking into EXACTLY FIVE radiant sparks.*
 
@@ -1259,9 +1307,9 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622, atmospheric matte-paintin
 <details><summary>Exact criteria + farm-proofing + sigil prompts</summary>
 
 **Baseline** `baseline`
-- Criterion: An affirmative phase declaration exists (settings.phaseDeclaredAt stamped only on a user action — the onboarding picker counts; the defaulted non-optional 'maintaining' NEVER opens a chapter), then `priorSessions: 3` qualifying workouts (>=3 effective sets with the load floor, >=10 active min) logged under that same banner with no banner change between them. Grant fires on the 3rd; the snapshot freezes the chapter's opening references the whole ladder reads: opening ssLb, per-group weekly hard-set dose, per-group median top-set e1RM. phaseRaw: String? is stamped on WorkoutSample at session START so chapters cannot be backfilled by editing history.
+- Criterion: An affirmative phase declaration exists (settings.phaseDeclaredAt stamped only on a user action — the onboarding picker counts; the defaulted non-optional 'maintaining' NEVER opens a chapter), then `priorSessions: 3` qualifying workouts (>=8 effective sets with the load floor, >=25 active min) logged under that same banner with no banner change between them. Grant fires on the 3rd; the snapshot freezes the chapter's opening references the whole ladder reads: opening ssLb, per-group weekly hard-set dose, per-group median top-set e1RM. phaseRaw: String? is stamped on WorkoutSample at session START so chapters cannot be backfilled by editing history.
 - Gate: None beyond the 3-qualifying-session floor itself — a first-declaration feat; the floor is the slot-sized gate (law 2 satisfied by construction).
-- Farm-proofing: Toggling the phase setting alone earns nothing (3 qualifying sessions required under the banner); session-start stamping kills retroactive backfill; the qualifying floor (load-floored effective sets + 10 min) blocks junk sessions.
+- Farm-proofing: Toggling the phase setting alone earns nothing (3 qualifying sessions required under the banner); session-start stamping kills retroactive backfill; the qualifying floor (8 load-floored effective sets + 25 active min) blocks junk sessions.
 - Ring: Qualifying sessions logged under the declared banner / 3 — pure criterion, nothing folded in.
 - Sigil scene: *A single plumb-straight compass needle standing upright over an engraved horizon line, EXACTLY THREE small tick marks rising along its shaft.*
 
@@ -1302,7 +1350,7 @@ Full-bleed 9:16 painterly fantasy backdrop, 1206x2622, atmospheric matte-paintin
 - Gate: `historyWeeks: 14` lifetime logged weeks, plus the 2-week in-chapter reference window.
 - Farm-proofing: Cannot be one-sessioned (8 consecutive weeks). The configure-collect sandbag is closed: opening a chapter during a deload no longer deflates the bar, because the trailing pre-declaration 8-week line backstops the reference via max() — declare at the start of a deload and you freeze the pre-deload line, not the deload; any banner change re-freezes against the same trailing history, so re-declaring buys nothing. Junk light sets cannot raise a median of TOP sets. Muted groups fall under requiredGroups' grace. Known soft spot kept deliberately: bodyweight-equipment e1RM is frozen (e1rm.repCap constant load) so calisthenics-dominant groups auto-pass — the trade that prevents another unearnable bottomless.
 - Ring: Consecutive holding weeks / 8.
-- Sigil scene: *An outstretched engraved gauntlet balancing a level compass needle perfectly parallel to a horizon rule, EXACTLY EIGHT calm ripple lines beneath, with restrained brushed-steel and silver internal relief cues.*
+- Sigil scene: *A bodiless level compass needle floating perfectly parallel to one straight horizon rule above a low engraved plinth, with EXACTLY EIGHT calm separate ripple lines beneath — FOUR on the left and FOUR on the right — rendered in restrained brushed-steel and silver internal relief; NO hand, fingers, palm, glove, gauntlet, arm, figure, body, or face.*
 
 **Set the Course** `set_the_course`
 - Criterion: One unbroken chapter of `chapterWeeks: 14` consecutive logged weeks under a single affirmatively declared banner, each week >= `minDaysPerWeek: 2` qualifying days, no banner change inside any week; `maxGapWeeks: 1` unlogged week is neutral and uncounted; any banner change resets to 0. (Retuned 6 -> 14 weeks to land in silver slot 3; the 6-week rung moved down to bronze tenure as first_watch.)

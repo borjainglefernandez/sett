@@ -69,6 +69,7 @@ public enum CommentaryFallback {
         case .luma:   body = lumaLines(facts)
         case .gosi:   body = gosiLines(facts)
         case .zyn:    body = zynLines(facts)
+        case .orin:   body = orinLines(facts)
         }
         return (body, .fallbackTemplate)
     }
@@ -249,6 +250,22 @@ public enum CommentaryFallback {
         if facts.newBadgeCount > 0 { lines.append("A badge. You earned that. ...don't hide it.") }
         return lines.joined(separator: " ")
     }
+
+    // MARK: - Orin, the Compass (quiet, course-focused, phase-agnostic)
+
+    private static func orinLines(_ facts: CommentaryFacts) -> String {
+        var lines: [String] = []
+        if facts.netIsNew {
+            lines.append("A first bearing. Keep walking the course you chose.")
+        } else if facts.netVolumeGrams > 0 {
+            lines.append("The line moved forward. The direction still holds.")
+        } else if facts.netVolumeGrams < 0 {
+            lines.append("A shorter step can still follow the same bearing.")
+        } else {
+            lines.append("No drift. The compass stays quiet.")
+        }
+        return lines.joined(separator: " ")
+    }
 }
 
 #if canImport(FoundationModels)
@@ -270,6 +287,7 @@ public enum WorkoutCommentator {
         case .luma:   "a genius recovery engineer who frames training as inputs and adaptation"
         case .gosi:   "a warm, cheerful powerhouse who cheers variety with food and dawn metaphors"
         case .zyn:    "a shy kid with hidden steel — quiet, fragmented sentences, understated belief"
+        case .orin:   "a patient hooded navigator — plain, unhurried, focused on keeping the declared course"
         }
     }
 

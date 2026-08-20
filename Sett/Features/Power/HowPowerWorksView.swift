@@ -42,9 +42,16 @@ struct HowPowerWorksView: View {
     private var powerLevelCard: some View {
         let pl = config?.powerLevel
         let strengthDays = pl?.strengthWindowDays ?? 90
+        let strengthGraceDays = pl?.strengthDisableGraceDays ?? 90
         let volumeDays = pl?.volumeWindowDays ?? 28
-        let weeklyPercent = Int(((pl?.consistencyPerWeek ?? 0.05) * 100).rounded())
-        let maxWeeks = pl?.consistencyMaxWeeks ?? 10
+        let volumeTarget = pl?.volumeTargetPerStrength ?? 6
+        let volumeBonus = Int(((pl?.maxVolumeBonus ?? 0.15) * 100).rounded())
+        let consistencyBonus = pl?.maxConsistencyBonus ?? 0.50
+        let consistencyCorePercent = Int((consistencyBonus * 100).rounded())
+        let halfLife = pl?.consistencyHalfLifeWeeks ?? 12
+        let fullMixShare = consistencyBonus
+            / (1 + (pl?.maxVolumeBonus ?? 0.15) + consistencyBonus)
+        let noVolumeShare = consistencyBonus / (1 + consistencyBonus)
         return VStack(alignment: .leading, spacing: 10) {
             Label("The one number", systemImage: "bolt.fill")
                 .font(.headline)
@@ -52,14 +59,32 @@ struct HowPowerWorksView: View {
                 Three things move your power level: how strong you are, how much \
                 you've been lifting, and how often you show up. Nothing else.
                 """)
-            bullet("Strength — your best verified lift in each muscle group over the last \(strengthDays) days.")
-            bullet("Volume — how much you've lifted over the last \(volumeDays) days. Returns taper off, so twice the work isn't twice the power.")
-            bullet("Streak — each week you stay consistent adds \(weeklyPercent)% to the total, up to \(maxWeeks) weeks (\(String(format: "×%.1f", 1 + Double(weeklyPercent) / 100 * Double(maxWeeks)))).")
-            footnote("""
-                All three windows keep rolling, so the number reflects recent \
-                training. Take a long break and it slips; come back and it builds \
-                again fast.
+            bullet("""
+                Strength — your best verified estimated max in each enabled strength \
+                region over the last \(strengthDays) days, averaged and scaled to the \
+                same six-region standard for everyone. Disabled body parts do not \
+                permanently lower the score.
                 """)
+            bullet("""
+                A removed region stays in the baseline for \(strengthGraceDays) days \
+                and while recent lift evidence remains. That prevents toggling a weak \
+                region off for an instant Power-Level spike.
+                """)
+            bullet("Strength is the foundation: \((pl?.strengthWeight ?? 4).formatted()) × Strength Score becomes your core Power Level.")
+            bullet("""
+                Recent work — verified productive volume from the last \(volumeDays) \
+                days, divided into a weekly reading. Full readiness is around \
+                \(volumeTarget.formatted()) × Strength Score and can add at most \
+                \(volumeBonus)% of the strength core, so junk volume cannot take over.
+                """)
+            bullet("""
+                Consistency — every qualifying streak week fills more of a \
+                \(consistencyCorePercent)%-of-core allowance. Half of the remaining \
+                allowance is filled every \(halfLife.formatted()) weeks, so there is \
+                no hard week cutoff and returns gradually taper. A week needs 2 \
+                training days; banked shields protect eligible misses.
+                """)
+            footnote("At mature consistency, this is about \(fullMixShare.formatted(.percent.precision(.fractionLength(0)))) of total PL with full recent work, or \(noVolumeShare.formatted(.percent.precision(.fractionLength(0)))) when that lane is empty. Strength always remains the largest component.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .settCard()
@@ -86,12 +111,14 @@ struct HowPowerWorksView: View {
         let effective = config?.effectiveSet
         let qualifying = config?.qualifyingWorkout
         let minReps = effective?.minReps ?? 1
-        let maxReps = effective?.maxReps ?? 30
+        let maxReps = effective?.maxReps ?? 100
+        let fullVolumeReps = effective?.fullVolumeReps ?? 30
+        let overflowPercent = Int(((effective?.overflowVolumeRepFactor ?? 0.25) * 100).rounded())
         let minFraction = Int(((effective?.minFractionOfBestE1RM ?? 0.4) * 100).rounded())
         let perExercise = effective?.maxSetsPerExercisePerWorkout ?? 6
         let perWorkout = effective?.maxSetsPerWorkout ?? 30
-        let minSets = qualifying?.minEffectiveSets ?? 3
-        let minMinutes = qualifying?.minDurationMinutes ?? 10
+        let minSets = qualifying?.minEffectiveSets ?? 8
+        let minMinutes = qualifying?.minDurationMinutes ?? 25
         return VStack(alignment: .leading, spacing: 10) {
             Label("What counts", systemImage: "checkmark.seal")
                 .font(.headline)
@@ -99,14 +126,20 @@ struct HowPowerWorksView: View {
             bullet("""
                 Each set is scored by its estimated one-rep max. Rep credit stops \
                 at \(ProgressEngine.e1rmRepCap), since a 20-rep burnout set says \
-                little about your max — but every rep still adds to your volume.
+                little about your max. That cap never discards the set.
+                """)
+            bullet("""
+                For the Power-Level volume lane, reps through \(fullVolumeReps) count \
+                in full and reps above that count at \(overflowPercent)% each, up to \
+                \(maxReps). High-rep lateral raises and calisthenics still move power \
+                without making 100-rep sets a shortcut to max strength.
                 """)
             bullet("""
                 Once a lift has some history, a set has to reach at least \
                 \(minFraction)% of your best estimated one-rep max to count.
                 """)
-            bullet("The first \(perExercise) sets of an exercise count, up to \(perWorkout) in a workout.")
-            bullet("A workout qualifies once it has \(minSets) or more counting sets and runs at least \(minMinutes) minutes.")
+            bullet("For Power Level scoring, only the first \(perExercise) sets of an exercise count, up to \(perWorkout) in a workout.")
+            bullet("A workout qualifies once it has \(minSets) or more valid working sets and runs at least \(minMinutes) active minutes.")
             bullet("A surprise personal best stays provisional until a later session backs it up.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,14 +184,24 @@ struct HowPowerWorksView: View {
     // MARK: The rival (endless race)
 
     private var rivalCard: some View {
-        let growth = (config?.rival["weeklyGrowth"] as? Int) ?? 350
+        let rival = config?.rivalValues
+        let growthPercent = (rival?.weeklyGrowthRate ?? 0.005) * 100
+        let seedPercent = Int(((rival?.startFactorOfOpeningPL ?? 1.35) * 100).rounded())
+        let surgePercent = Int(((rival?.surgeFactor ?? 1.12) * 100).rounded())
+        let rebirthPercent = Int(((rival?.rebirthFactorOfCurrentPL ?? 1.25) * 100).rounded())
+        let seedDays = rival?.seedAfterQualifyingDays ?? 4
+        let floor = rival?.minStartPL ?? 2_500
+        let days = rival?.minDaysPerForm ?? 21
+        let sessions = rival?.minSessionsPerForm ?? 8
         return VStack(alignment: .leading, spacing: 10) {
             Label("Emperor Vexeth", systemImage: "arrow.triangle.2.circlepath")
                 .font(.headline)
                 .foregroundStyle(SettColor.villainCrimson)
-            bullet("Vexeth gains about \(growth) PL a week and reveals stronger forms as you close in.")
-            bullet("Beat his final form and he's reborn above you — how far ahead depends on how fast you've been moving lately.")
-            footnote("There's no finish line. The race just keeps going.")
+            bullet("After \(seedDays) qualifying days, Vexeth opens at the higher of \(floor.formatted()) PL or \(seedPercent)% of your settled reading.")
+            bullet("Each form follows its own fixed \(String(format: "%.1f", growthPercent))%-per-active-week curve. It never copies your pace, and a week with no qualifying session adds nothing.")
+            bullet("A form can break only after \(days) days and \(sessions) qualifying session-days in it, and only when your PL is higher than his.")
+            bullet("Forms II and III surge to \(surgePercent)% of your PL. Beat Form III and the victory freezes in place; the first rebirth waits until every Vego Gold objective is complete.")
+            footnote("When the gate opens, he returns as Form I at \(rebirthPercent)% of your current PL. Only the rivalry resets—your forms, badges, records, and history never do.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .settCard()

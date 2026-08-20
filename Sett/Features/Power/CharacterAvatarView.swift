@@ -1,5 +1,6 @@
 import SwiftUI
 import SettCore
+import UIKit
 
 enum CharacterIconMotif {
     case ember
@@ -9,6 +10,7 @@ enum CharacterIconMotif {
     case scar
     case data
     case momentum
+    case compass
 }
 
 struct CharacterIconTheme {
@@ -95,6 +97,13 @@ extension CharacterKey {
                 accent: Color(dynamicLight: 0xFFB326, dark: 0xFFB326),
                 motif: .momentum
             )
+        case .orin:
+            CharacterIconTheme(
+                primary: Color(dynamicLight: 0x42D7F5, dark: 0x42D7F5),
+                highlight: Color(dynamicLight: 0xD4F7FF, dark: 0xD4F7FF),
+                accent: Color(dynamicLight: 0xF5A623, dark: 0xF5A623),
+                motif: .compass
+            )
         }
     }
 
@@ -107,6 +116,23 @@ extension CharacterKey {
         case .torren: "CharacterTorren"
         case .luma: "CharacterLuma"
         case .zyn: "CharacterZyn"
+        case .orin: "CharacterOrin"
+        }
+    }
+
+    /// Portrait ladder asset for the user's current form. New artwork can land
+    /// independently of an app build, so callers must fall back to Form I until
+    /// the requested image is present in the bundle.
+    func portraitAssetName(for tier: TransformationTier) -> String {
+        switch tier {
+        case .base, .kindled:
+            portraitAssetName
+        case .ascendant:
+            "\(portraitAssetName)Form2"
+        case .radiant:
+            "\(portraitAssetName)Form3"
+        case .zenith:
+            "\(portraitAssetName)FormFinal"
         }
     }
 }
@@ -178,6 +204,16 @@ struct CharacterIconMotifRing: View {
                     pixel(CGFloat(15 + offset * 2), CGFloat(20 - offset * 4), 3, 1,
                           color: offset == 2 ? theme.accent : theme.highlight)
                 }
+            case .compass:
+                context.stroke(Path(ellipseIn: rect.insetBy(dx: unit * 3, dy: unit * 3)),
+                               with: .color(theme.primary.opacity(0.85)),
+                               lineWidth: max(1, unit))
+                pixel(11, 1, 2, 4, color: theme.highlight)
+                pixel(11, 19, 2, 4)
+                pixel(1, 11, 4, 2)
+                pixel(19, 11, 4, 2)
+                pixel(11, 6, 2, 7, color: theme.accent)
+                pixel(10, 5, 4, 2, color: theme.accent)
             }
         }
         .allowsHitTesting(false)
@@ -274,6 +310,14 @@ struct CharacterSignatureBadge: View {
                 var lower = upper
                 lower = lower.applying(CGAffineTransform(translationX: 0, y: unit * 3))
                 context.fill(lower, with: .color(theme.highlight))
+            case .compass:
+                context.stroke(Path(ellipseIn: bounds.insetBy(dx: unit * 2.5, dy: unit * 2.5)),
+                               with: .color(theme.primary), lineWidth: max(1, unit * 0.8))
+                pixel(5.5, 1.5, 1, 3, theme.highlight)
+                pixel(5.5, 7.5, 1, 3)
+                pixel(1.5, 5.5, 3, 1)
+                pixel(7.5, 5.5, 3, 1)
+                pixel(5.25, 3.5, 1.5, 4, theme.accent)
             }
         }
         .accessibilityHidden(true)
@@ -345,6 +389,12 @@ struct ScouterPatronStamp: View {
                 context.fill(upper, with: .color(tint))
                 let lower = upper.applying(CGAffineTransform(translationX: 0, y: unit * 3))
                 context.fill(lower, with: .color(tint.opacity(0.6)))
+            case .compass:
+                context.stroke(Path(ellipseIn: bounds.insetBy(dx: unit * 2.5, dy: unit * 2.5)),
+                               with: .color(tint), lineWidth: max(1, unit * 0.8))
+                pixel(5.5, 1.5, 1, 3); pixel(5.5, 7.5, 1, 3, 0.65)
+                pixel(1.5, 5.5, 3, 1, 0.65); pixel(7.5, 5.5, 3, 1, 0.65)
+                pixel(5.25, 3.5, 1.5, 4, 0.8)
             }
         }
         .allowsHitTesting(false)
@@ -376,6 +426,9 @@ enum VexethArtwork {
 struct CharacterAvatarView: View {
     let character: CharacterKey
     let tier: TransformationTier
+    /// Optional patron-specific portrait rung. `tier` remains the user's frame
+    /// material for compatibility with callers that only render a generic avatar.
+    var formTier: TransformationTier? = nil
     var size: CGFloat = 88
     /// Sealed patrons are silhouettes, not previews: the art ships in the
     /// bundle, but identity is earned, so a locked avatar goes dark and keeps
@@ -386,7 +439,7 @@ struct CharacterAvatarView: View {
         ZStack {
             Circle()
                 .fill(SettColor.cardNested)
-            Image(character.portraitAssetName)
+            Image(renderedPortraitAssetName)
                 .resizable()
                 .scaledToFit()
                 .padding(size * 0.025)
@@ -411,6 +464,11 @@ struct CharacterAvatarView: View {
         .accessibilityElement(children: .ignore)
         // A locked identity should not leak through VoiceOver either.
         .accessibilityLabel(locked ? "Sealed patron" : "\(character.displayName), \(tier.displayName)")
+    }
+
+    private var renderedPortraitAssetName: String {
+        let candidate = character.portraitAssetName(for: formTier ?? tier)
+        return UIImage(named: candidate) != nil ? candidate : character.portraitAssetName
     }
 
     /// The ring rendered in the tier's material. A sealed patron shows no

@@ -1,5 +1,7 @@
 # sett — Badge Catalog Complexity Audit (external catalog review)
 
+> Historical audit snapshot. Nyra's plan-, timing-, volume-, and shield-based findings were resolved by the locked three-counter contract on 2026-08-20; use `docs/badge-unlock-chart.md` for her live criteria.
+
 Reviewing a 96-badge catalog + 13 flagged decisions produced by another AI, against Borja's constraint: **don't make it too complex.**
 
 ## Headline

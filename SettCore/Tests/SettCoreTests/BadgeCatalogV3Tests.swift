@@ -16,39 +16,57 @@ private func badgeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12) 
 }
 
 private func badgeWorkout(id: UUID = UUID(), start: Date,
-                          bodyweightGrams: Int? = nil) -> WorkoutSample {
-    WorkoutSample(id: id, title: "Badge test", startedAt: start,
-                  endedAt: start.addingTimeInterval(3_600),
-                  bodyweightGrams: bodyweightGrams, routineID: nil)
+                          bodyweightGrams: Int? = nil,
+                          title: String = "Badge test",
+                          routineID: UUID? = nil,
+                          phase: TrainingPhase = .maintaining,
+                          duration: TimeInterval = 3_600) -> WorkoutSample {
+    WorkoutSample(id: id, title: title, startedAt: start,
+                  endedAt: start.addingTimeInterval(duration),
+                  bodyweightGrams: bodyweightGrams, routineID: routineID,
+                  phase: phase)
 }
 
 private func badgeSet(exerciseID: UUID = UUID(), muscle: Muscle,
                       secondary: Muscle? = nil, workout: WorkoutSample,
-                      offset: TimeInterval = 600, weightGrams: Int = 100_000) -> SetSample {
+                      offset: TimeInterval = 600, weightGrams: Int = 100_000,
+                      reps: Int = 5) -> SetSample {
     SetSample(exerciseID: exerciseID, muscle: muscle, secondaryMuscle: secondary,
-              weightGrams: weightGrams, reps: 5, isWarmup: false,
+              weightGrams: weightGrams, reps: reps, isWarmup: false,
               completedAt: workout.startedAt.addingTimeInterval(offset),
               workoutID: workout.id)
 }
 
 private func badgeWorkingSets(exerciseID: UUID, muscle: Muscle,
                               workout: WorkoutSample, weightGrams: Int,
-                              count: Int = 3, startingOffset: Int = 600) -> [SetSample] {
+                              reps: Int = 5, count: Int = 8,
+                              startingOffset: Int = 600) -> [SetSample] {
     (0..<count).map { index in
         badgeSet(exerciseID: exerciseID, muscle: muscle, workout: workout,
-                 offset: TimeInterval(startingOffset + index * 60), weightGrams: weightGrams)
+                 offset: TimeInterval(startingOffset + index * 60),
+                 weightGrams: weightGrams, reps: reps)
     }
 }
 
 private func badgeInput(workouts: [WorkoutSample], sets: [SetSample],
+                        sleep: [SleepSample] = [],
+                        goals: [GoalSample] = [],
                         rivalCycles: Int = 0,
                         tracked: Set<Muscle> = Set(Muscle.volumeGroups),
-                        untrackedSince: [Muscle: Date] = [:]) -> ProgressionInput {
-    ProgressionInput(sets: sets, workouts: workouts, sleep: [], goals: [],
+                        untrackedSince: [Muscle: Date] = [:],
+                        activeRoutineIDs: Set<UUID> = [],
+                        vacationWeeks: Set<String> = [],
+                        deloadWeeks: Set<String> = [],
+                        plannedDays: Int = 3) -> ProgressionInput {
+    ProgressionInput(sets: sets, workouts: workouts, sleep: sleep, goals: goals,
                      previousPeakPL: 0, firstWorkoutDate: workouts.map(\.startedAt).min(),
                      highestSeenRivalForm: 1, rivalCyclesCompleted: rivalCycles,
                      trackedMuscleGroups: tracked,
-                     muscleUntrackedSince: untrackedSince)
+                     muscleUntrackedSince: untrackedSince,
+                     activeRoutineIDs: activeRoutineIDs,
+                     declaredVacationWeekKeys: vacationWeeks,
+                     declaredDeloadWeekKeys: deloadWeeks,
+                     plannedDaysPerWeek: plannedDays)
 }
 
 private let sixTrackedGroups: Set<Muscle> = [
@@ -61,6 +79,49 @@ private let fourRemovedGroups: Set<Muscle> = [
 
 @Suite("Badge catalog v3 — coverage stability")
 struct BadgeCoverageStabilityTests {
+    @Test("Balanced Cycles use only enabled groups and bank one fixed 14-day period")
+    func balancedCyclesUseEnabledGroups() throws {
+        let firstMonday = badgeDate(2026, 7, 6, 12)
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        // Two logged weeks calibrate the counter. The first complete cycle then
+        // runs from the Monday of week 3 through the end of week 4.
+        for week in 0..<2 {
+            let start = badgeCalendar().date(byAdding: .weekOfYear,
+                                             value: week, to: firstMonday)!
+            let workout = badgeWorkout(start: start)
+            workouts.append(workout)
+            samples += badgeWorkingSets(exerciseID: UUID(), muscle: .chest,
+                                        workout: workout, weightGrams: 60_000)
+        }
+        for dayOffset in [14, 21] {
+            let start = badgeCalendar().date(byAdding: .day,
+                                             value: dayOffset, to: firstMonday)!
+            let workout = badgeWorkout(start: start)
+            workouts.append(workout)
+            for (index, muscle) in sixTrackedGroups.sorted(by: {
+                $0.rawValue < $1.rawValue
+            }).enumerated() {
+                samples += badgeWorkingSets(exerciseID: UUID(), muscle: muscle,
+                                            workout: workout, weightGrams: 60_000,
+                                            count: 2,
+                                            startingOffset: 300 + index * 150)
+            }
+        }
+        let asOf = badgeCalendar().date(byAdding: .day, value: 28,
+                                        to: firstMonday)!.addingTimeInterval(60)
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples,
+                              tracked: sixTrackedGroups),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+
+        #expect(snapshot.badges.contains { $0.key == "twice_struck" })
+        #expect(snapshot.badgeProgress["twice_struck"]?.fraction == 1)
+        #expect(abs((snapshot.badgeProgress["in_the_zone"]?.fraction ?? 0)
+                    - (1.0 / 14.0)) < 0.000_001)
+    }
+
     @Test("A recent opt-out cannot immediately shrink Full Arsenal")
     func recentOptOutDoesNotGrant() throws {
         let asOf = badgeDate(2026, 7, 24, 20)
@@ -221,8 +282,8 @@ private func eightWeekStrengthHistory(bodyweightGrams: Int?)
 
 @Suite("Badge catalog v3 — gates and progress")
 struct BadgeGateAndProgressTests {
-    @Test("Heavy Day counts every qualifying session, including a second same-day record")
-    func heavyDayCountsSessionsNotDays() throws {
+    @Test("Heavy Day freezes ten workouts and rewards higher same-exercise productivity")
+    func heavyDayNeedsTenPriorSessionsNotTwelveWeeks() throws {
         let exerciseID = UUID()
         let first = badgeDate(2026, 7, 1, 8)
         var workouts: [WorkoutSample] = []
@@ -236,14 +297,15 @@ struct BadgeGateAndProgressTests {
                                         workout: workout, weightGrams: 100_000)
         }
 
-        let recordDay = badgeCalendar().date(byAdding: .day, value: 10, to: first)!
-        let ordinary = badgeWorkout(start: recordDay)
-        let record = badgeWorkout(start: recordDay.addingTimeInterval(6 * 3_600))
+        let ordinaryDay = badgeCalendar().date(byAdding: .day, value: 10, to: first)!
+        let ordinary = badgeWorkout(start: ordinaryDay)
+        let record = badgeWorkout(start: badgeCalendar().date(
+            byAdding: .day, value: 11, to: first)!)
         workouts += [ordinary, record]
         samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .back,
                                     workout: ordinary, weightGrams: 100_000)
         samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .back,
-                                    workout: record, weightGrams: 200_000)
+                                    workout: record, weightGrams: 110_000)
 
         let snapshot = ProgressionEngine.compute(
             input: badgeInput(workouts: workouts, sets: samples),
@@ -251,66 +313,450 @@ struct BadgeGateAndProgressTests {
             asOf: record.endedAt!.addingTimeInterval(60))
 
         #expect(snapshot.badges.first { $0.key == "heavy_day" }?.workoutID == record.id)
+        #expect(snapshot.badgeProgress["heavy_day"]?.fraction == 1)
     }
 
-    @Test("Chamber Resident checks every qualifying session on an on-plan week")
-    func chamberResidentIncludesSecondSameDaySession() throws {
+    @Test("Nyra presence badges count Active Weeks without consulting a workout plan")
+    func nyraPresenceUsesTwoDistinctDays() throws {
         let exerciseID = UUID()
-        let baseline = badgeWorkout(start: badgeDate(2026, 7, 3, 12))
-        let monday = badgeWorkout(start: badgeDate(2026, 7, 6, 12))
-        let wednesday = badgeWorkout(start: badgeDate(2026, 7, 8, 12))
-        let friday = badgeWorkout(start: badgeDate(2026, 7, 10, 12))
-        let fridayRegression = badgeWorkout(start: badgeDate(2026, 7, 10, 18))
-        let cleanWorkouts = [baseline, monday, wednesday, friday]
-        var cleanSets: [SetSample] = []
-        for (workout, weight) in zip(cleanWorkouts, [80_000, 90_000, 100_000, 110_000]) {
-            cleanSets += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
-                                          workout: workout, weightGrams: weight)
+        let firstMonday = badgeDate(2026, 1, 5, 12)
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        // Twenty-five calendar weeks with one complete week off still contain the
+        // 24 Active Weeks required by Chamber Resident. A deliberately impossible
+        // seven-day "plan" proves the rule is inferred only from actual training.
+        for week in 0..<25 where week != 10 {
+            for dayOffset in [0, 3] {
+                let start = badgeCalendar().date(byAdding: .day,
+                                                 value: week * 7 + dayOffset,
+                                                 to: firstMonday)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                            workout: workout, weightGrams: 80_000)
+            }
         }
-        let asOf = badgeDate(2026, 7, 13, 12)
+
+        let asOf = badgeCalendar().date(byAdding: .weekOfYear, value: 25,
+                                        to: firstMonday)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, plannedDays: 7),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+
+        #expect(snapshot.badges.first { $0.key == "chamber_resident" }?.valueSnapshot == 24)
+        #expect(snapshot.badgeProgress["chamber_resident"]?.fraction == 1)
+        #expect(snapshot.badges.contains { $0.key == "ignition" })
+        #expect(snapshot.badges.contains { $0.key == "steady_flame" })
+    }
+
+    @Test("Nyra Rhythm Blocks need three Active Weeks out of each fixed four")
+    func nyraRhythmBlocksAreSimpleAndCumulative() throws {
+        let calendar = badgeCalendar()
+        let firstMonday = badgeDate(2026, 1, 5, 18)
+        let exerciseID = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        // One missed week in each fixed four-week block is allowed. Start times and
+        // durations deliberately vary above the shared 25-minute qualification floor;
+        // Nyra adds no separate clock-time regularity test.
+        for week in 0..<12 where ![2, 6, 10].contains(week) {
+            for day in [0, 3] {
+                let start = calendar.date(byAdding: .day, value: week * 7 + day,
+                                          to: firstMonday)!
+                    .addingTimeInterval(TimeInterval((week % 4) * 2_700))
+                let workout = badgeWorkout(start: start,
+                                           duration: TimeInterval(1_800 + week * 90))
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                            workout: workout, weightGrams: 80_000)
+            }
+        }
+        let asOf = calendar.date(byAdding: .weekOfYear, value: 12,
+                                 to: firstMonday)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, plannedDays: 7),
+            config: try ProgressionConfig.load(), calendar: calendar, asOf: asOf)
+
+        #expect(snapshot.badges.first { $0.key == "clockwork" }?.valueSnapshot == 3)
+        #expect(snapshot.badgeProgress["clockwork"]?.fraction == 1)
+        #expect(snapshot.badges.contains { $0.key == "even_burn" })
+    }
+
+    @Test("Failed Rhythm Blocks never erase Nyra's previously banked blocks")
+    func nyraRhythmMissesDoNotResetBankedProgress() throws {
+        let calendar = badgeCalendar()
+        let firstMonday = badgeDate(2026, 1, 5, 18)
+        let exerciseID = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        // Blocks 1-2 pass, block 3 fails with two empty weeks, and blocks 4-8 pass.
+        // Undimmed therefore lands at the end of block 8 with seven banked blocks.
+        for week in 0..<32 where ![8, 9].contains(week) {
+            for day in [0, 3] {
+                let start = calendar.date(byAdding: .day, value: week * 7 + day,
+                                          to: firstMonday)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .back,
+                                            workout: workout, weightGrams: 100_000)
+            }
+        }
+
+        let asOf = calendar.date(byAdding: .weekOfYear, value: 32,
+                                 to: firstMonday)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples),
+            config: try ProgressionConfig.load(), calendar: calendar, asOf: asOf)
+        #expect(snapshot.badges.first { $0.key == "undimmed" }?.valueSnapshot == 7)
+        #expect(snapshot.badgeProgress["undimmed"]?.fraction == 1)
+    }
+
+    @Test("Nyra reliability badges use one rolling Active-Week fraction")
+    func nyraReliabilityWindowsAllowOrdinaryMisses() throws {
+        let calendar = badgeCalendar()
+        let firstMonday = badgeDate(2025, 1, 6, 18)
+        let exerciseID = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        // Exactly 72 Active Weeks in 84: one ordinary week off in every seven.
+        // Extra sessions, declared plans, sleep, volume and workout time are absent
+        // from the contract; only two real training days inside an Active Week count.
+        for week in 0..<84 where week % 7 != 6 {
+            for day in [0, 3] {
+                let start = calendar.date(byAdding: .day, value: week * 7 + day,
+                                          to: firstMonday)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .shoulders,
+                                            workout: workout, weightGrams: 50_000)
+            }
+        }
+
+        let asOf = calendar.date(byAdding: .weekOfYear, value: 84,
+                                 to: firstMonday)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, plannedDays: 7),
+            config: try ProgressionConfig.load(), calendar: calendar, asOf: asOf)
+
+        for key in ["pilot_light", "long_vigil", "unbroken_cadence", "unbroken_year"] {
+            #expect(snapshot.badges.contains { $0.key == key }, "missing \(key)")
+            #expect(snapshot.badgeProgress[key]?.fraction == 1)
+        }
+        #expect(snapshot.badges.first { $0.key == "unbroken_year" }?.valueSnapshot == 72)
+    }
+
+    @Test("Bullseye requires a second mature call and rejects a six-percent overshoot")
+    func bullseyePrecisionContract() throws {
+        let calendar = badgeCalendar()
+        let exerciseID = UUID()
+        let firstDeclared = badgeDate(2026, 1, 1, 12)
+        let secondDeclared = calendar.date(byAdding: .weekOfYear, value: 8,
+                                           to: firstDeclared)!
+        let landedAt = calendar.date(byAdding: .day, value: 14,
+                                     to: secondDeclared)!
+        let firstCall = GoalSample(
+            id: UUID(), kind: .prTarget, targetValue: 110_000,
+            exerciseID: exerciseID, startDate: firstDeclared, endDate: nil,
+            isActive: false, completedAt: badgeDate(2026, 1, 20, 12),
+            createdAt: firstDeclared)
+        let secondCall = GoalSample(
+            id: UUID(), kind: .prTarget, targetValue: 121_000,
+            exerciseID: exerciseID, startDate: secondDeclared, endDate: nil,
+            isActive: false, completedAt: landedAt, createdAt: secondDeclared)
+
+        func history(finalWeight: Int) -> (workouts: [WorkoutSample], sets: [SetSample]) {
+            let priorDates = [
+                badgeDate(2026, 1, 5, 18), badgeDate(2026, 1, 12, 18),
+                badgeDate(2026, 1, 19, 18), badgeDate(2026, 2, 2, 18),
+            ]
+            let chaseDates = [
+                secondDeclared,
+                calendar.date(byAdding: .day, value: 5, to: secondDeclared)!,
+                calendar.date(byAdding: .day, value: 10, to: secondDeclared)!,
+                landedAt,
+            ]
+            var workouts: [WorkoutSample] = []
+            var samples: [SetSample] = []
+            for date in priorDates {
+                let workout = badgeWorkout(start: date)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                            workout: workout, weightGrams: 100_000)
+            }
+            for (index, date) in chaseDates.enumerated() {
+                let workout = badgeWorkout(start: date)
+                workouts.append(workout)
+                samples += badgeWorkingSets(
+                    exerciseID: exerciseID, muscle: .chest, workout: workout,
+                    weightGrams: index == chaseDates.count - 1 ? finalWeight : 100_000)
+            }
+            return (workouts, samples)
+        }
+
+        let config = try ProgressionConfig.load()
+        let precise = history(finalWeight: 104_000) // e1RM 121,333: +0.28% landing
+        let landed = ProgressionEngine.compute(
+            input: badgeInput(workouts: precise.workouts, sets: precise.sets,
+                              goals: [firstCall, secondCall]),
+            config: config, calendar: calendar,
+            asOf: landedAt.addingTimeInterval(4_000))
+        #expect(landed.badges.contains { $0.key == "bullseye" })
+
+        let overshot = history(finalWeight: 110_000) // e1RM 128,333: +6.06%
+        let missed = ProgressionEngine.compute(
+            input: badgeInput(workouts: overshot.workouts, sets: overshot.sets,
+                              goals: [firstCall, secondCall]),
+            config: config, calendar: calendar,
+            asOf: landedAt.addingTimeInterval(4_000))
+        #expect(!missed.badges.contains { $0.key == "bullseye" })
+        #expect((missed.badgeProgress["bullseye"]?.fraction ?? 1) < 1)
+    }
+
+    @Test("Chain Reaction requires every active routine to mature and turn green together")
+    func chainReactionUsesEnabledSplit() throws {
+        let calendar = badgeCalendar()
+        let first = badgeDate(2026, 1, 5, 18)
+        let push = UUID()
+        let pull = UUID()
+        let parked = UUID()
+        let pushExercise = UUID()
+        let pullExercise = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        for index in 0..<9 {
+            for (offset, routine, exercise, title) in [
+                (0, push, pushExercise, "Push"),
+                (1, pull, pullExercise, "Pull"),
+            ] {
+                let start = calendar.date(byAdding: .day,
+                                          value: index * 3 + offset, to: first)!
+                let workout = badgeWorkout(start: start, title: title,
+                                           routineID: routine)
+                workouts.append(workout)
+                samples += badgeWorkingSets(
+                    exerciseID: exercise, muscle: routine == push ? .chest : .back,
+                    workout: workout,
+                    weightGrams: index == 8 ? 105_000 : 100_000)
+            }
+        }
+        let asOf = workouts.map(\.endedAt).compactMap { $0 }.max()!.addingTimeInterval(60)
+        let config = try ProgressionConfig.load()
+        let allGreen = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples,
+                              activeRoutineIDs: [push, pull]),
+            config: config, calendar: calendar, asOf: asOf)
+        #expect(allGreen.badges.first { $0.key == "chain_reaction" }?.valueSnapshot == 2)
+        #expect(allGreen.badgeProgress["chain_reaction"]?.fraction == 1)
+
+        let blocked = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples,
+                              activeRoutineIDs: [push, pull, parked]),
+            config: config, calendar: calendar, asOf: asOf)
+        #expect(!blocked.badges.contains { $0.key == "chain_reaction" })
+        #expect((blocked.badgeProgress["chain_reaction"]?.fraction ?? 1) < 1)
+    }
+
+    @Test("Bounce Back uses an active dip and a two-active-week answer window")
+    func bounceBackEventContract() throws {
+        let exerciseID = UUID()
+        let firstMonday = badgeDate(2026, 1, 5, 12)
+
+        func makeHistory(includeDip: Bool)
+            -> (workouts: [WorkoutSample], sets: [SetSample], asOf: Date) {
+            var workouts: [WorkoutSample] = []
+            var samples: [SetSample] = []
+            func addWeek(_ week: Int, days: [Int], weight: Int) {
+                for day in days {
+                    let start = badgeCalendar().date(
+                        byAdding: .day, value: week * 7 + day,
+                        to: firstMonday)!
+                    let workout = badgeWorkout(start: start)
+                    workouts.append(workout)
+                    samples += badgeWorkingSets(
+                        exerciseID: exerciseID, muscle: .chest,
+                        workout: workout, weightGrams: weight)
+                }
+            }
+            for week in 0..<8 { addWeek(week, days: [0, 2, 4], weight: 100_000) }
+            if includeDip { addWeek(8, days: [0], weight: 100_000) }
+            // Week 9 is empty. The recovery window counts ACTIVE weeks, so this
+            // vacation does not consume the answer opportunity.
+            addWeek(10, days: [0, 2, 4], weight: 110_000)
+            let asOf = badgeCalendar().date(byAdding: .weekOfYear, value: 11,
+                                            to: firstMonday)!
+            return (workouts, samples, asOf)
+        }
+
+        let config = try ProgressionConfig.load()
+        let armed = makeHistory(includeDip: true)
+        let recovered = ProgressionEngine.compute(
+            input: badgeInput(workouts: armed.workouts, sets: armed.sets),
+            config: config, calendar: badgeCalendar(), asOf: armed.asOf)
+        #expect(recovered.badges.first { $0.key == "bounce_back" }?.valueSnapshot == 110)
+        #expect(recovered.badgeProgress["bounce_back"]?.fraction == 1)
+
+        let noDip = makeHistory(includeDip: false)
+        let waiting = ProgressionEngine.compute(
+            input: badgeInput(workouts: noDip.workouts, sets: noDip.sets),
+            config: config, calendar: badgeCalendar(), asOf: noDip.asOf)
+        #expect(!waiting.badges.contains { $0.key == "bounce_back" })
+        #expect(waiting.badgeProgress["bounce_back"]?.fraction == 0)
+    }
+
+    @Test("Recovery Protocol opens at 90 nights and keeps baseline separate from trial")
+    func recoveryProtocolNinetyNightGate() throws {
+        let calendar = badgeCalendar()
+        let baselineStart = badgeDate(2026, 1, 1, 12)
+        let trialStart = badgeDate(2026, 4, 6, 12)
+        let exerciseID = UUID()
+
+        let baselineSleep = (0..<90).map { offset -> SleepSample in
+            let day = calendar.date(byAdding: .day, value: offset, to: baselineStart)!
+            return SleepSample(dateKey: calendar.dateKey(for: day), sleepScore: nil,
+                               totalSleepSeconds: 8 * 3_600)
+        }
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+        var trialSleep: [SleepSample] = []
+        let failedWeeks: Set<Int> = [3, 8]
+        for week in 0..<10 {
+            for dayOffset in [0, 2, 4] {
+                let start = calendar.date(byAdding: .day,
+                                          value: week * 7 + dayOffset,
+                                          to: trialStart)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .back,
+                                            workout: workout, weightGrams: 80_000)
+            }
+            for dayOffset in 0..<4 {
+                let day = calendar.date(byAdding: .day,
+                                        value: week * 7 + dayOffset,
+                                        to: trialStart)!
+                trialSleep.append(SleepSample(
+                    dateKey: calendar.dateKey(for: day), sleepScore: nil,
+                    totalSleepSeconds: (failedWeeks.contains(week) ? 6 : 8) * 3_600))
+            }
+        }
+        let asOf = calendar.date(byAdding: .weekOfYear, value: 10, to: trialStart)!
         let config = try ProgressionConfig.load()
 
-        let clean = ProgressionEngine.compute(
-            input: badgeInput(workouts: cleanWorkouts, sets: cleanSets),
-            config: config, calendar: badgeCalendar(), asOf: asOf)
-        #expect(clean.badges.contains { $0.key == "chamber_resident" })
+        let complete = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples,
+                              sleep: baselineSleep + trialSleep),
+            config: config, calendar: calendar, asOf: asOf)
+        #expect(complete.badges.first { $0.key == "recovery_protocol" }?.valueSnapshot == 8)
+        #expect(complete.badgeProgress["recovery_protocol"]?.fraction == 1)
 
-        let regressionSets = badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
-                                              workout: fridayRegression,
-                                              weightGrams: 70_000)
-        let withRegression = ProgressionEngine.compute(
-            input: badgeInput(workouts: cleanWorkouts + [fridayRegression],
-                              sets: cleanSets + regressionSets),
-            config: config, calendar: badgeCalendar(), asOf: asOf)
-
-        #expect(!withRegression.badges.contains { $0.key == "chamber_resident" })
+        let sixtyOnly = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples,
+                              sleep: Array(baselineSleep.prefix(60))),
+            config: config, calendar: calendar, asOf: asOf)
+        #expect(!sixtyOnly.badges.contains { $0.key == "recovery_protocol" })
+        #expect(abs((sixtyOnly.badgeProgress["recovery_protocol"]?.fraction ?? 0)
+                    - (1.0 / 3.0)) < 0.000_001)
     }
 
-    @Test("Peak Week median includes empty calendar weeks without weakening its logged-week gate")
-    func peakWeekUsesTrailingCalendarWeeks() throws {
-        let exerciseID = UUID()
+    @Test("Peak Week rewards established per-set progress and rejects heavier substitutions")
+    func peakWeekUsesExerciseRelativeProductivity() throws {
+        let established = [UUID(), UUID(), UUID()]
+        let substitutes = [UUID(), UUID(), UUID()]
+        let muscles: [Muscle] = [.chest, .back, .quadriceps]
         let first = badgeDate(2026, 1, 5, 12)
         var workouts: [WorkoutSample] = []
         var samples: [SetSample] = []
 
-        // Eight logged weeks spread across fifteen calendar weeks. At the eighth
-        // logged week, the prior 12-week median contains six real weeks and six
-        // zeroes; treating those zeroes as missing would incorrectly keep the
-        // baseline at a full training week's tonnage.
-        for calendarWeek in stride(from: 0, through: 14, by: 2) {
+        for week in 0..<6 {
             let start = badgeCalendar().date(byAdding: .weekOfYear,
-                                             value: calendarWeek, to: first)!
+                                             value: week, to: first)!
             let workout = badgeWorkout(start: start)
             workouts.append(workout)
-            samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .back,
+            for index in established.indices {
+                samples += badgeWorkingSets(
+                    exerciseID: established[index], muscle: muscles[index],
+                    workout: workout, weightGrams: 100_000, reps: 5,
+                    startingOffset: 600 + index * 300)
+            }
+        }
+
+        // A much heavier all-new roster produces huge raw tonnage but zero badge
+        // inflation because none of these exercises exists in the frozen baseline.
+        let swapStart = badgeCalendar().date(byAdding: .weekOfYear, value: 6, to: first)!
+        let swap = badgeWorkout(start: swapStart)
+        workouts.append(swap)
+        for index in substitutes.indices {
+            samples += badgeWorkingSets(
+                exerciseID: substitutes[index], muscle: muscles[index],
+                workout: swap, weightGrams: 250_000, reps: 5,
+                startingOffset: 600 + index * 300)
+        }
+        let swapped = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: swap.endedAt!.addingTimeInterval(60))
+        #expect(!swapped.badges.contains { $0.key == "peak_week" })
+
+        // The next week uses the established roster and raises load by six percent
+        // with exactly the same set count, clearing the five-percent bar honestly.
+        let peakStart = badgeCalendar().date(byAdding: .weekOfYear, value: 7, to: first)!
+        let peak = badgeWorkout(start: peakStart)
+        workouts.append(peak)
+        for index in established.indices {
+            samples += badgeWorkingSets(
+                exerciseID: established[index], muscle: muscles[index],
+                workout: peak, weightGrams: 106_000, reps: 5,
+                startingOffset: 600 + index * 300)
+        }
+        let improved = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: peak.endedAt!.addingTimeInterval(60))
+        #expect(improved.badges.contains { $0.key == "peak_week" })
+        #expect(improved.badgeProgress["peak_week"]?.fraction == 1)
+    }
+
+    @Test("New Seam banks eight Balanced Cycles without resetting after a miss")
+    func newSeamUsesCumulativeBalancedCycles() throws {
+        let first = badgeDate(2026, 1, 5, 12)
+        let exercise = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+
+        // Two calibration weeks.
+        for week in 0..<2 {
+            let start = badgeCalendar().date(byAdding: .weekOfYear,
+                                             value: week, to: first)!
+            let workout = badgeWorkout(start: start)
+            workouts.append(workout)
+            samples += badgeWorkingSets(exerciseID: exercise, muscle: .chest,
                                         workout: workout, weightGrams: 100_000)
         }
-        let asOf = workouts.last!.endedAt!.addingTimeInterval(60)
-        let snapshot = ProgressionEngine.compute(
-            input: badgeInput(workouts: workouts, sets: samples),
-            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
 
-        #expect(snapshot.badges.contains { $0.key == "peak_week" })
+        // Nine fixed cycles: cycle 2 misses its second day, while the other eight
+        // pass. The miss remains visible but does not erase the earlier banks.
+        for cycle in 0..<9 {
+            for day in [0, 7] where !(cycle == 2 && day == 7) {
+                let offset = 14 + cycle * 14 + day
+                let start = badgeCalendar().date(byAdding: .day,
+                                                 value: offset, to: first)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exercise, muscle: .chest,
+                                            workout: workout, weightGrams: 100_000)
+            }
+        }
+        let asOf = badgeCalendar().date(byAdding: .day, value: 14 + 9 * 14,
+                                        to: first)!.addingTimeInterval(60)
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, tracked: [.chest]),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+        #expect(snapshot.badges.contains { $0.key == "new_seam" })
+        #expect(snapshot.badgeProgress["new_seam"]?.fraction == 1)
     }
 
     @Test("Deload Discipline recognizes a zero-workout ISO week between build and return")
@@ -342,61 +788,46 @@ struct BadgeGateAndProgressTests {
         #expect(snapshot.badges.contains { $0.key == "deload_discipline" })
     }
 
-    @Test("Atlas Month cannot hide an over-ceiling ISO week across window slices")
-    func atlasUsesISOWeekCeilings() throws {
-        let primaryExercise = UUID()
-        let secondaryExercise = UUID()
+    @Test("Atlas Month freezes at 48 weeks and never punishes extra candidate work")
+    func atlasMonthHasNoUpperWorkCeiling() throws {
+        let exerciseIDs = [UUID(), UUID(), UUID(), UUID()]
         let first = badgeDate(2026, 1, 5, 12)
-        var workouts: [WorkoutSample] = []
-        var samples: [SetSample] = []
-
-        // Establish sixteen logged weeks and a 32-set best 28-day window, while
-        // every individual ISO week remains safely below chest's 20-set ceiling.
-        for week in 0..<16 {
-            let start = badgeCalendar().date(byAdding: .weekOfYear, value: week, to: first)!
-            let workout = badgeWorkout(start: start)
-            workouts.append(workout)
-            samples += badgeWorkingSets(exerciseID: primaryExercise, muscle: .chest,
-                                        workout: workout, weightGrams: 100_000,
-                                        count: 4)
-            samples += badgeWorkingSets(exerciseID: secondaryExercise, muscle: .chest,
-                                        workout: workout, weightGrams: 100_000,
-                                        count: 4, startingOffset: 1_200)
+        func history(overloadCandidate: Bool) -> (workouts: [WorkoutSample], sets: [SetSample]) {
+            var workouts: [WorkoutSample] = []
+            var sets: [SetSample] = []
+            for week in 0..<52 {
+                let start = badgeCalendar().date(byAdding: .weekOfYear,
+                                                 value: week, to: first)!
+                let workout = badgeWorkout(start: start)
+                workouts.append(workout)
+                for index in exerciseIDs.indices {
+                    let candidate = week >= 48
+                    sets += badgeWorkingSets(
+                        exerciseID: exerciseIDs[index], muscle: .chest,
+                        workout: workout, weightGrams: 100_000,
+                        reps: candidate ? 6 : 5,
+                        count: overloadCandidate && week == 48 ? 6 : 3,
+                        startingOffset: 600 + index * 500)
+                }
+            }
+            return (workouts, sets)
         }
 
-        // In week 20, 24 chest sets cross the ISO ceiling. The Mon–Wed 18 and Thu 6
-        // would sit in separate arbitrary Wednesday-anchored seven-day slices.
-        for day in 0..<4 {
-            let week20 = badgeCalendar().date(byAdding: .weekOfYear, value: 20, to: first)!
-            let start = badgeCalendar().date(byAdding: .day, value: day, to: week20)!
-            let workout = badgeWorkout(start: start)
-            workouts.append(workout)
-            samples += badgeWorkingSets(exerciseID: primaryExercise, muscle: .chest,
-                                        workout: workout, weightGrams: 100_000,
-                                        count: 6)
-        }
-
-        // Nine more sets on Wednesday of week 22 make the active 28-day window a
-        // 33-set personal record. Atlas must still reject it because ISO week 20
-        // held 24 sets, even though no old arbitrary slice held more than 18.
-        let candidateStart = badgeCalendar().date(byAdding: .weekOfYear,
-                                                  value: 22, to: first)!
-        let candidate = badgeWorkout(start: badgeCalendar().date(
-            byAdding: .day, value: 2, to: candidateStart)!)
-        workouts.append(candidate)
-        samples += badgeWorkingSets(exerciseID: primaryExercise, muscle: .chest,
-                                    workout: candidate, weightGrams: 100_000,
-                                    count: 6)
-        samples += badgeWorkingSets(exerciseID: secondaryExercise, muscle: .chest,
-                                    workout: candidate, weightGrams: 100_000,
-                                    count: 3, startingOffset: 1_200)
-
-        let snapshot = ProgressionEngine.compute(
-            input: badgeInput(workouts: workouts, sets: samples),
+        let overloaded = history(overloadCandidate: true)
+        let overloadedSnapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: overloaded.workouts, sets: overloaded.sets),
             config: try ProgressionConfig.load(), calendar: badgeCalendar(),
-            asOf: candidate.endedAt!.addingTimeInterval(60))
+            asOf: overloaded.workouts.last!.endedAt!.addingTimeInterval(60))
+        #expect(overloadedSnapshot.badges.contains { $0.key == "atlas_month" })
+        #expect(overloadedSnapshot.badgeProgress["atlas_month"]?.fraction == 1)
 
-        #expect(!snapshot.badges.contains { $0.key == "atlas_month" })
+        let sustainable = history(overloadCandidate: false)
+        let sustainableSnapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: sustainable.workouts, sets: sustainable.sets),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
+            asOf: sustainable.workouts.last!.endedAt!.addingTimeInterval(60))
+        #expect(sustainableSnapshot.badges.contains { $0.key == "atlas_month" })
+        #expect(sustainableSnapshot.badgeProgress["atlas_month"]?.fraction == 1)
     }
 
     @Test("Power-to-Weight never substitutes a default for missing bodyweight")
@@ -424,7 +855,7 @@ struct BadgeGateAndProgressTests {
         #expect(snapshot.badgeProgress["power_to_weight"]?.fraction == 1)
     }
 
-    @Test("Singularity Witnessed requires a completed rebirth cycle")
+    @Test("Rival Slayer marks the first defeat; Singularity requires two completed cycles")
     func singularityRequiresRebirth() throws {
         let history = eightWeekStrengthHistory(bodyweightGrams: 70_000)
         let asOf = history.workouts.last!.endedAt!.addingTimeInterval(60)
@@ -432,14 +863,20 @@ struct BadgeGateAndProgressTests {
         let before = ProgressionEngine.compute(
             input: badgeInput(workouts: history.workouts, sets: history.sets),
             config: config, calendar: badgeCalendar(), asOf: asOf)
-        let after = ProgressionEngine.compute(
+        let firstDefeat = ProgressionEngine.compute(
             input: badgeInput(workouts: history.workouts, sets: history.sets,
                               rivalCycles: 1),
             config: config, calendar: badgeCalendar(), asOf: asOf)
+        let secondDefeat = ProgressionEngine.compute(
+            input: badgeInput(workouts: history.workouts, sets: history.sets,
+                              rivalCycles: 2),
+            config: config, calendar: badgeCalendar(), asOf: asOf)
 
-        #expect(before.powerLevel >= 9_000)
+        #expect(!before.badges.contains { $0.key == "rival_slayer" })
         #expect(!before.badges.contains { $0.key == "singularity_witness" })
-        #expect(after.badges.contains { $0.key == "singularity_witness" })
+        #expect(firstDefeat.badges.contains { $0.key == "rival_slayer" })
+        #expect(!firstDefeat.badges.contains { $0.key == "singularity_witness" })
+        #expect(secondDefeat.badges.contains { $0.key == "singularity_witness" })
     }
 
     @Test("Binary feats omit cached progress and progress fractions clamp")
@@ -449,10 +886,159 @@ struct BadgeGateAndProgressTests {
             config: try ProgressionConfig.load(), calendar: badgeCalendar(),
             asOf: badgeDate(2026, 7, 24))
 
-        for key in ["heavy_day", "perfect_form", "in_the_zone", "chamber_resident"] {
+        for key in ["perfect_form"] {
             #expect(snapshot.badgeProgress[key] == nil)
         }
+        #expect(snapshot.badgeProgress["heavy_day"]?.fraction == 0)
+        #expect(snapshot.badgeProgress["chamber_resident"]?.fraction == 0)
+        #expect(snapshot.badgeProgress["in_the_zone"]?.fraction == 0)
         #expect(BadgeProgress(fraction: -0.5).fraction == 0)
         #expect(BadgeProgress(fraction: 1.5).fraction == 1)
+    }
+
+    @Test("Approved contracts are live, progress-reporting, and out of Badge Lab")
+    func approvedContractsAreLive() throws {
+        let approved = Set([
+            "raised_bar", "full_spectrum", "true_north", "unbowed", "held_course",
+            "clockspire_engine", "polaris", "range_warden", "unified_theory",
+            "master_of_arms",
+            "heavy_day", "twice_struck", "standing_stone",
+            "peak_week", "new_seam", "bedrock",
+            "high_bench", "in_the_zone", "the_ascent",
+            "atlas_month", "keystone", "atlas_age",
+            "ignition", "even_burn", "pilot_light",
+            "steady_flame", "clockwork", "long_vigil",
+            "chamber_resident", "undimmed", "unbroken_cadence",
+            "kept_year", "unbroken_year",
+        ])
+        let config = try ProgressionConfig.load()
+        #expect(approved.isSubset(of: Set(config.badges.map(\.key))))
+        #expect(approved.isDisjoint(with: Set(config.badgeAttention.map(\.key))))
+
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: [], sets: []), config: config,
+            calendar: badgeCalendar(), asOf: badgeDate(2026, 8, 1))
+        for key in approved {
+            #expect(snapshot.badgeProgress[key] != nil,
+                    "approved contract \(key) must expose honest cached progress")
+            #expect(!snapshot.badges.contains { $0.key == key },
+                    "approved contract \(key) must not grant without evidence")
+        }
+    }
+
+    @Test("Barok and Nyra repairs leave the remaining audit queue visible")
+    func nextAttentionQueueIsVisible() throws {
+        let config = try ProgressionConfig.load()
+        let attention = Dictionary(uniqueKeysWithValues: config.badgeAttention.map { ($0.key, $0) })
+        for key in ["heavy_day", "twice_struck", "standing_stone",
+                    "peak_week", "new_seam", "bedrock",
+                    "high_bench", "in_the_zone", "the_ascent",
+                    "atlas_month", "keystone", "atlas_age"] {
+            #expect(config.badges.contains { $0.key == key })
+            #expect(attention[key] == nil)
+        }
+        for key in ["ignition", "even_burn", "pilot_light",
+                    "steady_flame", "clockwork", "long_vigil",
+                    "chamber_resident", "undimmed", "unbroken_cadence",
+                    "kept_year", "clockspire_engine", "unbroken_year"] {
+            #expect(config.badges.contains { $0.key == key })
+            #expect(attention[key] == nil)
+        }
+        for key in ["marksman", "deload_discipline", "perfect_form", "scanner_breaker",
+                    "serial_achiever", "rested_edge", "bottomless", "called_shot",
+                    "second_wind"] {
+            #expect(attention[key]?.status.hasPrefix("NEXT") == true,
+                    "\(key) should be flagged as a next-review contract")
+        }
+    }
+
+    @Test("Raise the Bar freezes history and rewards eight delivered higher-volume weeks")
+    func raiseTheBarUsesFrozenHistory() throws {
+        let first = badgeDate(2025, 1, 6, 12)
+        let exerciseID = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+        for week in 0..<16 {
+            let date = badgeCalendar().date(byAdding: .weekOfYear, value: week, to: first)!
+            let workout = badgeWorkout(start: date)
+            workouts.append(workout)
+            samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                        workout: workout, weightGrams: 100_000)
+        }
+        let declaration = badgeCalendar().date(byAdding: .weekOfYear, value: 16, to: first)!
+        // Six sets per workout feed scored volume: 100 kg x 5 x 6 = 3.0m
+        // gram-reps, so the declared target is the required +10%.
+        let goal = GoalSample(id: UUID(), kind: .volumeTarget, targetValue: 3_300_000,
+                              exerciseID: nil, startDate: declaration, endDate: nil,
+                              isActive: true, completedAt: nil, createdAt: declaration)
+        for week in 17..<25 {
+            let date = badgeCalendar().date(byAdding: .weekOfYear, value: week, to: first)!
+            let workout = badgeWorkout(start: date)
+            workouts.append(workout)
+            samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                        workout: workout, weightGrams: 110_000)
+        }
+        let asOf = badgeCalendar().date(byAdding: .weekOfYear, value: 25, to: first)!
+        let removed = Set(Muscle.volumeGroups).subtracting([.chest])
+        let removedAt = badgeCalendar().date(byAdding: .day, value: -35, to: first)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, goals: [goal],
+                              tracked: [.chest],
+                              untrackedSince: Dictionary(uniqueKeysWithValues:
+                                removed.map { ($0, removedAt) })),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+        #expect(snapshot.badges.contains { $0.key == "raised_bar" })
+        #expect(snapshot.badgeProgress["raised_bar"]?.fraction == 1)
+    }
+
+    @Test("Held Course reads the phase stamped on workouts and banks active weeks")
+    func heldCourseUsesStampedPhase() throws {
+        let first = badgeDate(2025, 1, 6, 12)
+        let exerciseID = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+        for week in 0..<32 {
+            let date = badgeCalendar().date(byAdding: .weekOfYear, value: week, to: first)!
+            let workout = badgeWorkout(start: date, phase: .maintaining)
+            workouts.append(workout)
+            samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                        workout: workout, weightGrams: 100_000)
+        }
+        let asOf = badgeCalendar().date(byAdding: .weekOfYear, value: 32, to: first)!
+        let removed = Set(Muscle.volumeGroups).subtracting([.chest])
+        let removedAt = badgeCalendar().date(byAdding: .day, value: -35, to: first)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, tracked: [.chest],
+                              untrackedSince: Dictionary(uniqueKeysWithValues:
+                                removed.map { ($0, removedAt) })),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+        #expect(workouts.allSatisfy { $0.phase == .maintaining })
+        #expect(snapshot.badges.contains { $0.key == "held_course" })
+    }
+
+    @Test("Age of Atlas banks 80 nonconsecutive Solid Weeks")
+    func ageOfAtlasUsesSolidWeeks() throws {
+        let first = badgeDate(2024, 1, 1, 12)
+        let exerciseID = UUID()
+        var workouts: [WorkoutSample] = []
+        var samples: [SetSample] = []
+        // The first two active weeks establish Usual Week; the next 80 each
+        // contain two qualifying workouts at the same ordinary set count.
+        for week in 0..<82 {
+            for day in [0, 3] {
+                let date = badgeCalendar().date(byAdding: .day,
+                                                value: week * 7 + day, to: first)!
+                let workout = badgeWorkout(start: date)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .chest,
+                                            workout: workout, weightGrams: 100_000)
+            }
+        }
+        let asOf = badgeCalendar().date(byAdding: .weekOfYear, value: 82, to: first)!
+        let snapshot = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples, tracked: [.chest]),
+            config: try ProgressionConfig.load(), calendar: badgeCalendar(), asOf: asOf)
+        #expect(snapshot.badges.contains { $0.key == "atlas_age" })
+        #expect(snapshot.badgeProgress["atlas_age"]?.fraction == 1)
     }
 }

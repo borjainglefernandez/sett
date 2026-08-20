@@ -15,6 +15,8 @@ public enum ProgressionReconciler {
                                  rivalCyclesCompleted: Int = 0,
                                  trackedMuscleGroups: Set<Muscle> = Set(Muscle.volumeGroups),
                                  muscleUntrackedSince: [Muscle: Date] = [:],
+                                 declaredVacationWeekKeys: Set<String> = [],
+                                 declaredDeloadWeekKeys: Set<String> = [],
                                  plannedDaysPerWeek: Int = 3) throws -> ProgressionSnapshot {
         let now = Date.now
         let state = context.saiyanState()
@@ -33,6 +35,9 @@ public enum ProgressionReconciler {
         let sets = history.sets
         let workouts = history.workouts
         let sleep = SampleExtractor.sleepSamples(context: context)
+        let activeRoutineIDs = Set(((try? context.fetch(FetchDescriptor<Routine>())) ?? [])
+            .filter { $0.deletedAt == nil && !$0.isArchived }
+            .map(\.id))
         let initialInput = ProgressionInput(
             sets: sets, workouts: workouts, sleep: sleep,
             goals: SampleExtractor.goalSamples(context: context),
@@ -42,6 +47,9 @@ public enum ProgressionReconciler {
             rivalCyclesCompleted: rivalCyclesCompleted,
             trackedMuscleGroups: trackedMuscleGroups,
             muscleUntrackedSince: muscleUntrackedSince,
+            activeRoutineIDs: activeRoutineIDs,
+            declaredVacationWeekKeys: declaredVacationWeekKeys,
+            declaredDeloadWeekKeys: declaredDeloadWeekKeys,
             plannedDaysPerWeek: plannedDaysPerWeek)
         let analysis = ProgressionEngine.analyze(
             input: initialInput, config: config, calendar: calendar, asOf: now)
@@ -61,6 +69,9 @@ public enum ProgressionReconciler {
             rivalCyclesCompleted: rivalCyclesCompleted,
             trackedMuscleGroups: trackedMuscleGroups,
             muscleUntrackedSince: muscleUntrackedSince,
+            activeRoutineIDs: activeRoutineIDs,
+            declaredVacationWeekKeys: declaredVacationWeekKeys,
+            declaredDeloadWeekKeys: declaredDeloadWeekKeys,
             plannedDaysPerWeek: plannedDaysPerWeek
         )
         let snapshot = ProgressionEngine.compute(input: input, config: config,

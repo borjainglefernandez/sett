@@ -518,6 +518,10 @@ struct ScouterSkin: Equatable, Sendable {
                                  rail: .momentumSlashes, frameWeight: 0.9,
                                  fullSegmentCount: 16, compactSegmentCount: 10,
                                  scanAngle: 7)
+    static let orin = ScouterSkin(character: .orin, chassis: .precisionOptic,
+                                  rail: .circuitNodes, frameWeight: 0.85,
+                                  fullSegmentCount: 17, compactSegmentCount: 9,
+                                  scanAngle: 0)
 
     static func skin(for character: CharacterKey) -> ScouterSkin {
         switch character {
@@ -528,6 +532,7 @@ struct ScouterSkin: Equatable, Sendable {
         case .torren: .torren
         case .luma: .luma
         case .zyn: .zyn
+        case .orin: .orin
         }
     }
 
@@ -543,6 +548,10 @@ struct ScouterSkin: Equatable, Sendable {
         case .torren: "ScannerChassisTorren"
         case .luma: "ScannerChassisLuma"
         case .zyn: "ScannerChassisZyn"
+        // Orin's neutral-metal production chassis is a staged appendix asset.
+        // Reuse the complete precision plate so his portrait is never paired
+        // with a missing scanner while that cosmetic asset is pending.
+        case .orin: "ScannerChassisTorren"
         }
     }
 }
@@ -686,7 +695,7 @@ struct ScannerTelemetry: Equatable, Sendable {
     }
 }
 
-/// Seven categorical silhouettes. They are intentionally wider than their concept-art
+/// Eight patron identities share seven proven chassis silhouettes. They are intentionally wider than their concept-art
 /// extremes because the workout content envelope is sacred and identical for everyone.
 struct ScouterLensShape: Shape {
     var skin: ScouterSkin = .vego
@@ -1999,6 +2008,7 @@ struct ScannerSkinLab: View {
         case .torren: "Torren"
         case .luma: "Luma"
         case .zyn: "Zyn"
+        case .orin: "Orin"
         }
     }
 }

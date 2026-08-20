@@ -31,7 +31,6 @@ public final class ProgressionStore {
     private var progressionCalendar: Calendar = .settISO()
     private static var canonicalTimeZone: TimeZone = .current
     private var cachedRivalPace = 0
-    private var cachedRivalHasTrend = false
 
     public var snapshotPowerLevel: Int { snapshot?.powerLevel ?? 0 }
 
@@ -40,9 +39,8 @@ public final class ProgressionStore {
     /// pure function of history and backfills retroactively.
     public var powerLevelHistory: [PLPoint] { snapshot?.powerLevelHistory ?? [] }
 
-    /// What the CURRENT power level is made of. Strength and volume already include
-    /// the consistency multiplier; `streakBonusPL` explains the included lift and is
-    /// not a third value to add. nil until there's a real PL (or before config loads).
+    /// What the CURRENT power level is made of: strength core, recent-work bonus,
+    /// and consistency bonus. The three values add back to the live reading.
     public var powerLevelComposition: PLComposition? {
         guard let snapshot, snapshot.powerLevel > 0, let config else { return nil }
         return PowerLevelBreakdown.composition(
@@ -128,7 +126,7 @@ public final class ProgressionStore {
         configureProgressionCalendar(context: context)
         prepareRivalState(context: context)
         let evaluatedForm = highestSeenRivalForm
-        let evaluatedCycles = max(0, rivalCycle - 1)
+        let evaluatedCycles = completedRivalCycles
         let planTarget = resolvedPlanTarget(context: context)
         do {
             // Publish only a complete reconciliation. In particular, never replace a
@@ -146,13 +144,10 @@ public final class ProgressionStore {
         }
         advanceRival()
         recordHighestSeenRivalForm()
-        // Capture both closes after a possible surge/rebirth so the historical rival
-        // line preserves what the user actually faced at this week's close.
-        recordWeeklyPLSample()
         // Rival transitions are born during this recompute. Reconcile once more only
         // when one moved so Rival Slayer / Singularity Witnessed join the same finish
         // ceremony instead of waiting for another workout or app launch.
-        let liveCycles = max(0, rivalCycle - 1)
+        let liveCycles = completedRivalCycles
         if highestSeenRivalForm != evaluatedForm || liveCycles != evaluatedCycles {
             do {
                 snapshot = try reconcileSnapshot(context: context, config: config,
@@ -166,6 +161,9 @@ public final class ProgressionStore {
                 return
             }
         }
+        // Capture both closes after a possible surge/victory so the historical rival
+        // line preserves what the user actually faced at this week's close.
+        recordWeeklyPLSample()
         refreshUnlockedPatrons(context: context)
         seedPatronAcknowledgedIfNeeded()
         seedFormBaselineIfNeeded()
@@ -187,6 +185,8 @@ public final class ProgressionStore {
             rivalCyclesCompleted: rivalCyclesCompleted,
             trackedMuscleGroups: settings?.trackedMuscleGroups ?? Set(Muscle.volumeGroups),
             muscleUntrackedSince: settings?.muscleUntrackedSince ?? [:],
+            declaredVacationWeekKeys: settings?.declaredVacationWeekKeys ?? [],
+            declaredDeloadWeekKeys: settings?.declaredDeloadWeekKeys ?? [],
             plannedDaysPerWeek: plannedDaysPerWeek)
     }
 
@@ -206,23 +206,20 @@ public final class ProgressionStore {
 
     // MARK: - Rival state machine (the endless race)
     //
-    // "He never trains, he responds." The engine hands us an absence-frozen, pace-aware
+    // The engine hands us an absence-frozen, independent-growth
     // BASELINE (snapshot.rivalPL) and the qualifying day-starts; the STORE owns the
     // per-cycle form machine — a real three-climb race — persisted in SwiftData:
     //   • Each form has a base PL (formStartPL) and a growth clock (formStartDate). His
     //     effective PL creeps up daily, but only across weeks the user actually trained.
-    //   • Out-climb the current form and Vexeth SURGES: his base leaps ~6% clear of the
+    //   • Out-climb the current form and Vexeth SURGES: his base leaps 12% clear of the
     //     user and the NEXT form is revealed (pendingRivalFormReveal). So Star -> Nova ->
     //     Singularity are three distinct fights — the Singularity can't be revealed and
     //     beaten in one tick.
-    //   • Out-climb the surged Form 3 and rebirth fires (checkRivalRebirth): a new cycle,
-    //     Form 1 at ~10% above the user. Growth is always capped near the user's own pace
-    //     so the race is winnable for anyone; a zero-session week never advances him.
+    //   • Out-climb the surged Form 3 and the defeated state is frozen. Cycle 1
+    //     rebirths only after Vego's complete Gold set; Form 1 can then be summoned at 1.25× the user.
+    //   • Every form follows the same predetermined compound curve. A zero-session
+    //     week never advances him, and his curve never reads or copies the user's pace.
     // The engine stays a pure function of history; all persisted state lives here.
-
-    /// Floor on Vexeth's weekly growth — he still creeps while the user climbs, but the
-    /// pace-aware cap keeps him from ever out-running a consistent trainer.
-    private static let rivalGrowthFloor = 50
 
     private enum RivalKeys {
         static let cycle = "sett.rival.cycle"
@@ -315,6 +312,36 @@ public final class ProgressionStore {
 
     public var rivalCycle: Int { max(1, rivalState?.cycle ?? 1) }
 
+    /// Completed final-form victories. A deferred victory already counts even while
+    /// Vexeth remains visibly defeated and the next cycle has not spawned yet.
+    private var completedRivalCycles: Int {
+        max(0, rivalCycle - 1) + ((rivalState?.awaitingRebirth ?? false) ? 1 : 0)
+    }
+
+    public var rivalAwaitingRebirth: Bool {
+        _ = rivalStateVersion
+        return rivalState?.awaitingRebirth ?? false
+    }
+
+    /// The defeated state remains visible until the user summons the next cycle.
+    /// Cycle 1 becomes ready only after all Vego Gold objectives, including Rival
+    /// Slayer, are present in the reconciled ledger.
+    public var rivalRebirthReady: Bool {
+        _ = rivalStateVersion
+        guard let snapshot, let config else { return false }
+        let required = Set(config.badges
+            .filter { $0.character == .vego && $0.rarity == .gold }
+            .map(\.key))
+        return ProgressionEngine.rivalRebirthIsEligible(
+            awaiting: rivalState?.awaitingRebirth ?? false,
+            requiredGoldKeys: required,
+            earnedKeys: Set(snapshot.badges.map(\.key)))
+    }
+
+    public func triggerRivalRebirth() {
+        completeDeferredRivalRebirthIfEligible()
+    }
+
     /// True right after a rebirth until the UI acknowledges it.
     public var rivalRebirthAnnounce: Bool {
         rivalState?.rebirthAnnounce ?? false
@@ -337,7 +364,13 @@ public final class ProgressionStore {
         // the user once there is enough of a reading to scale from (see seedRivalStateIfNeeded).
         let startPL = config?.rivalValues.minStartPL ?? 2_500
         guard let snapshot else { return (startPL, 1) }
-        guard let state = rivalState, state.formStartPL > 0,
+        guard let state = rivalState, state.formStartPL > 0 else {
+            return (snapshot.rivalPL, snapshot.rivalForm)
+        }
+        if state.awaitingRebirth {
+            return (state.formStartPL, max(1, state.currentForm))
+        }
+        guard
               let formStartDate = state.formStartDate else {
             return (snapshot.rivalPL, snapshot.rivalForm)
         }
@@ -346,7 +379,9 @@ public final class ProgressionStore {
             clockStart: formStartDate, asOf: .now,
             calendar: progressionCalendar, proRateCurrentWeek: true)
         let pl = ProgressionEngine.rivalEffectivePL(
-            base: state.formStartPL, weeklyGrowth: effectiveRivalGrowth, weeks: weeks)
+            base: state.formStartPL,
+            weeklyGrowthRate: config?.rivalValues.weeklyGrowthRate ?? 0.005,
+            weeks: weeks)
         return (pl, max(1, state.currentForm))
     }
 
@@ -383,18 +418,11 @@ public final class ProgressionStore {
         cachedRivalPace
     }
 
-    /// True once there are >= 2 weekly PL samples — enough to read a pace. Before that
-    /// Vexeth runs his scripted opening menace instead of the pace-aware cap.
-    private var rivalHasTrend: Bool {
-        cachedRivalHasTrend
-    }
-
     private func refreshRivalPaceCache() {
         let reading = ProgressionEngine.rivalTrailingWeeklyPace(
             weeklyPLCloses: rivalState?.weeklyPLHistory ?? [:],
             calendar: progressionCalendar, asOf: .now, window: 5)
         cachedRivalPace = reading.pace
-        cachedRivalHasTrend = reading.hasTrend
     }
 
     /// Seed the form-machine state the first time the user has trained. Legacy cycle
@@ -430,7 +458,7 @@ public final class ProgressionStore {
         }
         // Defensive recovery for partial legacy defaults: a base without its clock
         // must not leave the durable rival machine permanently unable to advance.
-        if state.formStartDate == nil {
+        if state.formStartDate == nil, !state.awaitingRebirth {
             state.formStartDate = first
             changed = true
         }
@@ -442,12 +470,13 @@ public final class ProgressionStore {
 
     /// One tick of the form machine: seed if needed, then let the engine's pure step
     /// decide. Out-climbing a form makes Vexeth SURGE (base leaps clear of the user,
-    /// next form revealed); out-climbing the final form triggers rebirth. At most one
+    /// next form revealed); out-climbing the final form freezes a victory state. At most one
     /// transition per recompute — the surge immediately re-takes the lead.
     private func advanceRival() {
         guard let snapshot else { return }
         seedRivalStateIfNeeded()
         guard let state = rivalState, state.formStartPL > 0 else { return }
+        guard !state.awaitingRebirth else { return }
         // A form has to be WORN for a while before it can break. Without a dwell floor
         // the machine transitions the instant the user passes him — and during the
         // opening ramp that is every session, which collapsed the whole three-form arc
@@ -460,7 +489,7 @@ public final class ProgressionStore {
             currentBasePL: state.formStartPL,
             effectivePL: eff.pl, userPL: snapshot.powerLevel, surgeFactor: surgeFactor)
         if step.rebirth {
-            checkRivalRebirth()
+            markRivalFinalVictory()
         } else if let revealed = step.revealed {
             state.currentForm = step.form
             state.formStartPL = step.formBasePL
@@ -484,22 +513,47 @@ public final class ProgressionStore {
         return days >= minDays && sessions >= minSessions
     }
 
-    private func checkRivalRebirth() {
+    /// Freeze the defeated final form. The victory counts immediately for badge
+    /// evaluation, but cycle 1 does not spawn again until Vego Gold is complete.
+    private func markRivalFinalVictory() {
         guard let snapshot else { return }
         let rival = effectiveRival
-        // Rebirth fires only when the FINAL (surged) form has been out-climbed.
+        // Victory fires only when the FINAL (surged) form has been out-climbed.
         guard rival.form >= 3, snapshot.powerLevel > rival.pl else { return }
         guard let state = rivalState else { return }
-        // The user just BEAT form 3 — stamp the high-water mark before the new cycle
-        // resets him to form 1, or the witness record would lose it.
         state.highestSeenForm = max(3, state.highestSeenForm)
-        // He returns ~10% above the user, rounded to a clean hundred, as a fresh Form 1;
-        // growth stays live-adaptive (effectiveRivalGrowth), so the new cycle is winnable.
-        let newStart = Int((Double(snapshot.powerLevel) * 1.10 / 100).rounded(.up)) * 100
+        state.awaitingRebirth = true
+        // Hold the number actually defeated. Clearing the clock freezes this victory
+        // state even if the user keeps training before the Gold gate opens.
+        state.formStartPL = rival.pl
+        state.formStartDate = nil
+        state.pendingFormReveal = nil
+        touchRivalState()
+    }
+
+    /// Spawn the next cycle only after the complete Vego Gold set exists in the same
+    /// reconciled snapshot. Rival Slayer itself is one of those objectives, so the
+    /// final-form win can never skip straight through this gate.
+    private func completeDeferredRivalRebirthIfEligible() {
+        guard let snapshot, let config, let state = rivalState,
+              state.awaitingRebirth else { return }
+        let goldKeys = Set(config.badges
+            .filter { $0.character == .vego && $0.rarity == .gold }
+            .map(\.key))
+        let earned = Set(snapshot.badges.map(\.key))
+        guard ProgressionEngine.rivalRebirthIsEligible(
+            awaiting: state.awaitingRebirth,
+            requiredGoldKeys: goldKeys,
+            earnedKeys: earned) else { return }
+
+        let factor = config.rivalValues.rebirthFactorOfCurrentPL
+        let newStart = ProgressionEngine.rivalRebirthStartPL(
+            userPL: snapshot.powerLevel, factor: factor)
         state.cycle = rivalCycle + 1
         state.currentForm = 1
         state.formStartPL = newStart
         state.formStartDate = .now
+        state.awaitingRebirth = false
         state.pendingFormReveal = nil
         state.rebirthAnnounce = true
         touchRivalState()
@@ -540,6 +594,9 @@ public final class ProgressionStore {
             bank = ["Again. Higher.",
                     "You thought that was my ceiling? Cute.",
                     "The climb resets. I do not."]
+        } else if rivalAwaitingRebirth {
+            bank = ["The final restraint is broken. Finish your Gold ascent.",
+                    "Victory stands. Your Gold path decides what returns."]
         } else if pendingRivalFormReveal != nil {
             bank = ["This is not my final form.",
                     "You've forced my hand.",
@@ -607,15 +664,14 @@ public final class ProgressionStore {
         Calendar.settISO(timeZone: canonicalTimeZone).isoWeekKey(for: date)
     }
 
-    /// The rival's CURRENT weekly growth — always capped near the user's own trailing
-    /// pace so the race stays winnable (never outruns a consistent trainer, freezes on a
-    /// plateau), and floored so he still creeps. Falls back to the scripted growth only
-    /// while there's no pace trend yet (a brand-new user's opening menace).
+    /// The rival's next full active-week increase at his current base. This is purely
+    /// descriptive UI data; the configured percentage never reads the user's pace.
     public var effectiveRivalGrowth: Int {
-        let configGrowth = (config?.rival["weeklyGrowth"] as? Int) ?? 350
-        return ProgressionEngine.rivalAdaptiveGrowth(
-            configGrowth: configGrowth, trailingWeeklyPace: trailingWeeklyPace,
-            floor: Self.rivalGrowthFloor, hasTrend: rivalHasTrend)
+        let base = max(0, rivalState?.formStartPL ?? config?.rivalValues.minStartPL ?? 2_500)
+        let rate = config?.rivalValues.weeklyGrowthRate ?? 0.005
+        return ProgressionEngine.rivalEffectivePL(base: base,
+                                                  weeklyGrowthRate: rate,
+                                                  weeks: 1) - base
     }
 
     /// Last completed week's ΔPL (last week's sample minus the week before's) —
@@ -759,6 +815,9 @@ public final class ProgressionStore {
     /// Patrons whose voices have awakened — refreshed from the badge ledger
     /// inside recompute(). Always contains Vego.
     public private(set) var unlockedPatrons: Set<CharacterKey> = [.vego]
+    /// The live earned badge keys used to pay patron-specific portrait rungs.
+    /// Kept beside the unlock set so every surface reads one reconciled ledger.
+    public private(set) var earnedBadgeKeys: Set<String> = []
 
     /// Bumped when an awakening is acknowledged so @Observable views re-read the
     /// UserDefaults-backed pending state.
@@ -775,8 +834,14 @@ public final class ProgressionStore {
     /// same fetch-then-filter shape ProgressionReconciler uses for the same rows.
     private func refreshUnlockedPatrons(context: ModelContext) {
         let awards = (try? context.fetch(FetchDescriptor<BadgeAward>())) ?? []
-        let liveKeys = awards.lazy.filter { $0.deletedAt == nil }.map(\.badgeKey)
+        let liveKeys = Set(awards.lazy.filter { $0.deletedAt == nil }.map(\.badgeKey))
+        earnedBadgeKeys = liveKeys
         unlockedPatrons = PatronUnlocks.unlockedPatrons(badgeKeys: liveKeys)
+    }
+
+    /// The portrait ladder for one patron, paid by badges in that patron's domain.
+    public func patronFormTier(for patron: CharacterKey) -> TransformationTier {
+        PatronUnlocks.formTier(for: patron, badgeKeys: earnedBadgeKeys)
     }
 
     /// The awakening to celebrate, if any: the first patron in cast order that is

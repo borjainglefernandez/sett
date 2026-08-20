@@ -76,10 +76,13 @@ public struct WorkoutSample: Sendable, Hashable {
     /// surge. Kept on the workout sample as well as its sets so recovery badges can
     /// count sessions without re-inferring the flag from individual rows.
     public let isRestedSurge: Bool
+    /// Training intent stamped when the workout starts. Keeping it on the immutable
+    /// sample lets phase-discipline badges replay history without reading live settings.
+    public let phase: TrainingPhase
 
     public init(id: UUID, title: String, startedAt: Date, endedAt: Date?,
                 pausedSeconds: Int = 0, bodyweightGrams: Int?, routineID: UUID?, isCasual: Bool = false,
-                isRestedSurge: Bool = false) {
+                isRestedSurge: Bool = false, phase: TrainingPhase = .maintaining) {
         self.id = id
         self.title = title
         self.startedAt = startedAt
@@ -89,6 +92,7 @@ public struct WorkoutSample: Sendable, Hashable {
         self.routineID = routineID
         self.isCasual = isCasual
         self.isRestedSurge = isRestedSurge
+        self.phase = phase
     }
 }
 
@@ -204,7 +208,8 @@ public enum SampleExtractor {
                 id: workout.id, title: workout.title, startedAt: workout.startedAt,
                 endedAt: workout.endedAt, pausedSeconds: workout.pausedSeconds,
                 bodyweightGrams: workout.bodyweightGrams, routineID: workout.routineID,
-                isCasual: workout.isCasual, isRestedSurge: workout.restedSurge))
+                isCasual: workout.isCasual, isRestedSurge: workout.restedSurge,
+                phase: workout.phase))
             for we in workout.exercises where we.deletedAt == nil {
                 for set in we.sets where set.deletedAt == nil {
                     // Effective load: a bodyweight exercise adds the lifter's bodyweight,

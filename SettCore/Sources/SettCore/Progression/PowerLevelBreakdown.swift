@@ -2,21 +2,21 @@ import Foundation
 
 // MARK: - Power Level decomposition (what builds it / what moved it)
 //
-// The PL is one opaque number: raw = (Wss·ss + Wvol·√vol)·cm, pl = round(raw).
+// The PL is one opaque number: strength supplies the core; recent work and
+// consistency add bounded fractions of that core.
 // These value types crack it open two ways — a static snapshot of what the current
 // number is made of, and a fair attribution of a change between two moments.
 
-/// A static split of the CURRENT power level into its strength and volume halves
-/// (both already scaled by the consistency multiplier) plus the standalone PL the
-/// streak multiplier adds. Built from the rounded levers the user actually sees, so
-/// strengthPL + volumePL lands within a rounding step of the live PL.
+/// A static split of the CURRENT power level into three true addends. Built from the
+/// rounded levers the user actually sees and apportioned to the rounded total, so the
+/// three rows reconstruct live PL exactly for the same opening ramp.
 public struct PLComposition: Sendable, Hashable {
-    /// round(Wss · ss · cm) — the strength score's contribution, cm folded in.
+    /// The foundational strength core.
     public let strengthPL: Int
-    /// round(Wvol · √vol · cm) — the weekly-volume contribution, cm folded in.
+    /// The bounded recent-work bonus.
     public let volumePL: Int
-    /// pl − round(raw / cm): the PL the streak multiplier stacks on top of the
-    /// cm = 1 base. Zero when there's no active streak (cm == 1).
+    /// The bounded consistency bonus. The legacy property name is retained for
+    /// source compatibility with existing views.
     public let streakBonusPL: Int
     public let consistencyMultiplier: Double
 
@@ -28,17 +28,22 @@ public struct PLComposition: Sendable, Hashable {
         self.consistencyMultiplier = consistencyMultiplier
     }
 
-    /// Strength's slice of the strength+volume base, 0…1 (guards the zero case so a
+    private var total: Int { strengthPL + volumePL + streakBonusPL }
+
+    /// Strength's slice of total PL, 0…1 (guards the zero case so a
     /// brand-new user's bars don't divide by zero).
     public var strengthShare: Double {
-        let total = strengthPL + volumePL
         return total > 0 ? Double(strengthPL) / Double(total) : 0
     }
 
-    /// Volume's slice of the strength+volume base, 0…1.
+    /// Recent work's slice of total PL, 0…1.
     public var volumeShare: Double {
-        let total = strengthPL + volumePL
         return total > 0 ? Double(volumePL) / Double(total) : 0
+    }
+
+    /// Consistency's slice of total PL, 0…1.
+    public var consistencyShare: Double {
+        total > 0 ? Double(streakBonusPL) / Double(total) : 0
     }
 }
 
@@ -116,9 +121,7 @@ public enum PowerLevelBreakdown {
         return Array(result.suffix(weeks))
     }
 
-    /// Split the current PL into its strength / volume / streak-bonus pieces.
-    /// Recomputed from the rounded snapshot levers, so the pieces reconstruct the
-    /// PL the user sees (to within one rounding step).
+    /// Split the current PL into its strength / recent-work / consistency pieces.
     /// `openingRamp` is the same 0…1 calibration factor `buildPLBreakdowns` applies over
     /// the lifter's first qualifying days. It MUST be passed through, or during those
     /// days the "what builds it" rows would sum to a bigger number than the PL on screen
@@ -132,28 +135,27 @@ public enum PowerLevelBreakdown {
         let vol = Double(weeklyVolumeLb)
         let cm = consistencyMultiplier
         let ramp = min(1, max(0, openingRamp))
+        let core = plc.strengthWeight * ss
+        let volumeReadiness = ProgressionEngine.powerVolumeReadiness(
+            strengthScoreLb: ss, weeklyVolumeLb: vol, config: plc)
+        let consistencyFraction = min(plc.maxConsistencyBonus, max(0, cm - 1))
+        let pieces = [core,
+                      core * plc.maxVolumeBonus * volumeReadiness,
+                      core * consistencyFraction].map { $0 * ramp }
+        let total = Int(pieces.reduce(0, +).rounded())
+        let apportioned = apportion(pieces, toSum: total)
 
-        let strengthPL = Int((plc.strengthWeight * ss * cm * ramp).rounded())
-        let volumePL = Int((plc.volumeWeight * vol.squareRoot() * cm * ramp).rounded())
-
-        // The streak bonus is what the multiplier adds over a cm = 1 world: pl minus
-        // the PL you'd have at the same strength/volume with no streak. raw / cm is
-        // exactly the cm = 1 bracket, so this is round(raw) − round(raw / cm).
-        let raw = (plc.strengthWeight * ss + plc.volumeWeight * vol.squareRoot()) * cm * ramp
-        let pl = Int(raw.rounded())
-        let streakBonusPL = pl - Int((raw / cm).rounded())
-
-        return PLComposition(strengthPL: strengthPL, volumePL: volumePL,
-                             streakBonusPL: streakBonusPL, consistencyMultiplier: cm)
+        return PLComposition(strengthPL: apportioned[0], volumePL: apportioned[1],
+                             streakBonusPL: apportioned[2], consistencyMultiplier: cm)
     }
 
     /// Attribute the raw-PL change between two history points across the three
     /// factors {strength, volume, consistency}, using an EXACT Shapley decomposition
-    /// of f(ss, vol, cm) = (Wss·ss + Wvol·√vol)·cm.
+    /// of the bounded additive-bonus formula.
     ///
-    /// WHY Shapley and not a partial-derivative split: the cm factor multiplies the
-    /// whole bracket, so the levers interact — moving both strength and the streak in
-    /// the same window produces a cross term that belongs to neither alone. A naive
+    /// WHY Shapley and not a partial-derivative split: both bonuses scale from the
+    /// strength core, and the volume target itself is strength-relative, so the levers
+    /// interact. Moving two in the same window creates terms belonging to neither alone. A naive
     /// "hold the others, vary one" split double-counts (or drops) that cross term and
     /// wouldn't sum back to the delta. Shapley is the unique attribution that is fair
     /// (symmetric, order-independent) AND additive: averaging each factor's marginal
@@ -163,12 +165,12 @@ public enum PowerLevelBreakdown {
     public static func attribution(from: PLPoint, to: PLPoint,
                                    config: ProgressionConfig) -> PLAttribution {
         let plc = config.powerLevel
-        let wss = plc.strengthWeight
-        let wvol = plc.volumeWeight
-
         // f over the three factors, indexed 0 = strength, 1 = volume, 2 = consistency.
         func f(_ v: [Double]) -> Double {
-            (wss * v[0] + wvol * v[1].squareRoot()) * v[2]
+            ProgressionEngine.rawPowerLevel(strengthScoreLb: v[0],
+                                            weeklyVolumeLb: v[1],
+                                            consistencyFactor: v[2],
+                                            config: plc)
         }
 
         let fromVals = [Double(from.strengthScore), Double(from.weeklyVolumeLb),

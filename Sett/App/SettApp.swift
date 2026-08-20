@@ -23,6 +23,9 @@ struct SettApp: App {
                 #if DEBUG
                 DemoData.seedIfRequested(context: container.mainContext)
                 #endif
+                // Once the user has opted in, Apple Watch/HealthKit sleep refreshes
+                // automatically at launch before recovery badges are reconciled.
+                await services.healthSleep.syncIfConnected()
                 services.progression.recompute(context: container.mainContext)
             }
         } catch {

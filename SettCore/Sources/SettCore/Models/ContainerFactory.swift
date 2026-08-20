@@ -122,6 +122,7 @@ public extension ModelContext {
             canonical.formStartDate = newest.formStartDate
             canonical.pendingFormReveal = newest.pendingFormReveal
             canonical.rebirthAnnounce = states.contains(where: \.rebirthAnnounce)
+            canonical.awaitingRebirth = states.contains(where: \.awaitingRebirth)
             canonical.highestSeenForm = states.map(\.highestSeenForm).max() ?? newest.highestSeenForm
             canonical.migratedLegacyDefaults = states.contains(where: \.migratedLegacyDefaults)
             canonical.createdAt = states.map(\.createdAt).min() ?? newest.createdAt

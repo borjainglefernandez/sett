@@ -32,15 +32,21 @@ struct BadgeSigilView: View {
     /// immutable avoids constructing/probing a `UIImage` from every badge cell on
     /// every SwiftUI body evaluation. Unknown imported keys still get a safe medal.
     private static let commissionedArtKeys: Set<String> = [
-        "atlas_month", "bottomless", "bounce_back", "called_shot",
-        "chamber_resident", "dawn_patrol", "deload_discipline", "explorer",
-        "full_arsenal", "goal_getter", "heavy_day", "ignition", "in_the_zone",
+        "atlas_age", "atlas_month", "bottomless", "bounce_back", "bullseye", "called_shot",
+        "chain_reaction", "chamber_resident", "clockspire_engine", "clockwork", "dawn_patrol",
+        "deload_discipline", "explorer",
+        "bedrock", "full_arsenal", "full_spectrum", "goal_getter", "heavy_day", "held_course",
+        "high_bench",
+        "even_burn", "ignition", "in_the_zone",
         "limit_break", "marksman", "midnight_oil", "million_pound_club",
-        "momentum", "new_ceiling", "peak_week", "perfect_form", "phoenix",
+        "kept_year", "keystone", "long_vigil", "master_of_arms", "momentum", "new_ceiling", "new_seam", "peak_week", "perfect_form", "phoenix", "pilot_light",
+        "polaris",
         "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
-        "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
+        "raised_bar", "range_warden", "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
         "singularity_witness", "steady_flame", "surge_rider", "ten_million",
-        "triple_threat", "twenty_ton_day", "unbroken_year",
+        "standing_stone", "the_ascent", "triple_threat", "true_north", "twenty_ton_day",
+        "twice_struck", "unbowed", "unbroken_cadence", "unbroken_year",
+        "undimmed", "unified_theory",
     ]
 
     private var hasCommissionedArt: Bool {
@@ -165,6 +171,7 @@ struct BadgeCaseView: View {
 
     @State private var selectedAward: BadgeAward?
     @State private var lockedPeek: LockedBadgePeek?
+    @State private var showsBadgeLab = false
 
     init() {
         let awardFilter = #Predicate<BadgeAward> { $0.deletedAt == nil }
@@ -196,6 +203,10 @@ struct BadgeCaseView: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     caseHeader(badges: badges, awardsByKey: awardsByKey)
+                    if let attention = progression.config?.badgeAttention,
+                       !attention.isEmpty {
+                        badgeAttentionBanner(attention)
+                    }
                     ForEach(caseShelves, id: \.rarity) { shelf in
                         shelfSection(shelf, awardsByKey: awardsByKey)
                     }
@@ -211,6 +222,11 @@ struct BadgeCaseView: View {
         }
         .sheet(item: $lockedPeek) { peek in
             LockedBadgeSheet(definition: peek.definition)
+        }
+        .sheet(isPresented: $showsBadgeLab) {
+            BadgeAttentionSheet(
+                items: progression.config?.badgeAttention ?? [],
+                healthSleepConnected: services.healthSleep.isConnected)
         }
     }
 
@@ -275,6 +291,49 @@ struct BadgeCaseView: View {
                 .accessibilityLabel("Career odometer: Million-Pound Club, \(count) million pounds lifted")
             }
         }
+    }
+
+    /// Catalog work that has not yet earned its way into the live trophy grid.
+    /// These entries remain deliberately non-earnable until their proposed contract
+    /// is simulated and accepted; surfacing them here prevents a silent design queue.
+    private func badgeAttentionBanner(_ items: [ProgressionConfig.BadgeAttention]) -> some View {
+        Button {
+            showsBadgeLab = true
+            Haptics.light()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(SettColor.saiyanGold.opacity(0.14))
+                    Image(systemName: "wrench.and.screwdriver.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(SettColor.saiyanGold)
+                }
+                .frame(width: 42, height: 42)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("BADGE LAB · \(items.count) NEED ATTENTION")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .kerning(0.8)
+                        .foregroundStyle(SettColor.bone)
+                    Text("See each blocker and the proposed fix")
+                        .font(.caption)
+                        .foregroundStyle(SettColor.ash)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(SettColor.iron)
+            }
+            .padding(12)
+            .background(SettColor.cardNested,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(SettColor.saiyanGold.opacity(0.45), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Badge Lab. \(items.count) proposed badges need attention. Open problems and fixes.")
     }
 
     // MARK: Shelf — a labelled rarity row + its grid + a shelf rule
@@ -518,14 +577,116 @@ private struct BadgeDetailSheet: View {
 
 private func earnedBadgeTitle(name: String, key: String, valueSnapshot: Int,
                               catalogVersion: Int?) -> String {
-    let coverageKeys: Set<String> = ["in_the_zone", "atlas_month", "full_arsenal",
+    let coverageKeys: Set<String> = ["in_the_zone", "full_arsenal",
                                      "rested_edge", "bottomless"]
     guard (catalogVersion ?? 0) >= 3,
           coverageKeys.contains(key), valueSnapshot > 0 else { return name }
     return "\(name) · \(valueSnapshot) groups"
 }
 
-// MARK: - Criteria copy (all 31 badge keys in progression_config.json)
+// MARK: - Badge Lab
+
+/// A visible holding area for audited contracts that are not safe to ship yet.
+/// The app shows both the blocker and its proposed replacement, while keeping the
+/// unfinished badge out of the earnable catalog and away from user progress rings.
+private struct BadgeAttentionSheet: View {
+    let items: [ProgressionConfig.BadgeAttention]
+    let healthSleepConnected: Bool
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    Text("These concepts are staged, not earnable. Each stays here until its contract is feasible, explainable, and simulated against the roadmap window.")
+                        .font(.subheadline)
+                        .foregroundStyle(SettColor.ash)
+
+                    if !healthSleepConnected {
+                        operationalCard
+                    }
+
+                    ForEach(items) { item in
+                        attentionCard(item)
+                    }
+                }
+                .padding(16)
+            }
+            .dungeonBackground()
+            .navigationTitle("Badge Lab")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var operationalCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Eyebrow("SETUP ATTENTION")
+                Spacer()
+                StatusChip("LIVE BADGE", tint: SettColor.heroCyan)
+            }
+            Text("Recovery Protocol")
+                .font(.headline)
+                .foregroundStyle(SettColor.bone)
+            Text("Automatic sleep evidence is not connected on this device.")
+                .font(.subheadline)
+                .foregroundStyle(SettColor.ash)
+            Divider().overlay(SettColor.cardBorder)
+            Eyebrow("PROPOSED FIX")
+            Text("Connect Apple Health in Settings for read-only sleep import, or keep logging nights manually.")
+                .font(.subheadline)
+                .foregroundStyle(SettColor.bone)
+        }
+        .padding(14)
+        .background(SettColor.cardNested,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(SettColor.heroCyan.opacity(0.4), lineWidth: 1)
+        }
+    }
+
+    private func attentionCard(_ item: ProgressionConfig.BadgeAttention) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Eyebrow(item.status)
+                Spacer()
+                Text(item.eta.uppercased())
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(SettColor.saiyanGold)
+            }
+            Text(item.name)
+                .font(.headline)
+                .foregroundStyle(SettColor.bone)
+            Text(item.problem)
+                .font(.subheadline)
+                .foregroundStyle(SettColor.ash)
+            Divider().overlay(SettColor.cardBorder)
+            Eyebrow("PROPOSED FIX")
+            Text(item.proposedFix)
+                .font(.subheadline)
+                .foregroundStyle(SettColor.bone)
+        }
+        .padding(14)
+        .background(SettColor.cardNested,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(SettColor.saiyanGold.opacity(0.28), lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Criteria copy (all 58 badge keys in progression_config.json)
 
 /// Short human-readable earn criteria, shown on locked badges and detail sheets.
 func criteriaText(for key: String) -> String {
@@ -535,32 +696,59 @@ func criteriaText(for key: String) -> String {
     case "triple_threat": "Verified PRs in 3 muscle categories in one week"
     case "scanner_breaker": "After 8 logged weeks, push Power Level past 9,000"
     case "power_to_weight": "After 8 logged weeks, build Strength Score to 7× a logged bodyweight"
-    case "rival_slayer": "After 8 logged weeks, drive Vexeth past form 2 at 6,000+ PL"
-    case "singularity_witness": "After 8 logged weeks, force a rival rebirth at 9,000+ PL"
-    case "heavy_day": "After 10 prior sessions, set a new single-session tonnage record"
-    case "peak_week": "After 8 logged weeks, reach 1.25× your trailing 12-week median tonnage"
-    case "in_the_zone": "Put every tracked group inside its productive band for one week"
-    case "atlas_month": "After 16 logged weeks, set a 28-day tonnage record without exceeding any tracked ceiling"
-    case "ignition": "Finish your first qualifying workout"
-    case "steady_flame": "Hit your current weekly plan for 4 straight weeks"
-    case "chamber_resident": "Hit your plan for a week with every session net-positive"
-    case "unbroken_year": "Build the same 26-week shielded streak shown on Home"
+    case "rival_slayer": "Out-power Vexeth in Form III and close your first rival cycle"
+    case "singularity_witness": "Beat Vexeth's Form III twice, completing two full cycles"
+    case "heavy_day": "After 10 qualifying workouts, beat your best workout productivity on exercises established in those workouts"
+    case "twice_struck": "Complete 1 Balanced Cycle: after calibration, give every enabled group 2+ working sets on 2 days within the same 14 days"
+    case "standing_stone": "Bank 2 Solid Weeks: train on 2+ days and reach 80% of your usual working-set count; missed weeks never reset progress"
+    case "peak_week": "After 6 logged weeks, average 5% more work per set on established exercises while completing at least 80% of your usual sets"
+    case "new_seam": "Bank 8 Balanced Cycles; each is 14 days where every enabled group gets 2+ working sets on 2 days"
+    case "bedrock": "Bank 16 Solid Weeks with 2+ training days and at least 80% of your usual working-set count"
+    case "high_bench": "After 16 logged weeks, complete 28 days at 5% above usual work per set on established exercises and at least 80% of usual sets"
+    case "in_the_zone": "Bank 14 Balanced Cycles; cycles accumulate and missed cycles do not reset progress"
+    case "the_ascent": "Bank 30 Solid Weeks; each week can add only one credit and doing extra work never adds extra credits"
+    case "atlas_month": "After 48 logged weeks, beat your frozen best 28-day productivity record by 5% on established exercises"
+    case "keystone": "Bank 36 Balanced Cycles across every currently enabled group"
+    case "atlas_age": "Bank 80 Solid Weeks; they do not need to be consecutive"
+    case "ignition": "Bank 1 Active Week: on 2 different days, complete 25+ active minutes and 8+ valid working sets"
+    case "even_burn": "Bank 1 Rhythm Block: make at least 3 of its 4 fixed weeks Active"
+    case "pilot_light": "Complete 4 Active Weeks inside any 5-week window"
+    case "steady_flame": "Bank 8 Active Weeks; missed weeks never erase progress"
+    case "clockwork": "Bank 3 Rhythm Blocks; each needs at least 3 Active Weeks out of 4"
+    case "long_vigil": "Complete 17 Active Weeks inside any 20-week window"
+    case "chamber_resident": "Bank 24 Active Weeks; missed weeks never erase progress"
+    case "undimmed": "Bank 7 Rhythm Blocks; failed blocks add nothing and erase nothing"
+    case "unbroken_cadence": "Complete 28 Active Weeks inside any 32-week window"
+    case "kept_year": "Bank 52 Active Weeks"
+    case "unbroken_year": "Complete 72 Active Weeks inside any 84-week window"
     case "goal_getter": "Complete your first goal"
     case "marksman": "Complete a PR-target goal"
+    case "bullseye": "After completing one call and waiting 8 weeks, land a second 14-day, 4-chase call within 5% of its target"
     case "serial_achiever": "Complete 10 goals"
     case "called_shot": "Complete 5 above-your-best PR goals spanning 3 strength areas"
     case "surge_rider": "Complete 5 rested-surge sessions"
     case "deload_discipline": "Build for 3 weeks, deload to 60% or less, then return to median within 2 weeks"
-    case "recovery_protocol": "Sleep 7+ hours all week and train 3 days in it"
-    case "rested_edge": "Set a rested-surge verified PR for every tracked group"
+    case "recovery_protocol": "Log 90 sleep nights, then pass 8 of 10 plan-and-recovery weeks"
+    case "rested_edge": "Cover every enabled group with verified PRs; set the required share after rest"
     case "explorer": "Train 20 different exercises"
     case "perfect_form": "Finish a 4+ exercise session with every movement net-positive"
     case "full_arsenal": "Train every tracked group with a primary set within 7 days"
-    case "bottomless": "Set verified PRs on 25 exercises covering every tracked group"
-    case "bounce_back": "Follow an under-plan week with an on-plan, net-positive week"
+    case "bottomless": "Set verified PRs on 25 exercises across up to 6 enabled groups"
+    case "bounce_back": "After an 8-week baseline, answer a light week within 2 active weeks at 105% volume and on plan"
+    case "chain_reaction": "After 8 prior sessions per enabled routine, put every slot net-positive inside the same 14-day window"
     case "momentum": "5 straight net-positive sessions of the same workout"
     case "second_wind": "After 8 logged weeks, recover above a peak after a 5% PL drawdown"
-    case "phoenix": "After 12 logged weeks, recover above a peak after a 10% PL drawdown"
+    case "phoenix": "After 12 logged weeks, reclaim a new core-power high after one organic 7% drawdown"
+    case "raised_bar": "After 16 logged weeks, set weekly volume 10% above a frozen 8-week norm and hit it in 8 of the next 10 weeks"
+    case "full_spectrum": "Within 16 weeks, give every enabled group 2 movement-relative heavy days and 2 high-rep volume days"
+    case "true_north": "Hold every enabled strength region above 90% of its frozen 90-day reference in 20 of 24 weeks; 2 declared vacations may shield misses"
+    case "unbowed": "For 32 weeks, answer every sub-80% week within 2 weeks and finish above the opening 4-week average"
+    case "held_course": "After 8 baseline weeks, hold one phase for 24 active weeks with 16 on-dose weeks and no back-to-back misses"
+    case "clockspire_engine": "Bank 15 Rhythm Blocks; each needs at least 3 Active Weeks out of 4"
+    case "polaris": "In one phase, pass dose, working-weight, and regional-strength checks in 40 of 44 active weeks, with quarterly frozen references and no back-to-back misses"
+    case "range_warden": "Across 24 months, train under called targets in 18 months, cover every enabled strength region, and land 3 calls within 5%"
+    case "unified_theory": "Inside 32 weeks, bank 26 plan-and-rest weeks, 24 stable-volume weeks, 10 strong rested returns, and one verified 40–60% back-off"
+    case "master_of_arms": "Pass balance, two-angle variety, 21-day freshness, and plan-sized breadth in 10 of 12 weeks"
     default: "Criteria classified — keep training"
     }
 }
@@ -579,29 +767,56 @@ func crypticHint(for key: String) -> String {
     case "rival_slayer": "Force the Crimson to change."
     case "singularity_witness": "Make the final star begin again."
     case "heavy_day": "Move more than any day before it."
+    case "twice_struck": "Strike every enabled stone twice before the cycle closes."
+    case "standing_stone": "Return, do the work, and let the weeks accumulate."
     case "peak_week": "Rise far above your usual week."
+    case "new_seam": "Find more work inside the same stone."
+    case "bedrock": "Lay one solid week upon another."
+    case "high_bench": "Raise the whole month from the same stone."
     case "in_the_zone": "A week in perfect balance — none starved, none drowned."
+    case "the_ascent": "Climb by weeks, never by excess."
     case "atlas_month": "Raise your greatest month without breaking recovery."
-    case "ignition": "Simply begin."
-    case "steady_flame": "A month where the plan never gutters."
-    case "chamber_resident": "Hit the plan; let every session rise."
-    case "unbroken_year": "Hold the shielded flame through half a year."
+    case "keystone": "Lock every enabled stone into the arch, cycle after cycle."
+    case "ignition": "Light the first full week."
+    case "even_burn": "Keep most of one full turn burning."
+    case "pilot_light": "Let one quiet week pass without losing the flame."
+    case "steady_flame": "Bank the weeks until the spark becomes a habit."
+    case "clockwork": "Set one four-week rhythm after another."
+    case "long_vigil": "Keep watch through almost an entire season."
+    case "chamber_resident": "Return until the chamber knows you."
+    case "undimmed": "Let seven complete rhythms feed the same light."
+    case "unbroken_cadence": "Keep nearly every week inside a long turning cycle."
+    case "kept_year": "Bank a full year of weeks that truly counted."
+    case "unbroken_year": "Carry the flame through the longest calendar."
     case "goal_getter": "Name a target. Reach it."
     case "marksman": "Call your shot on a lift — then land it."
+    case "bullseye": "Make the second call, then leave no daylight around it."
     case "serial_achiever": "Ten promises kept."
     case "called_shot": "Call the impossible across the whole body."
     case "surge_rider": "Let rest crest into work, again and again."
     case "deload_discipline": "Choose the low tide, then return."
-    case "recovery_protocol": "A week of deep sleep — the work still done."
+    case "recovery_protocol": "Learn your true night, then recover without leaving the plan."
     case "rested_edge": "Turn fresh days into sharper ceilings everywhere."
     case "explorer": "Wander the whole armory."
     case "perfect_form": "A session where nothing slips."
     case "full_arsenal": "Every front of the body inside a week."
     case "bottomless": "Return to every tool until it yields."
-    case "bounce_back": "Let one low week launch the next."
+    case "bounce_back": "Let one light active week sharpen the answer."
+    case "chain_reaction": "Bring every road in the split alive at once."
     case "momentum": "The same climb, over and over, never slipping back."
     case "second_wind": "Fall from a peak; return above it."
-    case "phoenix": "Burn far below the summit, then rise beyond it."
+    case "phoenix": "Let core power fall once, then forge a higher summit."
+    case "raised_bar": "Name a higher standard, then make it ordinary."
+    case "full_spectrum": "Show every enabled group both ends of its own spectrum."
+    case "true_north": "Keep every enabled line fixed on its star."
+    case "unbowed": "Answer every low tide and finish on higher ground."
+    case "held_course": "One banner. A long wake. Never drift twice."
+    case "clockspire_engine": "Bank enough four-week rhythms to wake the Engine."
+    case "polaris": "Bring all three instruments onto the fixed star."
+    case "range_warden": "Keep the range, cover every front, and land clean."
+    case "unified_theory": "Make the whole recovery experiment hold at once."
+    case "master_of_arms": "Keep every tool warm, balanced, and deeply known."
+    case "atlas_age": "Let eighty solid weeks become an age."
     default: "Some trophies keep their secrets. Keep training."
     }
 }

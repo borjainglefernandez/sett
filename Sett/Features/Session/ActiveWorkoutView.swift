@@ -367,6 +367,7 @@ struct ActiveWorkoutView: View {
             HStack(spacing: 10) {
                 CharacterAvatarView(character: workout.patron,
                                     tier: services.progression.userFormTier,
+                                    formTier: services.progression.patronFormTier(for: workout.patron),
                                     size: 34)
                 Text(workout.patron.displayName)
                     .font(.system(size: 14, weight: .bold, design: .rounded))

@@ -12,8 +12,8 @@ struct StreakSheet: View {
     let mode: ScheduleMode
     /// Short names of the scheduled weekdays (weekday mode only), e.g. ["MON","WED","FRI"].
     let scheduledDays: [String]
-    /// The streak's consistency multiplier on the power level (1.0…1.5) — the reason
-    /// the fire matters mechanically, not just emotionally. nil hides the row.
+    /// The streak's bounded, diminishing-return consistency factor. The value remains
+    /// factor-shaped for snapshot compatibility; UI presents its additive core bonus.
     var plMultiplier: Double? = nil
     /// Days since the last logged workout — a 21-day+ gap means a comeback now earns
     /// the Reforged badge, so the rekindle face teases it. nil hides the tease.
@@ -130,8 +130,8 @@ struct StreakSheet: View {
                     .foregroundStyle(SettColor.ash)
             }
             if let plMultiplier, plMultiplier > 1 {
-                // The mechanical payoff: the streak multiplies the power level.
-                StatusChip("POWER LEVEL ×\(plMultiplier.formatted(.number.precision(.fractionLength(2))))",
+                let percent = Int(((plMultiplier - 1) * 100).rounded())
+                StatusChip("CONSISTENCY +\(percent)% POWER CORE",
                            tint: SettColor.heroCyan)
             }
         }
@@ -258,7 +258,7 @@ struct StreakSheet: View {
             rule("flame.fill", "A week extends your streak when you train \(state.weeklyTarget) day\(state.weeklyTarget == 1 ? "" : "s").")
             rule("shield.fill", "Every 4 on-target weeks bank a shield (max \(state.shieldCap)).")
             rule("heart.fill", "Miss a week with a shield banked — it's spent, the fire keeps burning.")
-            rule("bolt.fill", "Every streak week multiplies your power level, up to ×1.5 at 10 weeks.")
+            rule("bolt.fill", "Every Power streak week adds 2.5% to the full base, with no ceiling.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .hudCard()

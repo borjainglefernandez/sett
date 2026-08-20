@@ -89,9 +89,10 @@ public struct ProgressionInput: Sendable {
 public enum ProgressionEngine {
     /// Pure + deterministic. Implements the full gamification design doc:
     /// effective sets, qualifying workouts, PR verification (provisional/verified),
-    /// PL = round((4*SS + 8*sqrt(WVL)) * CM), XP economy + anti-cheese, all 30 badges,
-    /// tier gates (level + keystone), Vexeth pacing (startPL + weeklyGrowth per week since
-    /// firstWorkoutDate; form advances each time user PL first exceeds rivalPL, max forms).
+    /// PL = round(4*SS*(1 + 0.15*V + 0.50*C)*openingRamp), where recent-work
+    /// readiness V is strength-relative and consistency C has a 12-week half-life.
+    /// Vexeth follows an independent 0.5%-per-active-week curve; form victories surge,
+    /// and cycle 1 rebirth waits for the complete Vego Gold set.
     public static func compute(input: ProgressionInput, config: ProgressionConfig,
                                calendar: Calendar, asOf: Date) -> ProgressionSnapshot
 }

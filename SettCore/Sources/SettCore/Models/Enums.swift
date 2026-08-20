@@ -158,6 +158,7 @@ public enum CharacterKey: String, Codable, Sendable, CaseIterable {
     case torren    // Torren Vex (the Stern Mentor) — goals & adherence
     case luma      // Luma Q. (the Genius Engineer) — sleep & recovery
     case zyn       // the Hidden-Power Kid — comebacks, night training, momentum
+    case orin      // Orin, the Compass — phase discipline and course-keeping
 
     public var displayName: String {
         switch self {
@@ -168,6 +169,7 @@ public enum CharacterKey: String, Codable, Sendable, CaseIterable {
         case .torren: "Torren Vex"
         case .luma: "Luma Q."
         case .zyn: "Zyn"
+        case .orin: "Orin, the Compass"
         }
     }
 }

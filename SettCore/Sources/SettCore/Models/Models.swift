@@ -566,9 +566,9 @@ public final class SaiyanState {
     }
 }
 
-// MARK: - SleepDay (server cache + hand-logged lab readings)
-// Oura sync (when it lands) upserts by dateKey and simply overwrites any
-// manual reading for the same night — measured beats remembered.
+// MARK: - SleepDay (HealthKit/server cache + hand-logged lab readings)
+// Measured sources upsert by dateKey and overwrite manual duration/stages for the
+// same night — measured beats remembered while a hand-entered score can remain.
 
 @Model
 public final class SleepDay {
@@ -721,8 +721,11 @@ public final class RivalState {
     public var formStartDate: Date?
     public var pendingFormReveal: Int?
     public var rebirthAnnounce: Bool
+    /// Final form has been defeated, but cycle 1 remains in its victory state until
+    /// every Vego Gold objective is complete. Default supports lightweight migration.
+    public var awaitingRebirth: Bool = false
     public var highestSeenForm: Int
-    /// Compact `[isoWeekKey: PL]` JSON used by the pace-aware rival growth cap.
+    /// Compact `[isoWeekKey: PL]` JSON used by trend copy and the race chart.
     public var weeklyPLHistoryJSON: String
     /// Actual rival closes captured at each week, so historical race lines remain
     /// immutable across form surges/rebirths instead of being redrawn from today's base.
@@ -742,6 +745,7 @@ public final class RivalState {
         self.formStartDate = nil
         self.pendingFormReveal = nil
         self.rebirthAnnounce = false
+        self.awaitingRebirth = false
         self.highestSeenForm = 1
         self.weeklyPLHistoryJSON = "{}"
         self.weeklyRivalPLHistoryJSON = "{}"

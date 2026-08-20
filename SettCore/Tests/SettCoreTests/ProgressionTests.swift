@@ -65,45 +65,53 @@ private func loadConfig() throws -> ProgressionConfig {
 @Suite("ProgressionEngine — Power Level")
 struct PowerLevelTests {
 
-    /// Design doc §1.4: new user, week 1, 2 workouts (chest + back), PL ≈ 2,390.
-    /// Bench 187.5 lb × 6 (e1RM 225 lb) × 4 sets; row 214.29 lb × 5 (e1RM 250 lb) × 6 sets.
-    @Test("Week-1 worked example lands within ±5% of 2,390")
+    /// New user, week 1, 2 workouts (chest + back), under the 12-day calibration.
+    /// Bench 187.5 lb × 6 (e1RM 225 lb) × 8 sets; row 214.29 lb × 5 (e1RM 250 lb) × 8 sets.
+    /// Qualification sees all eight; PL scoring retains the six-set-per-exercise cap.
+    @Test("Week-1 worked example follows the bounded three-part formula")
     func week1Example() throws {
         let config = try loadConfig()
         let cal = madridCalendar()
 
         let wA = workout(UUID(), start: date(2025, 6, 2, 18))   // Monday
         let wB = workout(UUID(), start: date(2025, 6, 4, 18))   // Wednesday
-        let allSets = sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 4, workout: wA)
-            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 6, workout: wB)
+        let allSets = sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 8, workout: wA)
+            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 8, workout: wB)
         let asOf = date(2025, 6, 5, 20)                          // Thursday, same week
 
         let snapshot = ProgressionEngine.compute(input: input(workouts: [wA, wB], sets: allSets),
                                                  config: config, calendar: cal, asOf: asOf)
 
-        // SS = 225 + 250 = 475 lb; WVL = 10,928.6 / 4 = 2,732 lb;
-        // in-progress week already has 2 qualifying days -> streak 1, CM 1.025.
+        // SS = 225 + 250 = 475 lb; six scored sets per lift produce WVL 3,295 lb;
+        // in-progress week already has 2 qualifying days -> streak 1.
         // The scouter is still CALIBRATING: only 2 of the 12 opening qualifying days
         // are logged, so the ramp is 2/12 and PL reads a small fraction of its
         // settled value — by design, so week one is a climb rather than a jackpot.
-        // PL = round((4×475 + 8×√2732.1) × 1.025 × 2/12) = 396.
-        #expect(abs(snapshot.powerLevel - 396) <= Int(Double(396) * 0.05))
+        // The exact formula is shared with the engine: strength core plus bounded
+        // recent-work and consistency bonuses, then the 2/12 opening ramp.
+        let expectedFactor = ProgressionEngine.consistencyFactor(
+            streakWeeks: 1, config: config.powerLevel)
+        let expectedPL = Int((ProgressionEngine.rawPowerLevel(
+            strengthScoreLb: 475, weeklyVolumeLb: 3_295,
+            consistencyFactor: expectedFactor,
+            config: config.powerLevel) * (2.0 / 12.0)).rounded())
+        #expect(snapshot.powerLevel == expectedPL)
         #expect(snapshot.strengthScore == 475)
-        #expect(snapshot.weeklyVolumeLb == 2732)
+        #expect(snapshot.weeklyVolumeLb == 3295)
         #expect(snapshot.streakWeeks == 1)
-        #expect(abs(snapshot.consistencyMultiplier - 1.025) < 1e-9)
+        #expect(abs(snapshot.consistencyMultiplier - expectedFactor) < 1e-9)
         #expect(abs(snapshot.openingRamp - 2.0 / 12.0) < 1e-9)
         #expect(snapshot.allTimePeakPL == snapshot.powerLevel)
 
-        // First workout ever -> ignition (Nyra's bronze).
-        #expect(snapshot.badges.contains { $0.key == "ignition" })
+        // Nyra now waits for the completed Active Week, so an in-progress opening
+        // week does not award Ignition prematurely.
+        #expect(!snapshot.badges.contains { $0.key == "ignition" })
         #expect(!snapshot.badges.contains { $0.key == "new_ceiling" })
 
-        // XP: day 1 = 50 + 4×2 + 25 = 83; day 2 = 50 + 6×2 + 25 = 87, and Wednesday
-        // follows a true rest day (Tuesday) inside an active period, so the rested
-        // bonus applies: round(87 × 1.25) = 109 -> vego 192.
-        // Nyra: ignition badge (bronze 100), no completed streak weeks yet.
-        // Barok tonnage drip: 4,500 lb -> 4 XP, 6,429 lb -> 6 XP.
+        // Both workouts clear the new 8-set qualification floor while PL scoring
+        // remains capped at six sets per exercise.
+        // Nyra: no badge XP until this first Active Week closes.
+        // Barok tonnage drip uses the same capped productive work.
 
         // Vexeth shows the FLOOR pre-seed — his real opening base is scaled off the
         // user by the store once enough qualifying days exist to scale from.
@@ -125,6 +133,111 @@ struct PowerLevelTests {
         #expect(snapshot.powerLevelHistory.isEmpty)
     }
 
+    @Test("Disabled strength regions do not lower the normalized score")
+    func disabledRegionsDoNotPenalizeStrength() throws {
+        let config = try loadConfig()
+        let cal = madridCalendar()
+        let asOf = date(2025, 6, 2, 20)
+
+        let fullWorkout = workout(UUID(), start: date(2025, 6, 2, 18))
+        let sixMuscles: [Muscle] = [
+            .chest, .triceps, .biceps, .shoulders, .back, .quadriceps,
+        ]
+        let fullSets = sixMuscles.flatMap { muscle in
+            sets(UUID(), muscle: muscle, grams: 50_000, reps: 5,
+                 count: 3, workout: fullWorkout)
+        }
+        let full = ProgressionEngine.compute(
+            input: input(workouts: [fullWorkout], sets: fullSets),
+            config: config, calendar: cal, asOf: asOf)
+
+        let scopedWorkout = workout(UUID(), start: date(2025, 6, 2, 18))
+        let scopedSets = [Muscle.chest, .back, .quadriceps].flatMap { muscle in
+            sets(UUID(), muscle: muscle, grams: 50_000, reps: 5,
+                 count: 3, workout: scopedWorkout)
+        }
+        // Six valid tracked groups, but only three distinct scoring regions: one
+        // push, one pull, and the combined lower-body bucket. Core is score-neutral.
+        let tracked: Set<Muscle> = [
+            .chest, .back, .core, .quadriceps, .hamstrings, .glutes,
+        ]
+        let disabledAt = cal.date(byAdding: .day, value: -91, to: asOf)!
+        let removalDates: [Muscle: Date] = [
+            .triceps: disabledAt, .biceps: disabledAt,
+            .shoulders: disabledAt, .calves: disabledAt,
+        ]
+        let scopedInput = ProgressionInput(
+            sets: scopedSets, workouts: [scopedWorkout], sleep: [], goals: [],
+            previousPeakPL: 0, firstWorkoutDate: scopedWorkout.startedAt,
+            trackedMuscleGroups: tracked, muscleUntrackedSince: removalDates)
+        let scoped = ProgressionEngine.compute(
+            input: scopedInput, config: config, calendar: cal, asOf: asOf)
+
+        // Both lifters average the same e1RM in every region they train. Scaling the
+        // enabled-region average to six makes their Strength Scores like-for-like.
+        #expect(scoped.strengthScore == full.strengthScore)
+        #expect(scoped.strengthScore > 0)
+    }
+
+    @Test("Strength scope waits through the 90-day anti-toggle window")
+    func strengthScopeAntiToggleGrace() throws {
+        let config = try loadConfig()
+        let cal = madridCalendar()
+        let asOf = date(2025, 6, 2, 20)
+        let w = workout(UUID(), start: date(2025, 6, 2, 18))
+        let samples = [Muscle.chest, .back, .quadriceps].flatMap { muscle in
+            sets(UUID(), muscle: muscle, grams: 50_000, reps: 5, count: 3, workout: w)
+        }
+        let tracked: Set<Muscle> = [
+            .chest, .back, .core, .quadriceps, .hamstrings, .glutes,
+        ]
+        func scoped(disabledDaysAgo: Int) -> ProgressionInput {
+            let removed = cal.date(byAdding: .day, value: -disabledDaysAgo, to: asOf)!
+            return ProgressionInput(
+                sets: samples, workouts: [w], sleep: [], goals: [],
+                previousPeakPL: 0, firstWorkoutDate: w.startedAt,
+                trackedMuscleGroups: tracked,
+                muscleUntrackedSince: [
+                    .triceps: removed, .biceps: removed,
+                    .shoulders: removed, .calves: removed,
+                ])
+        }
+
+        let recent = ProgressionEngine.compute(
+            input: scoped(disabledDaysAgo: 30), config: config,
+            calendar: cal, asOf: asOf)
+        let stable = ProgressionEngine.compute(
+            input: scoped(disabledDaysAgo: 91), config: config,
+            calendar: cal, asOf: asOf)
+
+        // A settings change cannot spike PL immediately; once stable, the three
+        // disabled empty regions leave the denominator together.
+        #expect(stable.strengthScore == recent.strengthScore * 2)
+    }
+
+    @Test("Consistency keeps moving beyond week 20 with diminishing returns")
+    func consistencyHasNoCeiling() throws {
+        let config = try loadConfig()
+        let cal = madridCalendar()
+        let history = progressiveHistory(weeks: 24)
+        let asOf = history.0.last!.endedAt!.addingTimeInterval(600)
+        let snapshot = ProgressionEngine.compute(
+            input: input(workouts: history.0, sets: history.1),
+            config: config, calendar: cal, asOf: asOf)
+
+        #expect(snapshot.streakWeeks == 24)
+        let week20 = ProgressionEngine.consistencyFactor(streakWeeks: 20,
+                                                         config: config.powerLevel)
+        let week24 = ProgressionEngine.consistencyFactor(streakWeeks: 24,
+                                                         config: config.powerLevel)
+        let week25 = ProgressionEngine.consistencyFactor(streakWeeks: 25,
+                                                         config: config.powerLevel)
+        #expect(abs(snapshot.consistencyMultiplier - week24) < 0.000_001)
+        #expect(week24 > week20)
+        #expect(week25 > week24)
+        #expect(week25 < 1 + config.powerLevel.maxConsistencyBonus)
+    }
+
     @Test("powerLevelHistory: one point per training day, date-ordered, ends at live PL")
     func powerLevelHistoryShape() throws {
         let config = try loadConfig()
@@ -137,10 +250,10 @@ struct PowerLevelTests {
         let wWed = workout(UUID(), start: date(2025, 6, 4, 18))
         let wMon2 = workout(UUID(), start: date(2025, 6, 9, 18))   // next Monday
         let allSets =
-            sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 4, workout: wMonAM)
-            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 6, workout: wMonPM)
-            + sets(benchID, muscle: .chest, grams: 90_000, reps: 6, count: 4, workout: wWed)
-            + sets(rowID, muscle: .back, grams: 100_000, reps: 5, count: 6, workout: wMon2)
+            sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 8, workout: wMonAM)
+            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 8, workout: wMonPM)
+            + sets(benchID, muscle: .chest, grams: 90_000, reps: 6, count: 8, workout: wWed)
+            + sets(rowID, muscle: .back, grams: 100_000, reps: 5, count: 8, workout: wMon2)
         let asOf = date(2025, 6, 11, 20)
 
         let snapshot = ProgressionEngine.compute(
@@ -166,28 +279,34 @@ struct PowerLevelTests {
 @Suite("ProgressionEngine — junk defenses")
 struct JunkDefenseTests {
 
-    /// 100-rep empty-bar sets are outside the rep bounds and never effective.
-    @Test("A 100-rep set contributes no volume")
-    func hundredRepSetIsNotEffective() throws {
+    /// High-rep work remains valid, but only the overflow fraction feeds PL volume.
+    @Test("A 100-rep set adds tapered volume without inflating strength")
+    func hundredRepSetUsesTaperedVolume() throws {
         let config = try loadConfig()
         let w = workout(UUID(), start: date(2025, 6, 2, 18))
-        var allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w)
-        allSets.append(SetSample(exerciseID: benchID, muscle: .chest, weightGrams: 20_000,
-                                 reps: 100, isWarmup: false,
-                                 completedAt: w.startedAt.addingTimeInterval(1800),
-                                 workoutID: w.id))
-        let snapshot = ProgressionEngine.compute(input: input(workouts: [w], sets: allSets),
+        let baseSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w)
+            + sets(rowID, muscle: .back, grams: 100_000, reps: 5, count: 5, workout: w)
+        let baseline = ProgressionEngine.compute(input: input(workouts: [w], sets: baseSets),
                                                  config: config, calendar: madridCalendar(),
                                                  asOf: date(2025, 6, 2, 20))
-        // Only 3×100kg×5 = 1,500,000 g·reps = 3,306.9 lb -> WVL 827.
-        #expect(snapshot.weeklyVolumeLb == 827)
+        var highRepSets = baseSets
+        highRepSets.append(SetSample(exerciseID: benchID, muscle: .chest, weightGrams: 20_000,
+                                     reps: 100, isWarmup: false,
+                                     completedAt: w.startedAt.addingTimeInterval(1800),
+                                     workoutID: w.id))
+        let highRep = ProgressionEngine.compute(input: input(workouts: [w], sets: highRepSets),
+                                                config: config, calendar: madridCalendar(),
+                                                asOf: date(2025, 6, 2, 20))
+        #expect(ProgressionEngine.powerVolumeRepCredit(100, effectiveSet: config.effectiveSet) == 47.5)
+        #expect(highRep.weeklyVolumeLb > baseline.weeklyVolumeLb)
+        #expect(highRep.strengthScore == baseline.strengthScore)
     }
 
     @Test("The 7th set of an exercise in one workout is ignored")
     func seventhSetIgnored() throws {
         let config = try loadConfig()
         let w = workout(UUID(), start: date(2025, 6, 2, 18))
-        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 7, workout: w)
+        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: w)
         let snapshot = ProgressionEngine.compute(input: input(workouts: [w], sets: allSets),
                                                  config: config, calendar: madridCalendar(),
                                                  asOf: date(2025, 6, 2, 20))
@@ -200,13 +319,13 @@ struct JunkDefenseTests {
         let config = try loadConfig()
         let w1 = workout(UUID(), start: date(2025, 6, 2, 10))
         let w2 = workout(UUID(), start: date(2025, 6, 2, 18))
-        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w1)
-            + sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w2)
+        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: w1)
+            + sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: w2)
         let snapshot = ProgressionEngine.compute(input: input(workouts: [w1, w2], sets: allSets),
                                                  config: config, calendar: madridCalendar(),
                                                  asOf: date(2025, 6, 2, 20))
         // Volume counts only the first qualifying workout of the day.
-        #expect(snapshot.weeklyVolumeLb == 827)
+        #expect(snapshot.weeklyVolumeLb == 1653)
         // One distinct qualifying day -> no streak yet.
         #expect(snapshot.streakWeeks == 0)
         // XP: w1 = 50 + 6 + 25 = 81; w2 nets zero vs w1 -> (50 + 6) × 0.25 = 14.
@@ -231,12 +350,12 @@ struct PRPipelineTests {
         for day in 2...4 {
             let w = workout(UUID(), start: date(2025, 6, day, 18))
             workouts.append(w)
-            allSets += sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w)
+            allSets += sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: w)
         }
         // Day 4: 140 kg × 5 -> e1RM 163,333 g = +40% -> provisional.
         let jump = workout(UUID(), start: date(2025, 6, 5, 18))
         workouts.append(jump)
-        allSets += sets(benchID, muscle: .chest, grams: 140_000, reps: 5, count: 3, workout: jump)
+        allSets += sets(benchID, muscle: .chest, grams: 140_000, reps: 5, count: 8, workout: jump)
 
         let afterJump = ProgressionEngine.compute(
             input: input(workouts: workouts, sets: allSets),
@@ -248,7 +367,7 @@ struct PRPipelineTests {
         // Day 5: 135 kg × 5 -> e1RM 157,500 g, within 10% of 163,333 -> verified.
         let confirm = workout(UUID(), start: date(2025, 6, 6, 18))
         workouts.append(confirm)
-        allSets += sets(benchID, muscle: .chest, grams: 135_000, reps: 5, count: 3, workout: confirm)
+        allSets += sets(benchID, muscle: .chest, grams: 135_000, reps: 5, count: 8, workout: confirm)
 
         let afterConfirm = ProgressionEngine.compute(
             input: input(workouts: workouts, sets: allSets),
@@ -277,7 +396,7 @@ struct PRPipelineTests {
             for day in 2...4 {
                 let wk = workout(UUID(), start: date(2025, 6, day, 18))
                 w.append(wk)
-                s += sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: wk)
+                s += sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: wk)
             }
             return (w, s)
         }
@@ -292,7 +411,7 @@ struct PRPipelineTests {
         var (mw, ms) = legit()
         let misDay = workout(UUID(), start: date(2025, 6, 4, 19))
         mw.append(misDay)
-        ms += sets(benchID, muscle: .chest, grams: 500_000, reps: 5, count: 1, workout: misDay)
+        ms += sets(benchID, muscle: .chest, grams: 500_000, reps: 5, count: 8, workout: misDay)
         let withMislog = ProgressionEngine.compute(
             input: input(workouts: mw, sets: ms),
             config: config, calendar: cal, asOf: date(2025, 6, 4, 20))
@@ -316,8 +435,8 @@ struct DeterminismTests {
         let cal = madridCalendar()
         let wA = workout(UUID(), start: date(2025, 6, 2, 18))
         let wB = workout(UUID(), start: date(2025, 6, 4, 18))
-        let allSets = sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 4, workout: wA)
-            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 6, workout: wB)
+        let allSets = sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 8, workout: wA)
+            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 8, workout: wB)
         let asOf = date(2025, 6, 5, 20)
         let payload = input(workouts: [wA, wB], sets: allSets)
 
@@ -357,10 +476,24 @@ struct ReconcilerTests {
         let workoutExercise = WorkoutExercise(orderIndex: 0, exercise: exercise)
         workoutExercise.workout = workout
         context.insert(workoutExercise)
-        for index in 0..<3 {
+        for index in 0..<8 {
             let set = SetEntry(orderIndex: index, weightGrams: 100_000, entryUnit: .kg,
                                reps: 5, completedAt: start.addingTimeInterval(Double(300 + index * 300)))
             set.workoutExercise = workoutExercise
+            context.insert(set)
+        }
+        let secondStart = date(2025, 6, 4, 18)
+        let secondWorkout = Workout(title: "Second Push", startedAt: secondStart)
+        secondWorkout.endedAt = secondStart.addingTimeInterval(3600)
+        context.insert(secondWorkout)
+        let secondExercise = WorkoutExercise(orderIndex: 0, exercise: exercise)
+        secondExercise.workout = secondWorkout
+        context.insert(secondExercise)
+        for index in 0..<8 {
+            let set = SetEntry(orderIndex: index, weightGrams: 100_000, entryUnit: .kg,
+                               reps: 5,
+                               completedAt: secondStart.addingTimeInterval(Double(300 + index * 300)))
+            set.workoutExercise = secondExercise
             context.insert(set)
         }
         try context.save()
@@ -390,11 +523,26 @@ struct ReconcilerTests {
         let earlierExercise = WorkoutExercise(orderIndex: 0, exercise: exercise)
         earlierExercise.workout = earlierWorkout
         context.insert(earlierExercise)
-        for index in 0..<3 {
+        for index in 0..<8 {
             let set = SetEntry(orderIndex: index, weightGrams: 90_000, entryUnit: .kg,
                                reps: 5,
                                completedAt: earlierStart.addingTimeInterval(Double(300 + index * 300)))
             set.workoutExercise = earlierExercise
+            context.insert(set)
+        }
+        let earlierSecondStart = date(2025, 5, 28, 18)
+        let earlierSecondWorkout = Workout(title: "Earlier Second Push",
+                                           startedAt: earlierSecondStart)
+        earlierSecondWorkout.endedAt = earlierSecondStart.addingTimeInterval(3600)
+        context.insert(earlierSecondWorkout)
+        let earlierSecondExercise = WorkoutExercise(orderIndex: 0, exercise: exercise)
+        earlierSecondExercise.workout = earlierSecondWorkout
+        context.insert(earlierSecondExercise)
+        for index in 0..<8 {
+            let set = SetEntry(orderIndex: index, weightGrams: 90_000, entryUnit: .kg,
+                               reps: 5,
+                               completedAt: earlierSecondStart.addingTimeInterval(Double(300 + index * 300)))
+            set.workoutExercise = earlierSecondExercise
             context.insert(set)
         }
         try context.save()
@@ -409,8 +557,12 @@ struct ReconcilerTests {
         // derived from live data), but the earned badge is PERMANENT: its row stays live.
         workout.deletedAt = date(2025, 6, 7)
         workout.updatedAt = date(2025, 6, 7)
+        secondWorkout.deletedAt = date(2025, 6, 7)
+        secondWorkout.updatedAt = date(2025, 6, 7)
         earlierWorkout.deletedAt = date(2025, 6, 7)
         earlierWorkout.updatedAt = date(2025, 6, 7)
+        earlierSecondWorkout.deletedAt = date(2025, 6, 7)
+        earlierSecondWorkout.updatedAt = date(2025, 6, 7)
         try context.save()
         let afterSnapshot = try ProgressionReconciler.reconcile(context: context, config: config)
         #expect(!afterSnapshot.badges.contains { $0.key == "ignition" })   // no live grant
@@ -431,14 +583,14 @@ struct ReconcilerTests {
 @Suite("ProgressionEngine — rested bonus")
 struct RestedBonusTests {
 
-    /// Two identical 3-set workouts. First workout: 50 + 3×2 + 25 (net) = 81 XP.
-    /// Second (identical volume, no net bonus): 50 + 3×2 = 56 XP raw.
+    /// Two identical eight-set workouts; the qualification floor is independent of
+    /// the six-set-per-exercise scoring cap.
     /// restedBonusActive evaluated on the given day, with one prior workout on Jun 2 —
     /// the XP economy is gone, but the REST-GAP RULES still gate the surge state.
     private func restedActive(onDay day: Int) throws -> Bool {
         let config = try loadConfig()
         let w1 = workout(UUID(), start: date(2025, 6, 2, 18))          // Monday
-        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w1)
+        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: w1)
         let snapshot = ProgressionEngine.compute(
             input: input(workouts: [w1], sets: allSets),
             config: config, calendar: madridCalendar(), asOf: date(2025, 6, day, 10))
@@ -459,7 +611,7 @@ struct RestedBonusTests {
         let config = try loadConfig()
         let cal = madridCalendar()
         let w1 = workout(UUID(), start: date(2025, 6, 2, 18))
-        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 3, workout: w1)
+        let allSets = sets(benchID, muscle: .chest, grams: 100_000, reps: 5, count: 8, workout: w1)
         let payload = input(workouts: [w1], sets: allSets)
 
         // Next day: no rest day in between -> inactive.
@@ -536,7 +688,7 @@ struct RestedSurgeTests {
                                   endedAt: surgeDate(2025, 6, 2, 19),
                                   bodyweightGrams: nil, routineID: nil)
             let exercise = UUID()
-            let sets = (0..<4).map { index in
+            let sets = (0..<8).map { index in
                 SetSample(exerciseID: exercise, muscle: .chest, weightGrams: 85_049, reps: 6,
                           isWarmup: false,
                           completedAt: w.startedAt.addingTimeInterval(Double(300 + index * 300)),
@@ -555,7 +707,9 @@ struct RestedSurgeTests {
         #expect(abs(surged.weeklyVolumeLb - expected) <= 1)
         // Strength (best verified e1RM) is volume-independent.
         #expect(surged.strengthScore == plain.strengthScore)
-        #expect(surged.powerLevel > plain.powerLevel)
+        // The opening calibration can round both one-session PL readings to the
+        // same integer, but the underlying work lane must never move backward.
+        #expect(surged.powerLevel >= plain.powerLevel)
     }
 }
 
@@ -582,9 +736,27 @@ private func loadConfigForSurge() throws -> ProgressionConfig {
 @Suite("PowerLevelBreakdown — decomposition")
 struct PowerLevelBreakdownTests {
 
-    /// The two halves reconstruct the PL (within a rounding step), and the streak
-    /// bonus is exactly pl − round(raw/cm) — with no streak (cm = 1) it's zero.
-    @Test("Composition: strength + volume ≈ pl; streak bonus is pl − round(raw/cm)")
+    @Test("Mature Power Level stays strength-led with consistency near one-third")
+    func matureSharesStayInBounds() throws {
+        let config = try loadConfig()
+        let plc = config.powerLevel
+        let ss = 500
+        let fullVolume = Int(Double(ss) * plc.volumeTargetPerStrength)
+        let matureFactor = 1 + plc.maxConsistencyBonus
+        let comp = PowerLevelBreakdown.composition(
+            strengthScore: ss, weeklyVolumeLb: fullVolume,
+            consistencyMultiplier: matureFactor, config: config)
+
+        #expect(comp.strengthShare > comp.consistencyShare)
+        #expect(comp.consistencyShare >= 0.30 && comp.consistencyShare <= 0.35)
+        #expect(comp.strengthShare > 0.60)
+        #expect(comp.volumeShare < 0.10)
+        #expect(abs(comp.strengthShare + comp.volumeShare + comp.consistencyShare - 1) < 1e-9)
+    }
+
+    /// The three true addends reconstruct PL exactly; with no streak the consistency
+    /// row vanishes.
+    @Test("Composition: strength + work + consistency reconstruct PL")
     func compositionReconstructs() throws {
         let config = try loadConfig()
         let plc = config.powerLevel
@@ -592,21 +764,20 @@ struct PowerLevelBreakdownTests {
         let cm = 1.05
 
         func raw(_ ss: Int, _ vol: Int, _ cm: Double) -> Double {
-            (plc.strengthWeight * Double(ss) + plc.volumeWeight * Double(vol).squareRoot()) * cm
+            ProgressionEngine.rawPowerLevel(strengthScoreLb: Double(ss),
+                                            weeklyVolumeLb: Double(vol),
+                                            consistencyFactor: cm,
+                                            config: plc)
         }
 
         let comp = PowerLevelBreakdown.composition(strengthScore: ss, weeklyVolumeLb: vol,
                                                    consistencyMultiplier: cm, config: config)
         let pl = Int(raw(ss, vol, cm).rounded())
-        // round(a) + round(b) is within 1 of round(a + b).
-        #expect(abs((comp.strengthPL + comp.volumePL) - pl) <= 1)
-        // Streak bonus is exactly the definition, and positive while cm > 1.
-        #expect(comp.streakBonusPL == pl - Int((raw(ss, vol, cm) / cm).rounded()))
+        #expect(comp.strengthPL + comp.volumePL + comp.streakBonusPL == pl)
         #expect(comp.streakBonusPL > 0)
-        // Shares split the base and sum to 1.
-        #expect(abs(comp.strengthShare + comp.volumeShare - 1) < 1e-9)
+        #expect(abs(comp.strengthShare + comp.volumeShare + comp.consistencyShare - 1) < 1e-9)
 
-        // No streak (cm = 1): raw/cm == raw, so the bonus vanishes.
+        // No streak (cm = 1): the bonus vanishes.
         let flat = PowerLevelBreakdown.composition(strengthScore: ss, weeklyVolumeLb: vol,
                                                    consistencyMultiplier: 1.0, config: config)
         #expect(flat.streakBonusPL == 0)
@@ -620,8 +791,8 @@ struct PowerLevelBreakdownTests {
         let cal = madridCalendar()
         let wA = workout(UUID(), start: date(2025, 6, 2, 18))
         let wB = workout(UUID(), start: date(2025, 6, 4, 18))
-        let allSets = sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 4, workout: wA)
-            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 6, workout: wB)
+        let allSets = sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 8, workout: wA)
+            + sets(rowID, muscle: .back, grams: 97_198, reps: 5, count: 8, workout: wB)
         let snapshot = ProgressionEngine.compute(
             input: input(workouts: [wA, wB], sets: allSets),
             config: config, calendar: cal, asOf: date(2025, 6, 5, 20))
@@ -632,7 +803,7 @@ struct PowerLevelBreakdownTests {
             strengthScore: snapshot.strengthScore, weeklyVolumeLb: snapshot.weeklyVolumeLb,
             consistencyMultiplier: snapshot.consistencyMultiplier,
             openingRamp: snapshot.openingRamp, config: config)
-        #expect(abs((comp.strengthPL + comp.volumePL) - snapshot.powerLevel) <= 3)
+        #expect(comp.strengthPL + comp.volumePL + comp.streakBonusPL == snapshot.powerLevel)
         #expect(comp.strengthPL > 0 && comp.volumePL > 0)
     }
 
@@ -652,7 +823,10 @@ struct PowerLevelBreakdownTests {
         #expect(attr.fromDate == from.date && attr.toDate == to.date)
 
         func raw(_ ss: Int, _ vol: Int, _ cm: Double) -> Double {
-            (plc.strengthWeight * Double(ss) + plc.volumeWeight * Double(vol).squareRoot()) * cm
+            ProgressionEngine.rawPowerLevel(strengthScoreLb: Double(ss),
+                                            weeklyVolumeLb: Double(vol),
+                                            consistencyFactor: cm,
+                                            config: plc)
         }
         let expected = Int(raw(520, 2600, 1.10).rounded()) - Int(raw(400, 2000, 1.0).rounded())
         #expect(attr.deltaPL == expected)
@@ -704,12 +878,11 @@ struct PowerLevelBreakdownTests {
     }
 }
 
-// MARK: - Rival (Emperor Vexeth) — surge state machine, absence freeze, winnability
+// MARK: - Rival (Emperor Vexeth) — surge state machine, independent curve, absence freeze
 
 /// A consistently-improving trainer: two qualifying days a week (Mon bench, Thu row),
-/// weights creeping up ~2 kg/week — a steady, sub-350/wk climb that a naive 350/wk
-/// Vexeth would out-run forever. Used to prove the pace-aware clamp keeps the race
-/// winnable (the gap can't diverge).
+/// weights creeping up ~2 kg/week. Used to prove Vexeth's result depends only on his
+/// configured curve and active-week clock, not on that changing user trajectory.
 private func progressiveHistory(weeks: Int) -> ([WorkoutSample], [SetSample]) {
     let benchEx = UUID(), rowEx = UUID()
     var workouts: [WorkoutSample] = []
@@ -721,8 +894,8 @@ private func progressiveHistory(weeks: Int) -> ([WorkoutSample], [SetSample]) {
         let wMon = workout(UUID(), start: monday)
         let wThu = workout(UUID(), start: thursday)
         workouts += [wMon, wThu]
-        allSets += sets(benchEx, muscle: .chest, grams: 80_000 + w * 2_000, reps: 5, count: 4, workout: wMon)
-        allSets += sets(rowEx, muscle: .back, grams: 90_000 + w * 2_000, reps: 5, count: 4, workout: wThu)
+        allSets += sets(benchEx, muscle: .chest, grams: 80_000 + w * 2_000, reps: 5, count: 8, workout: wMon)
+        allSets += sets(rowEx, muscle: .back, grams: 90_000 + w * 2_000, reps: 5, count: 8, workout: wThu)
     }
     return (workouts, allSets)
 }
@@ -748,7 +921,7 @@ struct RivalTests {
         // Immediately after the reveal his effective PL is the surge base (0 active
         // weeks). Stepping again on the SAME user PL must NOT beat him.
         let justAfter = ProgressionEngine.rivalEffectivePL(
-            base: toForm3.formBasePL, weeklyGrowth: 300, weeks: 0)
+            base: toForm3.formBasePL, weeklyGrowthRate: 0.005, weeks: 0)
         let held = ProgressionEngine.rivalFormStep(
             currentForm: 3, currentBasePL: toForm3.formBasePL, effectivePL: justAfter,
             userPL: userPL, surgeFactor: surge)
@@ -805,8 +978,10 @@ struct RivalTests {
         #expect(activeAll > active)
 
         // The frozen week costs the user nothing in Vexeth PL.
-        let plFrozen = ProgressionEngine.rivalEffectivePL(base: 3_000, weeklyGrowth: 350, weeks: active)
-        let plAll = ProgressionEngine.rivalEffectivePL(base: 3_000, weeklyGrowth: 350, weeks: activeAll)
+        let plFrozen = ProgressionEngine.rivalEffectivePL(
+            base: 3_000, weeklyGrowthRate: 0.005, weeks: active)
+        let plAll = ProgressionEngine.rivalEffectivePL(
+            base: 3_000, weeklyGrowthRate: 0.005, weeks: activeAll)
         #expect(plFrozen < plAll)
     }
 
@@ -836,50 +1011,59 @@ struct RivalTests {
         #expect(wholeWeek == 0)
     }
 
-    // (2) WINNABLE — his growth never outruns a consistently-improving user.
-    @Test("Adaptive growth stays strictly under the user's pace (gap can't diverge)")
-    func adaptiveGrowthIsWinnable() {
-        let floor = 50
-        for pace in [40, 100, 200, 300, 500, 1_200] {
-            let g = ProgressionEngine.rivalAdaptiveGrowth(
-                configGrowth: 350, trailingWeeklyPace: pace, floor: floor, hasTrend: true)
-            #expect(g < pace)                        // the gap shrinks every week
-            #expect(g <= 350)                        // never above the script
-        }
-        // A flat trainer (pace 0, but training) freezes him — nothing to respond to.
-        #expect(ProgressionEngine.rivalAdaptiveGrowth(
-            configGrowth: 350, trailingWeeklyPace: 0, floor: floor, hasTrend: true) == 0)
-        // A brand-new user with no trend meets the scripted opening menace.
-        #expect(ProgressionEngine.rivalAdaptiveGrowth(
-            configGrowth: 350, trailingWeeklyPace: 0, floor: floor, hasTrend: false) == 350)
+    @Test("Independent growth follows one predetermined compound curve")
+    func independentGrowthIsPredetermined() {
+        let base = 3_000
+        let rate = 0.005
+        let week10 = ProgressionEngine.rivalEffectivePL(
+            base: base, weeklyGrowthRate: rate, weeks: 10)
+        let week20 = ProgressionEngine.rivalEffectivePL(
+            base: base, weeklyGrowthRate: rate, weeks: 20)
+        #expect(week10 == Int((Double(base) * pow(1.005, 10)).rounded(.down)))
+        #expect(week20 == Int((Double(base) * pow(1.005, 20)).rounded(.down)))
+        #expect(week20 > week10)
     }
 
-    // (2) end-to-end: a consistent sub-350/wk climber's gap does not diverge over time.
-    @Test("A consistent sub-350/wk user's gap does not diverge over time")
-    func consistentUserGapDoesNotDiverge() throws {
+    @Test("First rebirth waits for the complete Gold set and returns 25 percent higher")
+    func rebirthGoldGate() {
+        let required: Set<String> = ["scanner_breaker", "power_to_weight", "rival_slayer"]
+        #expect(!ProgressionEngine.rivalRebirthIsEligible(
+            awaiting: false, requiredGoldKeys: required, earnedKeys: required))
+        #expect(!ProgressionEngine.rivalRebirthIsEligible(
+            awaiting: true, requiredGoldKeys: required,
+            earnedKeys: ["scanner_breaker", "rival_slayer"]))
+        #expect(ProgressionEngine.rivalRebirthIsEligible(
+            awaiting: true, requiredGoldKeys: required, earnedKeys: required))
+        #expect(ProgressionEngine.rivalRebirthStartPL(userPL: 11_500, factor: 1.25)
+                == 14_400)
+    }
+
+    @Test("Snapshot rival uses the fixed curve regardless of user PL movement")
+    func snapshotRivalUsesFixedCurve() throws {
         let config = try loadConfig()
         let cal = madridCalendar()
         let (workouts, allSets) = progressiveHistory(weeks: 30)
         let payload = input(workouts: workouts, sets: allSets)
 
-        func sample(atWeek w: Int) -> (gap: Int, rivalPL: Int, userPL: Int, activeWeeks: Double) {
+        func sample(atWeek w: Int) -> (rivalPL: Int, userPL: Int, activeWeeks: Double) {
             let asOf = date(2025, 6, 2, 20).addingTimeInterval(Double(w) * 7 * 86_400)
             let snap = ProgressionEngine.compute(input: payload, config: config, calendar: cal, asOf: asOf)
             let active = ProgressionEngine.rivalEffectiveWeeks(
                 qualifyingDayStarts: snap.qualifyingDayStarts, clockStart: date(2025, 6, 2),
                 asOf: asOf, calendar: cal, proRateCurrentWeek: false)
-            return (snap.rivalPL - snap.powerLevel, snap.rivalPL, snap.powerLevel, active)
+            return (snap.rivalPL, snap.powerLevel, active)
         }
 
         let early = sample(atWeek: 10)
         let late = sample(atWeek: 28)
-        // The user is genuinely climbing at a sub-350/wk pace.
         #expect(late.userPL > early.userPL)
-        let observedPace = (late.userPL - early.userPL) / 18
-        #expect(observedPace > 0 && observedPace < 350)
-        // Non-divergence: the gap at week 28 is no larger than at week 10.
-        #expect(late.gap <= early.gap)
-        // The clamp is doing the work — Vexeth is well under the naive 350/wk script.
-        #expect(late.rivalPL < 3_000 + 350 * Int(late.activeWeeks))
+        #expect(early.rivalPL == ProgressionEngine.rivalEffectivePL(
+            base: config.rivalValues.minStartPL,
+            weeklyGrowthRate: config.rivalValues.weeklyGrowthRate,
+            weeks: early.activeWeeks))
+        #expect(late.rivalPL == ProgressionEngine.rivalEffectivePL(
+            base: config.rivalValues.minStartPL,
+            weeklyGrowthRate: config.rivalValues.weeklyGrowthRate,
+            weeks: late.activeWeeks))
     }
 }

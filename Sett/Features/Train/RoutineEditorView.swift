@@ -398,6 +398,7 @@ struct RoutineEditorView: View {
                 HStack(spacing: 11) {
                     CharacterAvatarView(character: displayedPatron,
                                         tier: services.progression.userFormTier,
+                                        formTier: services.progression.patronFormTier(for: displayedPatron),
                                         size: 42)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(followsActivePatron ? "Follow Power selection"

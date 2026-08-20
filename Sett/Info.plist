@@ -35,6 +35,8 @@
 	<string>1</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>sett tags workouts with the gym you're at and finds Time Chambers nearby.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>sett reads your sleep duration from Apple Health to power recovery insights and badges.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UILaunchScreen</key>

@@ -266,7 +266,10 @@ public enum DemoData {
         completedGoal.needsPush = false
         context.insert(completedGoal)
 
-        let activeFrequency = Goal(kind: .frequency, targetValue: 3,
+        // Keep one genuinely active target after reconciliation. The demo split logs
+        // up to four days in the current ISO week, so a target of three was being
+        // auto-completed before the seeded UI could demonstrate an in-flight goal.
+        let activeFrequency = Goal(kind: .frequency, targetValue: 5,
                                    startDate: cal.date(byAdding: .day, value: -28, to: today) ?? today)
         activeFrequency.needsPush = false
         context.insert(activeFrequency)
@@ -369,7 +372,7 @@ public enum DemoData {
     2.5 lb jumps. Leave squats and pulls loaded — only the stalled lift needs the reset.
 
     ## Goal Check
-    Frequency goal: 3/3 training days hit — on pace. The PR target on Flat Bench Press sits \
+    Frequency goal: 3/5 training days hit — still in flight. The PR target on Flat Bench Press sits \
     about 5% away; the deload week is the fastest route to it.
     """
 

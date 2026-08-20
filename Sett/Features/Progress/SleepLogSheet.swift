@@ -3,7 +3,7 @@ import SwiftData
 import SettCore
 
 /// Manual lab reading: last night's sleep, logged by hand — the no-ring path.
-/// Writes the same SleepDay rows the Oura sync will own later, so the engine,
+/// Writes the same SleepDay rows Apple Health imports, so the engine,
 /// the Sleep × Lifts chart, and Luma's recovery badges make no distinction
 /// between a synced night and an honest hand-logged one.
 struct SleepLogSheet: View {
@@ -16,7 +16,7 @@ struct SleepLogSheet: View {
     @State private var nightOffset = 0
     /// Slept time in seconds — 15-minute steps, defaults to 7 h 30 m.
     @State private var sleepSeconds = 27_000
-    /// Self-scored rest quality 0–100 (Oura's scale, so synced and manual
+    /// Self-scored rest quality 0–100, so synced and manual
     /// nights share one axis on the Sleep × Lifts chart).
     @State private var restedScore = 75
 

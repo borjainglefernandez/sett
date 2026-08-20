@@ -299,6 +299,7 @@ struct WorkoutDetailView: View {
         HStack(spacing: 10) {
             CharacterAvatarView(character: workout.patron,
                                 tier: services.progression.userFormTier,
+                                formTier: services.progression.patronFormTier(for: workout.patron),
                                 size: 38)
             VStack(alignment: .leading, spacing: 2) {
                 Eyebrow("PATRON USED")

@@ -1,11 +1,14 @@
 import SwiftUI
 import Charts
+import SwiftData
 import SettCore
 
-/// Card 4 — Sleep × Lifts (Oura): scatter of last night's sleep score against
+/// Card 4 — Sleep × Lifts: scatter of last night's sleep score against
 /// each finished workout's session volume (display unit), with an inline
 /// least-squares fit line. Teaser copy until ten paired points exist.
 struct SleepImpactCard: View {
+    @Environment(AppServices.self) private var services
+    @Environment(\.modelContext) private var modelContext
     let setSamples: [SetSample]
     let workoutSamples: [WorkoutSample]
     let sleepDays: [SleepDay]
@@ -72,7 +75,7 @@ struct SleepImpactCard: View {
                 if let scrubbed {
                     readout(scrubbed)
                 } else {
-                    logButton
+                    sleepActions
                 }
             }
             if points.count >= 10 {
@@ -87,6 +90,34 @@ struct SleepImpactCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .settCard()
         .sheet(isPresented: $isLoggingSleep) { SleepLogSheet() }
+    }
+
+    /// Hand-log a night — same capsule voice as ChamberSheet's chrome.
+    private var sleepActions: some View {
+        HStack(spacing: 7) {
+            if !services.healthSleep.isConnected {
+                Button {
+                    Task { @MainActor in
+                        await services.healthSleep.requestAccessAndSync()
+                        services.progression.recompute(context: modelContext)
+                    }
+                } label: {
+                    Text("HEALTH")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .kerning(0.8)
+                        .foregroundStyle(SettColor.positive)
+                        .frame(minWidth: 54, minHeight: 28)
+                        .background {
+                            Capsule().strokeBorder(SettColor.positive.opacity(0.45), lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+                .disabled(!services.healthSleep.isAvailable
+                          || services.healthSleep.status == .syncing)
+                .accessibilityLabel("Connect Apple Health sleep")
+            }
+            logButton
+        }
     }
 
     /// Hand-log a night — same capsule voice as ChamberSheet's chrome.
@@ -131,7 +162,7 @@ struct SleepImpactCard: View {
     private func teaser(pairedCount: Int) -> some View {
         // No ring required: the LOG button writes the same nights a sync would.
         Text(sleepDays.isEmpty
-             ? "Log last night by hand — or connect Oura later — to see how sleep moves your lifts."
+             ? "Connect Apple Health to count automatic recovery nights. Log a sleep score by hand to build this correlation chart."
              : "\(pairedCount) of 10 paired nights logged — the correlation chart unlocks at 10.")
             .font(.subheadline)
             .foregroundStyle(SettColor.ash)

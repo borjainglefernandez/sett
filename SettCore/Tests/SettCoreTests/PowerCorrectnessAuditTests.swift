@@ -21,7 +21,7 @@ private func auditWorkout(_ id: UUID = UUID(), start: Date, minutes: Int = 60,
 }
 
 private func auditSets(exerciseID: UUID, workout: WorkoutSample,
-                       grams: Int = 100_000, reps: Int = 5, count: Int = 3) -> [SetSample] {
+                       grams: Int = 100_000, reps: Int = 5, count: Int = 8) -> [SetSample] {
     (0..<count).map { index in
         SetSample(exerciseID: exerciseID, muscle: .chest,
                   weightGrams: grams, reps: reps, isWarmup: false,
@@ -112,21 +112,31 @@ struct PersistenceSafetyAuditTests {
 
 @Suite("Power correctness audit — time and ordering")
 struct TimeAndOrderingAuditTests {
-    @Test("Paused time is removed from workout qualification")
+    @Test("Qualification requires 25 active minutes and 8 valid working sets")
     func activeDurationQualification() throws {
         let config = try ProgressionConfig.load()
         let exercise = UUID()
         let start = auditDate(2026, 7, 20, 18)
-        let paused = auditWorkout(start: start, minutes: 60, pausedSeconds: 55 * 60)
-        let active = auditWorkout(start: start, minutes: 60, pausedSeconds: 0)
+        let short = auditWorkout(start: start, minutes: 24)
+        let underfilled = auditWorkout(start: start, minutes: 25)
+        let exact = auditWorkout(start: start, minutes: 25)
+        let paused = auditWorkout(start: start, minutes: 60, pausedSeconds: 36 * 60)
+        let shortSnapshot = ProgressionEngine.compute(
+            input: auditInput(workouts: [short], sets: auditSets(exerciseID: exercise, workout: short)),
+            config: config, calendar: auditCalendar(), asOf: start.addingTimeInterval(4_000))
+        let underfilledSnapshot = ProgressionEngine.compute(
+            input: auditInput(workouts: [underfilled], sets: auditSets(exerciseID: exercise, workout: underfilled, count: 7)),
+            config: config, calendar: auditCalendar(), asOf: start.addingTimeInterval(4_000))
+        let exactSnapshot = ProgressionEngine.compute(
+            input: auditInput(workouts: [exact], sets: auditSets(exerciseID: exercise, workout: exact)),
+            config: config, calendar: auditCalendar(), asOf: start.addingTimeInterval(4_000))
         let pausedSnapshot = ProgressionEngine.compute(
             input: auditInput(workouts: [paused], sets: auditSets(exerciseID: exercise, workout: paused)),
             config: config, calendar: auditCalendar(), asOf: start.addingTimeInterval(4_000))
-        let activeSnapshot = ProgressionEngine.compute(
-            input: auditInput(workouts: [active], sets: auditSets(exerciseID: exercise, workout: active)),
-            config: config, calendar: auditCalendar(), asOf: start.addingTimeInterval(4_000))
+        #expect(shortSnapshot.powerLevel == 0)
+        #expect(underfilledSnapshot.powerLevel == 0)
+        #expect(exactSnapshot.powerLevel > 0)
         #expect(pausedSnapshot.powerLevel == 0)
-        #expect(activeSnapshot.powerLevel > 0)
     }
 
     @Test("Rested Surge disarms after the first qualifying session that day")
@@ -262,7 +272,7 @@ struct GoalEvidenceAuditTests {
 
 @Suite("Power correctness audit — config and rival history")
 struct ConfigAndRivalAuditTests {
-    @Test("Configured e1RM cap/divisor and rival pace factor affect engine math")
+    @Test("Configured e1RM cap/divisor and independent rival rate affect engine math")
     func configIsLive() throws {
         let baseline = try ProgressionConfig.load()
         var json = baseline.raw
@@ -271,7 +281,7 @@ struct ConfigAndRivalAuditTests {
         e1rm["divisor"] = 10
         json["e1rm"] = e1rm
         var rival = json["rival"] as! [String: Any]
-        rival["paceFactor"] = 0.5
+        rival["weeklyGrowthRate"] = 0.01
         json["rival"] = rival
         let custom = try ProgressionConfig(json: json)
 
@@ -284,10 +294,9 @@ struct ConfigAndRivalAuditTests {
             input: auditInput(workouts: [workout], sets: samples), config: custom,
             calendar: auditCalendar(), asOf: auditDate(2026, 7, 20, 20))
         #expect(configured.strengthScore < standard.strengthScore)
-        #expect(ProgressionEngine.rivalAdaptiveGrowth(
-            configGrowth: custom.rivalValues.weeklyGrowth, trailingWeeklyPace: 200,
-            floor: custom.rivalValues.growthFloor, hasTrend: true,
-            paceFactor: custom.rivalValues.paceFactor) == 100)
+        let rivalAtTen = ProgressionEngine.rivalEffectivePL(
+            base: 3_000, weeklyGrowthRate: custom.rivalValues.weeklyGrowthRate, weeks: 10)
+        #expect(rivalAtTen == Int((Double(3_000) * pow(1.01, 10)).rounded(.down)))
     }
 
     @Test("Provisional tonnage never enters the career prestige counter")
@@ -407,8 +416,8 @@ struct IndexedEngineEquivalenceTests {
         let values = config.powerLevel
         let strengthStart = calendar.date(byAdding: .day, value: -values.strengthWindowDays,
                                           to: moment) ?? moment
-        var strength = 0.0
-        for bucket in ProgressionEngine.strengthBuckets {
+        var maximums = Array(repeating: 0, count: ProgressionEngine.strengthBuckets.count)
+        for (index, bucket) in ProgressionEngine.strengthBuckets.enumerated() {
             let best = analysis.effectiveSets.reduce(into: 0) { value, record in
                 guard bucket.contains(record.sample.muscle),
                       record.sample.completedAt > strengthStart,
@@ -416,8 +425,15 @@ struct IndexedEngineEquivalenceTests {
                       let verifiedAt = record.verifiedAt, verifiedAt <= moment else { return }
                 value = max(value, record.e1RMGrams)
             }
-            strength += Units.pounds(fromGrams: best)
+            maximums[index] = best
         }
+        let strength = ProgressionEngine.normalizedStrengthScoreLb(
+            maximumsGrams: maximums,
+            trackedMuscleGroups: analysis.trackedMuscleGroups,
+            muscleUntrackedSince: analysis.muscleUntrackedSince,
+            at: moment,
+            graceDays: values.strengthDisableGraceDays,
+            calendar: calendar)
         let volumeStart = calendar.date(byAdding: .day, value: -values.volumeWindowDays,
                                         to: moment) ?? moment
         let tonnage = analysis.effectiveSets.reduce(into: 0.0) { value, record in
@@ -425,7 +441,9 @@ struct IndexedEngineEquivalenceTests {
                   record.sample.completedAt <= moment,
                   let verifiedAt = record.verifiedAt, verifiedAt <= moment else { return }
             let surge = record.sample.isRestedSurge ? values.restedSurgeMultiplier : 1
-            value += Double(record.sample.weightGrams * record.sample.reps) * surge
+            let creditedReps = ProgressionEngine.powerVolumeRepCredit(
+                record.sample.reps, effectiveSet: config.effectiveSet)
+            value += Double(record.sample.weightGrams) * creditedReps * surge
         }
         let weeks = Double(values.volumeWindowDays) / 7
         let weeklyVolume = weeks > 0
@@ -433,19 +451,20 @@ struct IndexedEngineEquivalenceTests {
         let dates = analysis.sessions.filter {
             $0.isFirstQualifyingOfDay && $0.workout.startedAt <= moment
         }.map(\.workout.startedAt)
-        let streak = StreakEngine.streakWeeks(
-            workoutDates: dates, minDaysPerWeek: values.streakMinDaysPerWeek,
-            calendar: calendar, asOf: moment)
-        let multiplier = 1 + values.consistencyPerWeek
-            * Double(min(streak, values.consistencyMaxWeeks))
+        let streak = StreakEngine.streakState(
+            workoutDates: dates, weeklyTarget: values.streakMinDaysPerWeek,
+            calendar: calendar, asOf: moment).weeks
+        let multiplier = ProgressionEngine.consistencyFactor(streakWeeks: streak,
+                                                             config: values)
         // The indexed path scales PL in over the first N qualifying DAYS; this
         // independent reference has to model the same ramp or the two diverge.
         let distinctDays = Set(dates.map { calendar.dateKey(for: $0) }).count
         let ramp = values.openingRampDays > 0
             ? min(1.0, Double(distinctDays) / Double(values.openingRampDays))
             : 1.0
-        let raw = (values.strengthWeight * strength
-                   + values.volumeWeight * weeklyVolume.squareRoot()) * multiplier * ramp
+        let raw = ProgressionEngine.rawPowerLevel(
+            strengthScoreLb: strength, weeklyVolumeLb: weeklyVolume,
+            consistencyFactor: multiplier, config: values) * ramp
         return ProgressionEngine.PLBreakdown(
             pl: dates.isEmpty ? 0 : Int(raw.rounded()), ssLb: strength,
             wvlLb: weeklyVolume, cm: multiplier, streak: streak, openingRamp: ramp)

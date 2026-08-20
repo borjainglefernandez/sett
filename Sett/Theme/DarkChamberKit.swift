@@ -1019,7 +1019,8 @@ public struct AnimatedKiGauge: View {
 // MARK: - (15) Form emblem + LevelUpBanner — the persistent ascension beat
 
 /// Commissioned emblem for the user's current Form. The named ladder owns five
-/// assets; every endless-ladder Zenith rank (II, III, …) keeps the Zenith mark.
+/// assets; endless Zenith ranks share one core mark and replace its detachable
+/// crown marker with one prong per rank.
 public struct FormEmblemView: View {
     public let form: UserForm
     public let size: CGFloat
@@ -1030,12 +1031,19 @@ public struct FormEmblemView: View {
     }
 
     public var body: some View {
-        Image(assetName)
-            .resizable()
-            .interpolation(.high)
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityLabel("\(form.title) form emblem")
+        ZStack {
+            Image(assetName)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+
+            if form.index >= 4 {
+                ZenithRankProngs(rank: max(1, form.index - 3))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(form.title) form emblem")
     }
 
     private var assetName: String {
@@ -1046,6 +1054,50 @@ public struct FormEmblemView: View {
         case 3: "Form_radiant"
         default: "Form_zenith"
         }
+    }
+}
+
+/// Replaces the single baked Zenith crown marker with a deterministic rank count.
+/// The repeated marker is cropped from the commissioned badge itself; the same
+/// composition is mirrored by `tools/build_zenith_variants.py` for document exports.
+private struct ZenithRankProngs: View {
+    let rank: Int
+
+    private let background = Color(red: 10.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let count = max(1, rank)
+            let maxSpan = width * 0.50
+            let gapRatio: CGFloat = 0.36
+            let naturalMarkerWidth = width * (154.0 / 1_254.0)
+            let maxMarkerWidth = maxSpan / (CGFloat(count) + gapRatio * CGFloat(max(0, count - 1)))
+            let markerWidth = min(naturalMarkerWidth, maxMarkerWidth)
+            let markerHeight = markerWidth * (251.0 / 154.0)
+            let gap = markerWidth * gapRatio
+
+            ZStack(alignment: .top) {
+                // The source badge intentionally leaves this band empty except
+                // for its replaceable Zenith-I marker.
+                background
+                    .frame(width: width, height: height * 0.205)
+
+                HStack(spacing: gap) {
+                    ForEach(0 ..< count, id: \.self) { _ in
+                        Image("Form_zenith_prong")
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(width: markerWidth, height: markerHeight)
+                    }
+                }
+                .frame(width: width, height: height * 0.205, alignment: .bottom)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

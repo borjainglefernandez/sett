@@ -8,6 +8,11 @@ public struct ProgressionConfig {
     // Typed sub-configs the engines use on hot paths.
     public struct EffectiveSet: Sendable {
         public let minReps: Int, maxReps: Int
+        /// PL volume gives ordinary sets full credit through this many reps, then
+        /// tapers the remaining accepted reps. This keeps high-rep/calisthenics sets
+        /// valid without making a 100-rep set a linear Power-Level exploit.
+        public let fullVolumeReps: Int
+        public let overflowVolumeRepFactor: Double
         public let minFractionOfBestE1RM: Double
         public let maxSetsPerExercisePerWorkout: Int, maxSetsPerWorkout: Int
     }
@@ -16,12 +21,13 @@ public struct ProgressionConfig {
     }
     public struct E1RM: Sendable { public let repCap: Int, divisor: Int }
     public struct Rival: Sendable {
-        public let weeklyGrowth: Int
+        /// Independent compound growth for each active training week. Vexeth never
+        /// copies the user's recent PL pace; skipped weeks still freeze his clock.
+        public let weeklyGrowthRate: Double
         public let forms: Int
         public let surgeFactor: Double
-        public let growthFloor: Int
-        /// Fraction of the user's measured weekly pace Vexeth is allowed to match.
-        public let paceFactor: Double
+        /// Factor used when a completed cycle is allowed to rebirth.
+        public let rebirthFactorOfCurrentPL: Double
         /// Vexeth's opening base is seeded RELATIVE to the user, not from a constant:
         /// `max(minStartPL, startFactorOfOpeningPL × PL)` once the user has logged
         /// `seedAfterQualifyingDays` distinct qualifying days. A fixed 3,000 sat below
@@ -38,9 +44,24 @@ public struct ProgressionConfig {
     }
     public struct PowerLevel: Sendable {
         public let strengthWindowDays: Int, volumeWindowDays: Int
-        public let strengthWeight: Double, volumeWeight: Double
-        public let consistencyPerWeek: Double
-        public let consistencyMaxWeeks: Int, streakMinDaysPerWeek: Int
+        /// A removed strength region remains in the normalization denominator for
+        /// this long. Matching the strength window prevents toggling a weak region
+        /// off from producing an instant PL spike while its recent evidence expires.
+        public let strengthDisableGraceDays: Int
+        /// Strength is the core scale. Recent work and consistency add bounded
+        /// fractions of this core instead of multiplying one another.
+        public let strengthWeight: Double
+        /// Weekly productive volume reaches full readiness at approximately this
+        /// multiple of Strength Score. This keeps the lane relative to the lifter.
+        public let volumeTargetPerStrength: Double
+        /// Maximum fractions of the strength core added by recent work and
+        /// consistency. Defaults 0.15 / 0.50 yield a mature 60.6 / 9.1 / 30.3 split.
+        public let maxVolumeBonus: Double
+        public let maxConsistencyBonus: Double
+        /// Every streak week counts, but the remaining consistency allowance halves
+        /// over this many qualifying weeks. There is no hard week cutoff.
+        public let consistencyHalfLifeWeeks: Double
+        public let streakMinDaysPerWeek: Int
         /// Volume weight for sets logged in a rested-surge workout (first qualifying
         /// session after a full rest day) — the WoW-style rested bonus, made real.
         public let restedSurgeMultiplier: Double
@@ -58,12 +79,26 @@ public struct ProgressionConfig {
         public let character: CharacterKey
         public let params: [String: Int]
     }
+    public struct BadgeAttention: Sendable, Hashable, Identifiable {
+        public let key: String
+        public let name: String
+        public let status: String
+        public let eta: String
+        public let problem: String
+        public let proposedFix: String
+
+        public var id: String { key }
+    }
 
     public let effectiveSet: EffectiveSet
     public let qualifyingWorkout: QualifyingWorkout
     public let e1rm: E1RM
     public let powerLevel: PowerLevel
     public let badges: [BadgeDef]
+    /// Staged catalog entries that remain intentionally non-earnable. The app
+    /// surfaces these in Badge Lab with the blocker and proposed replacement rather
+    /// than silently showing a trophy whose evaluator cannot honor its contract.
+    public let badgeAttention: [BadgeAttention]
     public let rivalValues: Rival
     /// Raw compatibility view retained for app call sites while they migrate to the
     /// typed values above.
@@ -86,15 +121,18 @@ public struct ProgressionConfig {
         let es = json["effectiveSet"] as? [String: Any] ?? [:]
         self.effectiveSet = EffectiveSet(
             minReps: es["minReps"] as? Int ?? 1,
-            maxReps: es["maxReps"] as? Int ?? 30,
+            maxReps: es["maxReps"] as? Int ?? 100,
+            fullVolumeReps: max(1, es["fullVolumeReps"] as? Int ?? 30),
+            overflowVolumeRepFactor: min(1, max(0,
+                es["overflowVolumeRepFactor"] as? Double ?? 0.25)),
             minFractionOfBestE1RM: es["minFractionOfBestE1RM"] as? Double ?? 0.4,
             maxSetsPerExercisePerWorkout: es["maxSetsPerExercisePerWorkout"] as? Int ?? 6,
             maxSetsPerWorkout: es["maxSetsPerWorkout"] as? Int ?? 30
         )
         let qw = json["qualifyingWorkout"] as? [String: Any] ?? [:]
         self.qualifyingWorkout = QualifyingWorkout(
-            minEffectiveSets: qw["minEffectiveSets"] as? Int ?? 3,
-            minDurationMinutes: qw["minDurationMinutes"] as? Int ?? 10
+            minEffectiveSets: qw["minEffectiveSets"] as? Int ?? 8,
+            minDurationMinutes: qw["minDurationMinutes"] as? Int ?? 25
         )
         let e1 = json["e1rm"] as? [String: Any] ?? [:]
         self.e1rm = E1RM(repCap: max(0, e1["repCap"] as? Int ?? 12),
@@ -104,10 +142,15 @@ public struct ProgressionConfig {
         self.powerLevel = PowerLevel(
             strengthWindowDays: pl["strengthWindowDays"] as? Int ?? 90,
             volumeWindowDays: pl["volumeWindowDays"] as? Int ?? 28,
+            strengthDisableGraceDays: max(0, pl["strengthDisableGraceDays"] as? Int ?? 90),
             strengthWeight: pl["strengthWeight"] as? Double ?? 4.0,
-            volumeWeight: pl["volumeWeight"] as? Double ?? 8.0,
-            consistencyPerWeek: pl["consistencyPerWeek"] as? Double ?? 0.025,
-            consistencyMaxWeeks: pl["consistencyMaxWeeks"] as? Int ?? 20,
+            volumeTargetPerStrength: max(0.000_001,
+                pl["volumeTargetPerStrength"] as? Double ?? 6.0),
+            maxVolumeBonus: max(0, pl["maxVolumeBonus"] as? Double ?? 0.15),
+            maxConsistencyBonus: max(0,
+                pl["maxConsistencyBonus"] as? Double ?? 0.50),
+            consistencyHalfLifeWeeks: max(0.000_001,
+                pl["consistencyHalfLifeWeeks"] as? Double ?? 12.0),
             streakMinDaysPerWeek: pl["streakMinDaysPerWeek"] as? Int ?? 2,
             restedSurgeMultiplier: pl["restedSurgeMultiplier"] as? Double ?? 1.25,
             openingRampDays: max(0, pl["openingRampDays"] as? Int ?? 12)
@@ -127,14 +170,33 @@ public struct ProgressionConfig {
             }
         }
         self.badges = defs.sorted { $0.key < $1.key }
+
+        var attention: [BadgeAttention] = []
+        if let attentionJSON = json["badgeAttention"] as? [String: [String: Any]] {
+            for (key, body) in attentionJSON {
+                attention.append(BadgeAttention(
+                    key: key,
+                    name: body["name"] as? String ?? key,
+                    status: body["status"] as? String ?? "NEEDS ATTENTION",
+                    eta: body["eta"] as? String ?? "conditional",
+                    problem: body["problem"] as? String ?? "Contract requires review.",
+                    proposedFix: body["proposedFix"] as? String ?? "Audit and retune before promotion."
+                ))
+            }
+        }
+        self.badgeAttention = attention.sorted { lhs, rhs in
+            if lhs.eta != rhs.eta { return lhs.eta.localizedStandardCompare(rhs.eta) == .orderedAscending }
+            return lhs.name < rhs.name
+        }
         let rival = json["rival"] as? [String: Any] ?? [:]
         self.rival = rival
         self.rivalValues = Rival(
-            weeklyGrowth: max(0, rival["weeklyGrowth"] as? Int ?? 350),
+            weeklyGrowthRate: max(0,
+                rival["weeklyGrowthRate"] as? Double ?? 0.005),
             forms: max(1, rival["forms"] as? Int ?? 3),
             surgeFactor: max(1, rival["surgeFactor"] as? Double ?? 1.12),
-            growthFloor: max(0, rival["growthFloor"] as? Int ?? 50),
-            paceFactor: min(0.99, max(0, rival["paceFactor"] as? Double ?? 0.9)),
+            rebirthFactorOfCurrentPL: max(1,
+                rival["rebirthFactorOfCurrentPL"] as? Double ?? 1.25),
             startFactorOfOpeningPL: max(1, rival["startFactorOfOpeningPL"] as? Double ?? 1.35),
             minStartPL: max(0, rival["minStartPL"] as? Int ?? 2_500),
             seedAfterQualifyingDays: max(1, rival["seedAfterQualifyingDays"] as? Int ?? 4),

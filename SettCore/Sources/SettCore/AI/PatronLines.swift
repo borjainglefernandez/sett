@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Cast law: a badge belongs to exactly one patron (see `PatronUnlocks.domains`), so
 /// the line that greets a fresh medallion is spoken in that owning patron's voice and
-/// no one else's — Barok weighs tonnage, Nyra keeps the streak, Torren marks the goal,
+/// no one else's — Barok weighs productive capacity, Nyra keeps the streak, Torren marks the goal,
 /// Luma reads the recovery, Gosi cheers the breadth, Zyn welcomes the comeback, and
 /// Vego (the starter) presides over PRs and ceilings. Lines are terse, in-world, and
 /// never taunt; a patron speaks only inside their own domain.
@@ -23,8 +23,9 @@ public enum PatronLines {
     /// badgeKey → the owning patron's line. Covers the full badge catalog in
     /// `PatronUnlocks.domains`, including keys retired from the live config, so a
     /// historical medallion still speaks. Voices, by domain:
-    ///   vego = PRs & ceilings, barok = tonnage, nyra = streaks, torren = goals,
-    ///   luma = sleep/recovery, gosi = breadth/dawn, zyn = comebacks.
+    ///   vego = PRs & ceilings, barok = productive capacity, nyra = streaks, torren = goals,
+    ///   luma = sleep/recovery, gosi = breadth/dawn, zyn = comebacks,
+    ///   orin = phase discipline and navigation.
     private static let lines: [String: String] = [
         // Vego — the Ember Prince: proud, terse, grudging respect.
         "new_ceiling":       "A new ceiling. I expected nothing less.",
@@ -36,28 +37,47 @@ public enum PatronLines {
         "rival_slayer":      "You drove the Emperor past his second form. He will not forget that. Nor will I.",
         "singularity_witness": "You forced Vexeth to begin again. Few ever have. Savor it — briefly.",
 
-        // Barok — the Mountain: calm, earthbound, weighs everything in tonnage.
-        "heavy_day":         "Your heaviest day yet. The ground felt that one.",
-        "peak_week":         "A week a quarter above your own standard. The mountain moved with you.",
-        "in_the_zone":       "Every muscle inside its band. Full load, nothing wasted. Stone approves.",
-        "atlas_month":       "Your largest month, and not one muscle driven past its ceiling. You carried the sky and kept your footing.",
+        // Barok — the Mountain: calm, earthbound, values useful work and patient capacity.
+        "heavy_day":         "The same stone yielded more today. The ground felt that one.",
+        "twice_struck":      "Every enabled stone, struck twice. The first cycle holds.",
+        "standing_stone":    "Two solid weeks banked. Stone does not hurry. Neither did you.",
+        "peak_week":         "The same tools. Nearly the same sets. Five percent more from each one.",
+        "new_seam":          "Eight balanced cycles. A deeper seam has opened.",
+        "bedrock":           "Sixteen solid weeks. This is no longer effort. It is foundation.",
+        "high_bench":        "A full month raised from the same stone. The higher bench holds.",
+        "in_the_zone":       "Fourteen balanced cycles. Every enabled stone has carried its share.",
+        "the_ascent":        "Thirty solid weeks, one honest step at a time. The ascent is yours.",
+        "atlas_month":       "Your first-year summit is behind you. The same stone now yields more.",
+        "keystone":          "Thirty-six balanced cycles. The arch can bear its own age now.",
+        "atlas_age":         "Eighty solid weeks. You did not move a mountain. You became one.",
         "twenty_ton_day":    "That is real tonnage. The mountain nods.",
         "hundred_grand":     "A hundred thousand pounds moved. The ground remembers every one.",
         "million_pound_club":"A million pounds, carried piece by piece. You have moved a mountain.",
         "ten_million":       "Ten million. There is no weight left that fears you.",
 
         // Nyra Voss — the Tireless Android: precise, keeps the record of your streaks.
-        "ignition":          "First scan logged. The record starts here. I will keep it.",
-        "steady_flame":      "Four weeks held steady. Consistency is not luck. It is engineering.",
+        "ignition":          "One Active Week banked. The record has begun.",
+        "even_burn":         "Three of four weeks stayed active. The burn is even.",
+        "pilot_light":       "Four of five weeks stayed lit. The pilot holds.",
+        "steady_flame":      "Eight Active Weeks banked. Consistency is no longer an accident.",
+        "clockwork":         "Three Rhythm Blocks complete. The cadence now keeps its own time.",
+        "long_vigil":        "Seventeen of twenty weeks answered. The vigil held through imperfection.",
         "chamber_regular":   "Three days a week, four weeks running. The pattern holds.",
-        "chamber_resident":  "Twelve weeks unbroken. You do not visit the chamber. You live here.",
-        "unbroken_year":     "Fifty-two weeks, not one missed. A full orbit of discipline.",
+        "chamber_resident":  "Twenty-four Active Weeks. You do not visit the chamber. You live here.",
+        "undimmed":          "Seven Rhythm Blocks banked. The signal does not dim.",
+        "unbroken_cadence":  "Twenty-eight of thirty-two weeks answered. The pendulum never lost the road.",
+        "kept_year":         "Fifty-two Active Weeks kept. A full year now belongs to the record.",
+        "clockspire_engine": "Fifteen Rhythm Blocks banked. The Engine now keeps your time.",
+        "unbroken_year":     "Seventy-two of eighty-four weeks stayed lit. The flame is now eternal.",
 
         // Torren Vex — the Stern Mentor: goals and adherence, spare with praise.
         "goal_getter":       "You set a mark and met it. That is the whole discipline.",
         "marksman":          "Target called, target hit. No luck in that — only intent.",
+        "bullseye":          "Second call. Exact landing. You did not merely reach the mark; you owned it.",
         "serial_achiever":   "Ten goals closed out. You finish what you start. Rare.",
         "called_shot":       "Five shots called above your own best, across three fronts. That is not hope. That is command.",
+        "raised_bar":        "You raised the standard, then lived there. That is a promise made measurable.",
+        "range_warden":      "Two years on the range. Every enabled front called, three landed clean. You command the distance.",
         "by_the_book":       "Twelve sessions, each on its planned day. By the book. Good.",
         "planners_pride":    "Every planned day, four weeks straight. The plan held because you did.",
 
@@ -66,6 +86,7 @@ public enum PatronLines {
         "deload_discipline": "You backed off on purpose, then came back to full. A deliberate deload is the hardest experiment to run on yourself.",
         "recovery_protocol": "A full week of real sleep, and you still trained. Textbook.",
         "rested_edge":       "Six records, every one off a rested day. That isn't coincidence — that's a controlled result.",
+        "unified_theory":    "Plan, recovery, output, deload, return — thirty-two weeks and the whole model holds. Beautiful.",
         "lab_partner":       "Seven nights of data. Now I can actually read you. Fascinating.",
         "well_rested":       "Rested, then strong. Recovery isn't idle time — it's the experiment working.",
 
@@ -74,15 +95,24 @@ public enum PatronLines {
         "perfect_form":      "Four lifts, and every single one improved. You cleaned the whole plate!",
         "full_arsenal":      "Every muscle inside a week — the whole buffet. That's my kind of appetite.",
         "bottomless":        "Forty lifts, each one properly revisited, nothing skipped. THAT is a full plate. Ha!",
+        "full_spectrum":     "Heavy and high-rep, every enabled group! Same body, every color on the plate.",
+        "master_of_arms":    "Nothing cold, nothing narrow, nothing neglected. Now that is an arsenal!",
         "dawn_patrol":       "Ten sunrises, ten sessions. The early iron tastes best, doesn't it?",
 
         // Zyn — the Hidden-Power Kid: quiet, shy strength, welcomes you back.
         "bounce_back":       "You missed a week… and answered it the next. …that's the part most people skip.",
+        "chain_reaction":    "Every road in your split is rising at once. …yeah. That's the spark.",
         "momentum":          "Five in a row, all forward. …you're rolling now. Don't stop.",
         "second_wind":       "You dipped, then climbed back over your own peak. …the second wind is the real one.",
         "phoenix":           "All the way down — and then past anywhere you'd ever been. …I knew there was more in you.",
+        "unbowed":           "Every low week answered, and the ending rose above the start. …you stayed up.",
         "midnight_oil":      "Ten late nights in the chamber. …the quiet hours are ours.",
         "return_to_form":    "Three sessions after the long dark. …you found your way back.",
         "reforged":          "…you came back. Good.",
+
+        // Orin — the Navigator: calm, exact, reads commitment as a course held.
+        "true_north":        "Every enabled line stayed within sight of its fixed star. Your bearing is true.",
+        "held_course":       "Twenty-four active weeks under one banner. The wake behind you does not bend.",
+        "polaris":           "Dose, working line, and regional strength converge. You have found Polaris.",
     ]
 }

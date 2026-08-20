@@ -139,7 +139,7 @@ struct CasualStillCountsTests {
             workouts.append(WorkoutSample(id: id, title: "Casual", startedAt: start,
                                           endedAt: start.addingTimeInterval(3600),
                                           bodyweightGrams: nil, routineID: nil, isCasual: true))
-            for setIndex in 0..<3 {
+            for setIndex in 0..<8 {
                 allSets.append(setSample(benchID, grams: 100_000, reps: 5,
                                          at: start.addingTimeInterval(Double(300 + setIndex * 300)),
                                          workoutID: id, casual: true))
@@ -152,7 +152,7 @@ struct CasualStillCountsTests {
         workouts.append(WorkoutSample(id: prID, title: "Casual", startedAt: prStart,
                                       endedAt: prStart.addingTimeInterval(3600),
                                       bodyweightGrams: nil, routineID: nil, isCasual: true))
-        for setIndex in 0..<3 {
+        for setIndex in 0..<8 {
             allSets.append(setSample(benchID, grams: 110_000, reps: 5,
                                      at: prStart.addingTimeInterval(Double(300 + setIndex * 300)),
                                      workoutID: prID, casual: true))

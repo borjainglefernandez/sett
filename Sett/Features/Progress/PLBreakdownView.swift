@@ -2,9 +2,8 @@ import SwiftUI
 import SettCore
 
 /// The power level, cracked open. Two reads on the one number the app orbits:
-///   • "What builds it" — the current PL split into its strength and volume halves
-///     (proportional gold bars). Both rows already include the streak multiplier;
-///     the streak line explains that boost without presenting it as a third addend.
+///   • "What builds it" — the current PL split into its three true addends:
+///     strength core, recent-work bonus, and consistency bonus.
 ///   • "What moved it" — over a chosen window, a signed split across the three levers
 ///     that sums exactly to the delta, with the biggest mover called out.
 /// Gold is the power level's hue by law, so the "builds it" bars are gold; the
@@ -71,15 +70,11 @@ struct PLBreakdownView: View {
             if let comp = services.progression.powerLevelComposition {
                 contributorRow(label: "STRENGTH", pl: comp.strengthPL,
                                share: comp.strengthShare, intensity: 1.0)
-                contributorRow(label: "VOLUME", pl: comp.volumePL,
+                contributorRow(label: "RECENT WORK", pl: comp.volumePL,
                                share: comp.volumeShare, intensity: 0.55)
                 if comp.streakBonusPL > 0 {
-                    let cm = comp.consistencyMultiplier.formatted(.number.precision(.fractionLength(2)))
-                    Text("STREAK ×\(cm) · \(comp.streakBonusPL.formatted()) PL INCLUDED ABOVE")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(SettColor.saiyanGold)
-                        .padding(.top, 2)
-                        .accessibilityLabel("Streak multiplier \(cm). Its \(comp.streakBonusPL) power level boost is already included in the strength and volume rows.")
+                    contributorRow(label: "CONSISTENCY", pl: comp.streakBonusPL,
+                                   share: comp.consistencyShare, intensity: 0.78)
                 }
             } else {
                 teaser
@@ -87,8 +82,7 @@ struct PLBreakdownView: View {
         }
     }
 
-    /// One gold proportional bar — strength solid, volume dimmed — labelled with its
-    /// PL (gold) and its share of the strength+volume base (ash).
+    /// One gold proportional bar labelled with its PL and share of the full reading.
     private func contributorRow(label: String, pl: Int, share: Double,
                                 intensity: Double) -> some View {
         HStack(spacing: 10) {
@@ -96,7 +90,7 @@ struct PLBreakdownView: View {
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .kerning(1)
                 .foregroundStyle(SettColor.ash)
-                .frame(width: 68, alignment: .leading)
+                .frame(width: 88, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(SettColor.cardNested)

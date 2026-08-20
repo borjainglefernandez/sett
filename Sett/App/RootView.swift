@@ -20,6 +20,7 @@ struct RootView: View {
     @Environment(WorkoutSessionStore.self) private var session
     @Environment(AppServices.self) private var services
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Query private var characterStates: [SaiyanState]
     @State private var selectedTab: Tab = .home
 
@@ -66,6 +67,13 @@ struct RootView: View {
             }
         }
         .animation(.snappy, value: session.isPresentingWorkout)
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, services.healthSleep.isConnected else { return }
+            Task { @MainActor in
+                await services.healthSleep.syncIfConnected()
+                services.progression.recompute(context: modelContext)
+            }
+        }
         .onAppear {
             #if DEBUG
             switch ProcessInfo.processInfo.environment["SETT_DEBUG_TAB"] {

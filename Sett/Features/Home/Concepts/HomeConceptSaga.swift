@@ -738,6 +738,7 @@ struct HomeConceptSagaView: View {
                 Spacer(minLength: 0)
                 CharacterAvatarView(character: patron,
                                     tier: services.progression.userFormTier,
+                                    formTier: services.progression.patronFormTier(for: patron),
                                     size: 96)
                 Eyebrow("PATRON OF THE DAY", tint: SettColor.ash)
                 Text(patron.displayName)

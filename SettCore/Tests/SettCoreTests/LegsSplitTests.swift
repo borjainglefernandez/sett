@@ -64,7 +64,7 @@ private func snapshot(squatMuscle: Muscle, rdlMuscle: Muscle,
     let wPush = workout(UUID(), start: date(2025, 6, 4, 18))    // Wednesday
     let allSets = sets(squatID, muscle: squatMuscle, grams: 150_000, reps: 5, count: 4, workout: wLegs)
         + sets(rdlID, muscle: rdlMuscle, grams: 120_000, reps: 8, count: 4, workout: wLegs, offset: 4)
-        + sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 4, workout: wPush)
+        + sets(benchID, muscle: .chest, grams: 85_049, reps: 6, count: 8, workout: wPush)
     return ProgressionEngine.compute(input: input(workouts: [wLegs, wPush], sets: allSets),
                                      config: config, calendar: cal, asOf: date(2025, 6, 5, 20))
 }

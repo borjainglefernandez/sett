@@ -1,15 +1,17 @@
 {
-  "version": 3,
+  "version": 8,
   "effectiveSet": {
     "minReps": 1,
-    "maxReps": 30,
+    "maxReps": 100,
+    "fullVolumeReps": 30,
+    "overflowVolumeRepFactor": 0.25,
     "minFractionOfBestE1RM": 0.4,
     "maxSetsPerExercisePerWorkout": 6,
     "maxSetsPerWorkout": 30
   },
   "qualifyingWorkout": {
-    "minEffectiveSets": 3,
-    "minDurationMinutes": 10
+    "minEffectiveSets": 8,
+    "minDurationMinutes": 25
   },
   "e1rm": {
     "repCap": 12,
@@ -22,10 +24,12 @@
   "powerLevel": {
     "strengthWindowDays": 90,
     "volumeWindowDays": 28,
+    "strengthDisableGraceDays": 90,
     "strengthWeight": 4.0,
-    "volumeWeight": 8.0,
-    "consistencyPerWeek": 0.025,
-    "consistencyMaxWeeks": 20,
+    "volumeTargetPerStrength": 6.0,
+    "maxVolumeBonus": 0.15,
+    "maxConsistencyBonus": 0.5,
+    "consistencyHalfLifeWeeks": 12.0,
     "streakMinDaysPerWeek": 2,
     "restedSurgeMultiplier": 1.25,
     "openingRampDays": 12
@@ -67,17 +71,13 @@
       "name": "Rival Slayer",
       "rarity": "gold",
       "character": "vego",
-      "form": 3,
-      "plFloor": 6000,
-      "historyWeeks": 8
+      "cycles": 1
     },
     "singularity_witness": {
       "name": "Singularity Witnessed",
       "rarity": "legendary",
       "character": "vego",
-      "cycles": 1,
-      "plFloor": 9000,
-      "historyWeeks": 8
+      "cycles": 2
     },
     "heavy_day": {
       "name": "Heavy Day",
@@ -85,51 +85,207 @@
       "character": "barok",
       "priorSessions": 10
     },
+    "twice_struck": {
+      "name": "Twice-Struck Stone",
+      "rarity": "bronze",
+      "character": "barok",
+      "historyWeeks": 2,
+      "cycleDays": 14,
+      "minSetsPerDay": 2,
+      "minDays": 2,
+      "cycles": 1
+    },
+    "standing_stone": {
+      "name": "Standing Stone",
+      "rarity": "bronze",
+      "character": "barok",
+      "baselineWeeks": 4,
+      "minBaselineWeeks": 2,
+      "minSessions": 2,
+      "setFloorPercent": 80,
+      "weeks": 2
+    },
     "peak_week": {
       "name": "Peak Week",
       "rarity": "silver",
       "character": "barok",
-      "multiplePercent": 125,
-      "medianWeeks": 12,
-      "historyWeeks": 8
+      "multiplePercent": 105,
+      "baselineWeeks": 4,
+      "historyWeeks": 6,
+      "minExercises": 3,
+      "minBaselineDays": 3,
+      "setFloorPercent": 80
+    },
+    "new_seam": {
+      "name": "New Seam",
+      "rarity": "silver",
+      "character": "barok",
+      "historyWeeks": 2,
+      "cycleDays": 14,
+      "minSetsPerDay": 2,
+      "minDays": 2,
+      "cycles": 8
+    },
+    "bedrock": {
+      "name": "Bedrock",
+      "rarity": "silver",
+      "character": "barok",
+      "baselineWeeks": 4,
+      "minBaselineWeeks": 2,
+      "minSessions": 2,
+      "setFloorPercent": 80,
+      "weeks": 16
+    },
+    "high_bench": {
+      "name": "The High Bench",
+      "rarity": "gold",
+      "character": "barok",
+      "historyWeeks": 16,
+      "windowDays": 28,
+      "baselineWeeks": 4,
+      "marginPercent": 5,
+      "minExercises": 3,
+      "minBaselineDays": 3,
+      "setFloorPercent": 80
     },
     "in_the_zone": {
       "name": "In the Zone",
       "rarity": "gold",
       "character": "barok",
-      "minGroups": 8,
-      "historyWeeks": 20
+      "historyWeeks": 2,
+      "cycleDays": 14,
+      "minSetsPerDay": 2,
+      "minDays": 2,
+      "cycles": 14
+    },
+    "the_ascent": {
+      "name": "The Ascent",
+      "rarity": "gold",
+      "character": "barok",
+      "baselineWeeks": 4,
+      "minBaselineWeeks": 2,
+      "minSessions": 2,
+      "setFloorPercent": 80,
+      "weeks": 30
     },
     "atlas_month": {
       "name": "Atlas Month",
       "rarity": "legendary",
       "character": "barok",
       "windowDays": 28,
-      "historyWeeks": 16
+      "historyWeeks": 48,
+      "marginPercent": 5,
+      "minExercises": 3,
+      "minBaselineDays": 4,
+      "benchmarkSetFloorPercent": 80,
+      "candidateSetFloorPercent": 80
+    },
+    "keystone": {
+      "name": "The Keystone",
+      "rarity": "legendary",
+      "character": "barok",
+      "historyWeeks": 2,
+      "cycleDays": 14,
+      "minSetsPerDay": 2,
+      "minDays": 2,
+      "cycles": 36
+    },
+    "atlas_age": {
+      "name": "Age of Atlas",
+      "rarity": "legendary",
+      "character": "barok",
+      "baselineWeeks": 4,
+      "minBaselineWeeks": 2,
+      "minSessions": 2,
+      "setFloorPercent": 80,
+      "weeks": 80
     },
     "ignition": {
       "name": "Ignition",
       "rarity": "bronze",
       "character": "nyra",
-      "threshold": 1
+      "activeDaysPerWeek": 2,
+      "activeWeeks": 1
+    },
+    "even_burn": {
+      "name": "Even Burn",
+      "rarity": "bronze",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "weeksPerBlock": 4,
+      "activeWeeksPerBlock": 3,
+      "rhythmBlocks": 1
+    },
+    "pilot_light": {
+      "name": "Pilot Light",
+      "rarity": "bronze",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "windowWeeks": 5,
+      "activeWeeksRequired": 4
     },
     "steady_flame": {
       "name": "Steady Flame",
       "rarity": "silver",
       "character": "nyra",
-      "weeks": 4
+      "activeDaysPerWeek": 2,
+      "activeWeeks": 8
+    },
+    "clockwork": {
+      "name": "Clockwork",
+      "rarity": "silver",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "weeksPerBlock": 4,
+      "activeWeeksPerBlock": 3,
+      "rhythmBlocks": 3
+    },
+    "long_vigil": {
+      "name": "The Long Vigil",
+      "rarity": "silver",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "windowWeeks": 20,
+      "activeWeeksRequired": 17
     },
     "chamber_resident": {
       "name": "Chamber Resident",
       "rarity": "gold",
       "character": "nyra",
-      "weeks": 1
+      "activeDaysPerWeek": 2,
+      "activeWeeks": 24
+    },
+    "undimmed": {
+      "name": "Undimmed",
+      "rarity": "gold",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "weeksPerBlock": 4,
+      "activeWeeksPerBlock": 3,
+      "rhythmBlocks": 7
+    },
+    "unbroken_cadence": {
+      "name": "Unbroken Cadence",
+      "rarity": "gold",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "windowWeeks": 32,
+      "activeWeeksRequired": 28
+    },
+    "kept_year": {
+      "name": "The Kept Year",
+      "rarity": "legendary",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "activeWeeks": 52
     },
     "unbroken_year": {
       "name": "Eternal Flame",
       "rarity": "legendary",
       "character": "nyra",
-      "weeks": 26
+      "activeDaysPerWeek": 2,
+      "windowWeeks": 84,
+      "activeWeeksRequired": 72
     },
     "goal_getter": {
       "name": "Goal Getter",
@@ -142,6 +298,17 @@
       "rarity": "silver",
       "character": "torren",
       "threshold": 1
+    },
+    "bullseye": {
+      "name": "Bullseye",
+      "rarity": "silver",
+      "character": "torren",
+      "firstCallWaitWeeks": 8,
+      "marginPercent": 3,
+      "landingPercent": 5,
+      "minPriorDays": 3,
+      "minOpenDays": 14,
+      "minChaseDays": 4
     },
     "serial_achiever": {
       "name": "Serial Achiever",
@@ -175,9 +342,13 @@
       "name": "Recovery Protocol",
       "rarity": "gold",
       "character": "luma",
-      "sleepHours": 7,
-      "daysPerWeek": 3,
-      "nightsPerWeek": 5
+      "minNightsLogged": 90,
+      "windowWeeks": 10,
+      "weeksRequired": 8,
+      "nightsPerWeek": 4,
+      "minLoggedNightsPerWeek": 4,
+      "minNightMinutes": 180,
+      "sleepBarPercent": 90
     },
     "rested_edge": {
       "name": "The Rested Edge",
@@ -212,12 +383,23 @@
     },
     "bounce_back": {
       "name": "Bounce Back",
-      "rarity": "bronze",
-      "character": "zyn"
+      "rarity": "silver",
+      "character": "zyn",
+      "baselineWeeks": 8,
+      "dipPercent": 75,
+      "answerPercent": 105,
+      "recoveryActiveWeeks": 2
+    },
+    "chain_reaction": {
+      "name": "Chain Reaction",
+      "rarity": "silver",
+      "character": "zyn",
+      "minPriorSamples": 8,
+      "recentDays": 14
     },
     "momentum": {
       "name": "Momentum",
-      "rarity": "silver",
+      "rarity": "bronze",
       "character": "zyn",
       "threshold": 5
     },
@@ -232,18 +414,202 @@
       "name": "Phoenix",
       "rarity": "legendary",
       "character": "zyn",
-      "dropPercent": 10,
+      "dropPercent": 7,
       "historyWeeks": 12
+    },
+    "raised_bar": {
+      "name": "Raise the Bar",
+      "rarity": "gold",
+      "character": "torren",
+      "historyWeeks": 16,
+      "baselineWeeks": 8,
+      "raisePercent": 10,
+      "hitWeeks": 8,
+      "windowWeeks": 10
+    },
+    "full_spectrum": {
+      "name": "Full Spectrum",
+      "rarity": "gold",
+      "character": "gosi",
+      "windowWeeks": 16,
+      "baselineDays": 2,
+      "heavyRepPercent": 80,
+      "heavyIntensityPercent": 80,
+      "volumeRepPercent": 120,
+      "volumeIntensityPercent": 40,
+      "daysPerZone": 2
+    },
+    "true_north": {
+      "name": "True North",
+      "rarity": "gold",
+      "character": "orin",
+      "windowWeeks": 24,
+      "weeksRequired": 20,
+      "shieldWeeks": 2,
+      "referenceDays": 90,
+      "holdPercent": 90
+    },
+    "unbowed": {
+      "name": "Unbowed",
+      "rarity": "gold",
+      "character": "zyn",
+      "spanWeeks": 32,
+      "medianWeeks": 8,
+      "dipPercent": 80,
+      "answerWeeks": 2,
+      "finishBlockWeeks": 4,
+      "finishPercent": 101
+    },
+    "held_course": {
+      "name": "Held Course",
+      "rarity": "gold",
+      "character": "orin",
+      "baselineActiveWeeks": 8,
+      "chapterWeeks": 24,
+      "keelWeeks": 16,
+      "maxConsecutiveMisses": 1,
+      "cutFloorPercent": 80,
+      "maintainFloorPercent": 80,
+      "maintainCeilingPercent": 120,
+      "bulkFloorPercent": 100
+    },
+    "clockspire_engine": {
+      "name": "The Clockspire Engine",
+      "rarity": "legendary",
+      "character": "nyra",
+      "activeDaysPerWeek": 2,
+      "weeksPerBlock": 4,
+      "activeWeeksPerBlock": 3,
+      "rhythmBlocks": 15
+    },
+    "polaris": {
+      "name": "Polaris",
+      "rarity": "legendary",
+      "character": "orin",
+      "baselineActiveWeeks": 12,
+      "windowWeeks": 44,
+      "weeksRequired": 40,
+      "shieldWeeks": 4,
+      "referenceDays": 90,
+      "quarterWeeks": 13,
+      "strengthHoldPercent": 90,
+      "workingHoldPercent": 90,
+      "doseFloorPercent": 80,
+      "doseCeilingPercent": 120
+    },
+    "range_warden": {
+      "name": "Range Warden",
+      "rarity": "legendary",
+      "character": "torren",
+      "windowMonths": 24,
+      "activeMonthsRequired": 18,
+      "trainingDaysPerMonth": 2,
+      "precisionCalls": 3,
+      "landingPercent": 5
+    },
+    "unified_theory": {
+      "name": "Unified Theory",
+      "rarity": "legendary",
+      "character": "luma",
+      "windowWeeks": 32,
+      "planRestWeeks": 26,
+      "stableVolumeWeeks": 24,
+      "strongReturnWeeks": 10,
+      "backoffCycles": 1,
+      "stableFloorPercent": 75,
+      "stableCeilingPercent": 125,
+      "backoffFloorPercent": 40,
+      "backoffCeilingPercent": 60,
+      "backoffSessions": 2
+    },
+    "master_of_arms": {
+      "name": "Master of Arms",
+      "rarity": "legendary",
+      "character": "gosi",
+      "windowWeeks": 12,
+      "weeksRequired": 10,
+      "lookbackDays": 84,
+      "freshnessDays": 21,
+      "balanceDays": 28,
+      "balancePercent": 40,
+      "exercisesPerGroup": 2,
+      "minimumBreadth": 12,
+      "breadthPerGroup": 2,
+      "exerciseDays": 2
+    }
+  },
+  "badgeAttention": {
+    "marksman": {
+      "name": "Marksman",
+      "status": "NEXT — CALL RECEIPTS",
+      "eta": "wk 8-14",
+      "problem": "Live code grants on any completed PR target, but the catalog promises a real +3% call held for 14 days and chased on multiple days.",
+      "proposedFix": "Reuse the Bullseye evidence ledger for the first call: freeze best-at-declaration, require +3%, 14 open days, 3 chase days, and a verified first crossing."
+    },
+    "deload_discipline": {
+      "name": "Deload Discipline",
+      "status": "NEXT — FALSE POSITIVE",
+      "eta": "wk 12-20",
+      "problem": "The live evaluator can treat an empty week as a successful deload, rewarding absence instead of a trained back-off.",
+      "proposedFix": "Require a declared deload with at least 2 trained sessions at 40-60% of a frozen baseline, followed by a return within 2 active weeks; vacations pause the clock."
+    },
+    "perfect_form": {
+      "name": "Perfect Form",
+      "status": "NEXT — WRONG VERB",
+      "eta": "wk 14-20",
+      "problem": "Live code awards one four-exercise positive session; the catalog describes sustaining a stable, broad routine for a full block.",
+      "proposedFix": "Track a visible roster of at least 12 exercises for 14 weeks, each used on 2 days, with at most one roster addition during the block."
+    },
+    "scanner_breaker": {
+      "name": "Scanner-Breaker",
+      "status": "NEXT — THRESHOLD DRIFT",
+      "eta": "wk 20-28",
+      "problem": "The live threshold is 9,000 after 8 weeks, while the current catalog and progression forecast place this milestone at 11,500.",
+      "proposedFix": "Move the live threshold to 11,500, keep the history floor visible as a separate chip, and recompute ETA from the user's actual PL pace."
+    },
+    "serial_achiever": {
+      "name": "Serial Achiever",
+      "status": "NEXT — GOAL FARM",
+      "eta": "mo 6-10",
+      "problem": "Live code counts any 10 completed goals, including quickly repeated frequency goals, instead of sustained called-shot craft.",
+      "proposedFix": "Count 7 qualifying called shots across at least 4 exercises, with no more than 2 counted in one calendar month."
+    },
+    "rested_edge": {
+      "name": "The Rested Edge / Equilibrium",
+      "status": "NEXT — CONTRACT COLLISION",
+      "eta": "mo 11-14",
+      "problem": "Live code measures rested PR coverage, while the roadmap's legendary recovery contract is a long plan-plus-rest equilibrium with verified back-off cycles.",
+      "proposedFix": "Choose one identity, then implement the roadmap version as 44 plan-and-rest passing weeks plus 2 verified deload-return cycles, with one shield earned per 8 clean weeks."
+    },
+    "bottomless": {
+      "name": "Bottomless",
+      "status": "NEXT — PR DEPENDENCY",
+      "eta": "mo 10-14",
+      "problem": "Live code requires PRs on many exercises, excluding legitimate stable accessory and calisthenics practice; catalog intent is training depth, not records.",
+      "proposedFix": "Require 24 exercises each trained on 8 distinct days across enabled groups, and expose an exercise-depth index instead of PR count."
+    },
+    "called_shot": {
+      "name": "Called Shot",
+      "status": "NEXT — INCOMPLETE CALL",
+      "eta": "mo 11-14",
+      "problem": "Live code counts above-best completed goals without the promised margin, hold duration, chase days, enabled-scope coverage, or edit-reset receipts.",
+      "proposedFix": "Require 6 calls at +5%, held 21 days and chased on 6 days, covering min(5, enabled strength regions), with immutable declarations."
+    },
+    "second_wind": {
+      "name": "Second Wind",
+      "status": "NEXT — RECLAIM MARGIN",
+      "eta": "mo 8-14",
+      "problem": "Live code grants as soon as PL barely exceeds the old peak after a 5% drawdown, so rounding can turn a reclaim into a Gold badge.",
+      "proposedFix": "Arm on an organic 5% drawdown, then require recovery to 3% above the frozen peak and show peak, trough, and reclaim as separate states."
     }
   },
   "rival": {
     "key": "vexeth",
     "name": "Emperor Vexeth, the Crimson Star",
     "forms": 3,
-    "weeklyGrowth": 350,
-    "paceFactor": 0.9,
+    "weeklyGrowthRate": 0.005,
     "surgeFactor": 1.12,
-    "growthFloor": 50,
+    "rebirthFactorOfCurrentPL": 1.25,
     "startFactorOfOpeningPL": 1.35,
     "minStartPL": 2500,
     "seedAfterQualifyingDays": 4,

@@ -77,6 +77,21 @@ struct SettingsView: View {
                 .listRowSeparatorTint(SettColor.cardBorder)
 
                 Section {
+                    Toggle("Pause badge clocks this week", isOn: vacationWeekBinding)
+                        .foregroundStyle(SettColor.bone)
+                    Toggle("Mark this week as a deload", isOn: deloadWeekBinding)
+                        .foregroundStyle(SettColor.bone)
+                } header: {
+                    Eyebrow("BADGE CLOCKS")
+                } footer: {
+                    Text("Vacation pauses Clockwork's calendar. A declared deload is neutral for Undimmed only after you rebound to 95% of your frozen baseline. The two states are mutually exclusive.")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(SettColor.ash)
+                }
+                .listRowBackground(SettColor.card)
+                .listRowSeparatorTint(SettColor.cardBorder)
+
+                Section {
                     Text("Which muscle groups do you train?")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SettColor.bone)
@@ -109,7 +124,7 @@ struct SettingsView: View {
                 } header: {
                     Eyebrow("VOLUME")
                 } footer: {
-                    Text("Your groups shape your volume tracking and your badges. Power Level always measures all six training areas. Keep at least six groups, including push, pull and lower body.")
+                    Text("Your enabled groups shape volume, badges, and Strength Score. Disabled regions do not penalize you after the 90-day anti-toggle window; enabled strength is normalized to a six-region equivalent. Keep at least six groups, including push, pull and lower body.")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(SettColor.ash)
                 }
@@ -178,15 +193,33 @@ struct SettingsView: View {
                 .listRowSeparatorTint(SettColor.cardBorder)
 
                 Section {
-                    LabeledContent {
-                        Text("coming with sync")
-                            .font(.footnote)
+                    Button {
+                        Task { @MainActor in
+                            await services.healthSleep.requestAccessAndSync()
+                            services.progression.recompute(context: modelContext)
+                        }
                     } label: {
-                        Label("Connect Oura", systemImage: "bed.double.fill")
+                        HStack {
+                            Label(services.healthSleep.isConnected
+                                  ? "Refresh Apple Health" : "Connect Apple Health",
+                                  systemImage: "heart.text.square.fill")
+                            Spacer()
+                            if services.healthSleep.status == .syncing {
+                                ProgressView()
+                            }
+                        }
                     }
-                    .foregroundStyle(SettColor.ash)
+                    .disabled(!services.healthSleep.isAvailable
+                              || services.healthSleep.status == .syncing)
+                    Text(services.healthSleep.statusLabel)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(SettColor.ash)
                 } header: {
                     Eyebrow("INTEGRATIONS")
+                } footer: {
+                    Text("Read-only. Sleep from Apple Watch or another HealthKit source is merged by night; manual logging remains available.")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(SettColor.ash)
                 }
                 .listRowBackground(SettColor.card)
                 .listRowSeparatorTint(SettColor.cardBorder)
@@ -307,6 +340,24 @@ struct SettingsView: View {
                 Text(trackingGuardMessage ?? "")
             }
         }
+    }
+
+    private var vacationWeekBinding: Binding<Bool> {
+        Binding(
+            get: { services.settings.isVacationWeek() },
+            set: { declared in
+                services.settings.setVacationWeek(declared)
+                services.progression.invalidate(context: modelContext)
+            })
+    }
+
+    private var deloadWeekBinding: Binding<Bool> {
+        Binding(
+            get: { services.settings.isDeloadWeek() },
+            set: { declared in
+                services.settings.setDeloadWeek(declared)
+                services.progression.invalidate(context: modelContext)
+            })
     }
 
 

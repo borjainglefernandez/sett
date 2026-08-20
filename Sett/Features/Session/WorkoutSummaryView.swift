@@ -508,6 +508,8 @@ struct WorkoutSummaryView: View {
         let ssDelta = summary.strengthScoreAfter - summary.strengthScoreBefore
         let wvlDelta = summary.weeklyVolumeLbAfter - summary.weeklyVolumeLbBefore
         let streakMoved = summary.consistencyAfter != summary.consistencyBefore
+        let minQualifyingSets = progression.config?.qualifyingWorkout.minEffectiveSets ?? 8
+        let minQualifyingMinutes = progression.config?.qualifyingWorkout.minDurationMinutes ?? 25
         let form = UserForm.form(forPL: summary.powerLevelAfter)
         let formBefore = UserForm.form(forPL: summary.powerLevelBefore)
         VStack(spacing: 5) {
@@ -527,7 +529,7 @@ struct WorkoutSummaryView: View {
             if !summary.didQualify {
                 // The POWER LEVEL header already carries the (i) → Scouter Manual; a
                 // second info icon on this line just doubled it. Copy is self-explaining.
-                Text("NOT A QUALIFYING SCAN — NEEDS 3+ EFFECTIVE SETS · 10+ MIN")
+                Text("NOT A QUALIFYING SCAN — NEEDS \(minQualifyingSets)+ EFFECTIVE SETS · \(minQualifyingMinutes)+ MIN")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .kerning(1)
                     .foregroundStyle(SettColor.ash)
@@ -1024,13 +1026,18 @@ private struct PatronAwakeningRow: View {
     let patron: CharacterKey
     let index: Int
 
+    @Environment(ProgressionStore.self) private var progression
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 0.6
     @State private var opacity: Double = 0
 
     var body: some View {
         HStack(spacing: 12) {
-            CharacterAvatarView(character: patron, tier: .base, size: 56, locked: false)
+            CharacterAvatarView(character: patron,
+                                tier: .base,
+                                formTier: progression.patronFormTier(for: patron),
+                                size: 56,
+                                locked: false)
             VStack(alignment: .leading, spacing: 2) {
                 Eyebrow("PATRON AWAKENED", tint: SettColor.saiyanGold)
                 Text(patron.displayName)
@@ -1107,15 +1114,14 @@ private struct ReceiptLeversRow: View {
         .staggerReveal(shown(index))
     }
 
-    /// The third lever: the consistency multiplier's move this scan, shown as the
-    /// full ×before → ×after so the streak's compounding is legible, not implied.
+    /// The third lever: consistency's additive share of the strength core.
     private func streakLever(index: Int) -> some View {
         HStack(spacing: 4) {
             Text("STREAK")
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .kerning(1)
                 .foregroundStyle(SettColor.ash)
-            Text("\(multiplierText(consistencyBefore)) → \(multiplierText(consistencyAfter))")
+            Text("\(bonusText(consistencyBefore)) → \(bonusText(consistencyAfter))")
                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(consistencyAfter > consistencyBefore
@@ -1124,8 +1130,8 @@ private struct ReceiptLeversRow: View {
         .staggerReveal(shown(index))
     }
 
-    private func multiplierText(_ value: Double) -> String {
-        "×" + value.formatted(.number.precision(.fractionLength(2)))
+    private func bonusText(_ value: Double) -> String {
+        "+" + ((value - 1) * 100).formatted(.number.precision(.fractionLength(0))) + "%"
     }
 }
 
@@ -1154,7 +1160,7 @@ private struct FormAscendedLine: View {
         HStack(spacing: 8) {
             // The crossed-INTO form's gold emblem, given the FORM ASCENDED climax its
             // due prominence (FormEmblemView maps index 0…4 → Form_base/kindled/ascendant/
-            // radiant/zenith, clamping every endless Zenith rank to Form_zenith). Gold
+            // radiant/zenith, then adds one crown prong per endless Zenith rank). Gold
             // reward art beside the gold line — no crimson. Static image, so it's
             // Reduce-Motion clear; the line's own spring scale-in still owns the entrance.
             FormEmblemView(form: form, size: 44)

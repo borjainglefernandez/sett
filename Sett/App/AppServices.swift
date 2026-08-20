@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import HealthKit
 import SwiftData
 import SwiftUI
 import SettCore
@@ -12,6 +13,7 @@ public final class AppServices {
     public let session: WorkoutSessionStore
     public let progression: ProgressionStore
     public let settings: UserSettingsStore
+    public let healthSleep: HealthSleepImportService
 
     public init(container: ModelContainer) {
         self.container = container
@@ -19,10 +21,232 @@ public final class AppServices {
         let progression = ProgressionStore(settings: settings)
         self.settings = settings
         self.progression = progression
+        self.healthSleep = HealthSleepImportService(container: container)
         self.session = WorkoutSessionStore(container: container, settings: settings, progression: progression)
         // Runs synchronously at boot, BEFORE the seed/recompute task in SettApp,
         // so legacy rows are re-bucketed before anything reads or seeds them.
         Self.runLegsSplitMigrationIfNeeded(context: container.mainContext)
+    }
+}
+
+// MARK: - Apple Health sleep import
+
+/// Read-only Apple Health bridge. Apple Watch and compatible third-party trackers
+/// write sleep stages into HealthKit; after one explicit opt-in, Sett refreshes those
+/// nights on launch and merges overlapping sources so a stage plus an aggregate sample
+/// can never double-count the same minutes.
+@MainActor
+@Observable
+public final class HealthSleepImportService {
+    public enum Status: Equatable {
+        case unavailable
+        case notConnected
+        case syncing
+        case connected(lastSync: Date, nights: Int)
+        case noData(lastSync: Date)
+        case failed(String)
+    }
+
+    private enum Stage: Sendable { case unspecified, core, deep, rem }
+    private struct Segment: Sendable {
+        let start: Date
+        let end: Date
+        let stage: Stage
+    }
+    private struct Night: Sendable {
+        let dateKey: Int
+        let totalSeconds: Int
+        let deepSeconds: Int
+        let remSeconds: Int
+    }
+
+    private static let connectedKey = "sett.health.sleep.connected"
+    private let container: ModelContainer
+    private let store = HKHealthStore()
+
+    public private(set) var status: Status
+
+    public var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+    public var isConnected: Bool { UserDefaults.standard.bool(forKey: Self.connectedKey) }
+
+    public var statusLabel: String {
+        switch status {
+        case .unavailable: "Unavailable on this device"
+        case .notConnected: "Not connected"
+        case .syncing: "Syncing sleep..."
+        case let .connected(lastSync, nights):
+            "\(nights) nights synced · \(lastSync.formatted(date: .abbreviated, time: .shortened))"
+        case let .noData(lastSync):
+            "Connected · no measured sleep found as of \(lastSync.formatted(date: .abbreviated, time: .omitted))"
+        case let .failed(message): "Sync failed · \(message)"
+        }
+    }
+
+    public init(container: ModelContainer) {
+        self.container = container
+        if !HKHealthStore.isHealthDataAvailable() {
+            self.status = .unavailable
+        } else if UserDefaults.standard.bool(forKey: Self.connectedKey) {
+            self.status = .notConnected
+        } else {
+            self.status = .notConnected
+        }
+    }
+
+    /// Contextual opt-in from Settings or the Sleep card. HealthKit deliberately
+    /// doesn't reveal whether read access was denied; an empty authorized query is
+    /// therefore represented honestly as connected/no-data rather than "permission denied."
+    @discardableResult
+    public func requestAccessAndSync() async -> Int {
+        guard isAvailable,
+              let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
+            status = .unavailable
+            return 0
+        }
+        status = .syncing
+        do {
+            try await store.requestAuthorization(toShare: [], read: [type])
+            UserDefaults.standard.set(true, forKey: Self.connectedKey)
+            return await sync()
+        } catch {
+            status = .failed(error.localizedDescription)
+            return 0
+        }
+    }
+
+    /// Silent refresh only after the user has already chosen Connect Apple Health.
+    @discardableResult
+    public func syncIfConnected() async -> Int {
+        guard isConnected else {
+            status = isAvailable ? .notConnected : .unavailable
+            return 0
+        }
+        return await sync()
+    }
+
+    @discardableResult
+    public func sync() async -> Int {
+        guard isAvailable,
+              let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
+            status = .unavailable
+            return 0
+        }
+        status = .syncing
+        let now = Date.now
+        let calendar = Calendar.settISO()
+        let start = calendar.date(byAdding: .day, value: -400, to: now)
+            ?? now.addingTimeInterval(-400 * 86_400)
+        do {
+            let segments = try await fetchSegments(type: type, start: start, end: now)
+            let nights = Self.aggregate(segments: segments, calendar: calendar)
+            try upsert(nights: nights, fetchedAt: now)
+            status = nights.isEmpty
+                ? .noData(lastSync: now)
+                : .connected(lastSync: now, nights: nights.count)
+            return nights.count
+        } catch {
+            status = .failed(error.localizedDescription)
+            return 0
+        }
+    }
+
+    private func fetchSegments(type: HKCategoryType, start: Date,
+                               end: Date) async throws -> [Segment] {
+        let predicate = HKQuery.predicateForSamples(
+            withStart: start, end: end, options: [.strictStartDate, .strictEndDate])
+        return try await withCheckedThrowingContinuation { continuation in
+            let query = HKSampleQuery(sampleType: type, predicate: predicate,
+                                      limit: HKObjectQueryNoLimit,
+                                      sortDescriptors: nil) { _, samples, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                let mapped = (samples as? [HKCategorySample] ?? []).compactMap { sample -> Segment? in
+                    let stage: Stage
+                    switch sample.value {
+                    case HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue:
+                        stage = .unspecified
+                    case HKCategoryValueSleepAnalysis.asleepCore.rawValue:
+                        stage = .core
+                    case HKCategoryValueSleepAnalysis.asleepDeep.rawValue:
+                        stage = .deep
+                    case HKCategoryValueSleepAnalysis.asleepREM.rawValue:
+                        stage = .rem
+                    default:
+                        return nil
+                    }
+                    guard sample.endDate > sample.startDate else { return nil }
+                    return Segment(start: sample.startDate, end: sample.endDate,
+                                   stage: stage)
+                }
+                continuation.resume(returning: mapped)
+            }
+            store.execute(query)
+        }
+    }
+
+    private static func aggregate(segments: [Segment], calendar: Calendar) -> [Night] {
+        let grouped = Dictionary(grouping: segments) { segment in
+            // Subtract one second so a stage ending exactly at midnight belongs to
+            // the night that just ended rather than a new empty day.
+            calendar.dateKey(for: segment.end.addingTimeInterval(-1))
+        }
+        return grouped.compactMap { dateKey, values -> Night? in
+            let all = values.map { DateInterval(start: $0.start, end: $0.end) }
+            let deep = values.filter { $0.stage == .deep }
+                .map { DateInterval(start: $0.start, end: $0.end) }
+            let rem = values.filter { $0.stage == .rem }
+                .map { DateInterval(start: $0.start, end: $0.end) }
+            let totalSeconds = mergedSeconds(all)
+            guard totalSeconds > 0 else { return nil }
+            return Night(dateKey: dateKey, totalSeconds: totalSeconds,
+                         deepSeconds: mergedSeconds(deep),
+                         remSeconds: mergedSeconds(rem))
+        }.sorted { $0.dateKey < $1.dateKey }
+    }
+
+    private static func mergedSeconds(_ intervals: [DateInterval]) -> Int {
+        let sorted = intervals.sorted { lhs, rhs in
+            if lhs.start != rhs.start { return lhs.start < rhs.start }
+            return lhs.end < rhs.end
+        }
+        guard var current = sorted.first else { return 0 }
+        var seconds: TimeInterval = 0
+        for interval in sorted.dropFirst() {
+            if interval.start <= current.end {
+                current = DateInterval(start: current.start,
+                                       end: max(current.end, interval.end))
+            } else {
+                seconds += current.duration
+                current = interval
+            }
+        }
+        seconds += current.duration
+        return max(0, Int(seconds.rounded()))
+    }
+
+    private func upsert(nights: [Night], fetchedAt: Date) throws {
+        let context = container.mainContext
+        let existing = try context.fetch(FetchDescriptor<SleepDay>())
+        var byKey = Dictionary(uniqueKeysWithValues: existing.map { ($0.dateKey, $0) })
+        for night in nights {
+            if let row = byKey[night.dateKey] {
+                row.totalSleepSeconds = night.totalSeconds
+                row.deepSeconds = night.deepSeconds
+                row.remSeconds = night.remSeconds
+                row.fetchedAt = fetchedAt
+            } else {
+                let row = SleepDay(dateKey: night.dateKey,
+                                   totalSleepSeconds: night.totalSeconds,
+                                   deepSeconds: night.deepSeconds,
+                                   remSeconds: night.remSeconds,
+                                   fetchedAt: fetchedAt)
+                context.insert(row)
+                byKey[night.dateKey] = row
+            }
+        }
+        try context.save()
     }
 }
 
@@ -121,14 +345,21 @@ extension AppServices {
 public final class UserSettingsStore {
     private static let trackedMusclesKey = "sett.volume.trackedMuscles"
     private static let untrackedSinceKey = "sett.volume.untrackedSince"
+    private static let vacationWeeksKey = "sett.badges.vacationWeeks"
+    private static let deloadWeeksKey = "sett.badges.deloadWeeks"
 
     /// The user-owned list of muscle groups that shapes volume tracking and
     /// completeness badges. Mutations go through `setMuscle(_:tracked:)` so the
     /// six-group + push/pull/lower guard cannot be bypassed by UI callers.
     public private(set) var trackedMuscleGroups: Set<Muscle>
     /// When each currently-untracked group was removed. Badge evaluation uses this
-    /// to enforce the four-week stability gate before narrowing coverage.
+    /// for its four-week stability gate; Strength Score uses it for the longer
+    /// anti-toggle recalibration window configured with the PL formula.
     public private(set) var muscleUntrackedSince: [Muscle: Date]
+    /// User-declared ISO weeks used only by badge clocks. A vacation pauses rhythm
+    /// windows; a deload can become neutral only after the badge verifies its rebound.
+    public private(set) var declaredVacationWeekKeys: Set<String>
+    public private(set) var declaredDeloadWeekKeys: Set<String>
 
     public var unit: WeightUnit {
         didSet { UserDefaults.standard.set(unit.rawValue, forKey: "sett.unit") }
@@ -190,11 +421,31 @@ public final class UserSettingsStore {
             : Set(Muscle.volumeGroups)
         self.trackedMuscleGroups = resolvedTracked
         let storedDates = defaults.dictionary(forKey: Self.untrackedSinceKey) as? [String: Double] ?? [:]
-        self.muscleUntrackedSince = Dictionary(uniqueKeysWithValues: storedDates.compactMap { raw, seconds in
+        var resolvedDates: [Muscle: Date] = Dictionary(
+            uniqueKeysWithValues: storedDates.compactMap { raw, seconds in
             guard let muscle = Muscle(rawValue: raw), Muscle.volumeGroups.contains(muscle),
                   !resolvedTracked.contains(muscle) else { return nil }
             return (muscle, Date(timeIntervalSince1970: seconds))
         })
+        // Older installs may have a custom tracked list from before removal dates
+        // existed. Seed those unknown removals now instead of treating them as
+        // permanently unstable (or allowing an immediate normalization jump).
+        let migrationDate = Date.now
+        for muscle in Muscle.volumeGroups
+        where !resolvedTracked.contains(muscle) && resolvedDates[muscle] == nil {
+            resolvedDates[muscle] = migrationDate
+        }
+        self.muscleUntrackedSince = resolvedDates
+        self.declaredVacationWeekKeys = Set(
+            defaults.stringArray(forKey: Self.vacationWeeksKey) ?? [])
+        self.declaredDeloadWeekKeys = Set(
+            defaults.stringArray(forKey: Self.deloadWeeksKey) ?? [])
+        if !resolvedDates.isEmpty {
+            let encoded: [String: Double] = Dictionary(uniqueKeysWithValues: resolvedDates.map {
+                ($0.key.rawValue, $0.value.timeIntervalSince1970)
+            })
+            defaults.set(encoded, forKey: Self.untrackedSinceKey)
+        }
         let unit = WeightUnit(rawValue: defaults.string(forKey: "sett.unit") ?? "") ?? .lb
         self.unit = unit
         let increment = defaults.integer(forKey: "sett.incrementGrams")
@@ -236,6 +487,40 @@ public final class UserSettingsStore {
         return Self.trackingValidationMessage(for: next) == nil
     }
 
+    public func isVacationWeek(_ date: Date = .now,
+                               calendar: Calendar = .settISO()) -> Bool {
+        declaredVacationWeekKeys.contains(calendar.isoWeekKey(for: date))
+    }
+
+    public func isDeloadWeek(_ date: Date = .now,
+                             calendar: Calendar = .settISO()) -> Bool {
+        declaredDeloadWeekKeys.contains(calendar.isoWeekKey(for: date))
+    }
+
+    public func setVacationWeek(_ declared: Bool, at date: Date = .now,
+                                calendar: Calendar = .settISO()) {
+        let key = calendar.isoWeekKey(for: date)
+        if declared {
+            declaredVacationWeekKeys.insert(key)
+            declaredDeloadWeekKeys.remove(key)
+        } else {
+            declaredVacationWeekKeys.remove(key)
+        }
+        persistBadgeClockExceptions()
+    }
+
+    public func setDeloadWeek(_ declared: Bool, at date: Date = .now,
+                              calendar: Calendar = .settISO()) {
+        let key = calendar.isoWeekKey(for: date)
+        if declared {
+            declaredDeloadWeekKeys.insert(key)
+            declaredVacationWeekKeys.remove(key)
+        } else {
+            declaredDeloadWeekKeys.remove(key)
+        }
+        persistBadgeClockExceptions()
+    }
+
     /// The catalog floor: at least six groups, including one push, one pull and one
     /// lower-body group. Core is intentionally neutral and can be kept or removed.
     public static func trackingValidationMessage(for groups: Set<Muscle>) -> String? {
@@ -256,6 +541,13 @@ public final class UserSettingsStore {
             ($0.key.rawValue, $0.value.timeIntervalSince1970)
         })
         UserDefaults.standard.set(dates, forKey: Self.untrackedSinceKey)
+    }
+
+    private func persistBadgeClockExceptions() {
+        UserDefaults.standard.set(declaredVacationWeekKeys.sorted(),
+                                  forKey: Self.vacationWeeksKey)
+        UserDefaults.standard.set(declaredDeloadWeekKeys.sorted(),
+                                  forKey: Self.deloadWeeksKey)
     }
 
     public func displayWeight(_ grams: Int) -> String {
@@ -361,8 +653,8 @@ public struct WorkoutSummaryData: Identifiable, Sendable {
     public let strengthScoreAfter: Int
     public let weeklyVolumeLbBefore: Int
     public let weeklyVolumeLbAfter: Int
-    /// The streak lever (consistency multiplier ×N) before/after — the third
-    /// advertised lever, previously missing from the receipt.
+    /// The streak lever's additive strength-core factor before/after — retained as
+    /// a factor-shaped value for snapshot compatibility.
     public let consistencyBefore: Double
     public let consistencyAfter: Double
     /// False when the workout missed the qualifying bar (min effective sets /

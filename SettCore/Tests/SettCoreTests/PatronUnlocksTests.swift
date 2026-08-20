@@ -12,18 +12,29 @@ struct PatronUnlocksTests {
         // vego — PRs, relative strength and rival milestones
         "new_ceiling", "limit_break", "triple_threat", "scanner_breaker", "power_to_weight",
         "rival_slayer", "singularity_witness",
-        // barok — personal tonnage records
-        "heavy_day", "peak_week", "in_the_zone", "atlas_month",
-        // nyra — streaks
-        "ignition", "steady_flame", "chamber_resident", "unbroken_year",
+        // barok — productive capacity, balance and solid weeks
+        "heavy_day", "twice_struck", "standing_stone",
+        "peak_week", "new_seam", "bedrock",
+        "high_bench", "in_the_zone", "the_ascent",
+        "atlas_month", "keystone", "atlas_age",
+        // nyra — presence, rhythm and long-window reliability
+        "ignition", "even_burn", "pilot_light",
+        "steady_flame", "clockwork", "long_vigil",
+        "chamber_resident", "undimmed", "unbroken_cadence",
+        "kept_year", "clockspire_engine", "unbroken_year",
         // torren — goals
-        "goal_getter", "marksman", "serial_achiever", "called_shot",
+        "goal_getter", "marksman", "bullseye", "serial_achiever", "called_shot",
+        "raised_bar", "range_warden",
         // luma — recovery
         "surge_rider", "deload_discipline", "recovery_protocol", "rested_edge",
+        "unified_theory",
         // gosi — breadth
-        "explorer", "perfect_form", "full_arsenal", "bottomless",
+        "explorer", "perfect_form", "full_arsenal", "bottomless", "full_spectrum",
+        "master_of_arms",
         // zyn — rebounds
-        "bounce_back", "momentum", "second_wind", "phoenix",
+        "bounce_back", "chain_reaction", "momentum", "second_wind", "phoenix", "unbowed",
+        // orin — phase discipline
+        "true_north", "held_course", "polaris",
     ]
 
     @Test("Vego is awake with no badges at all")
@@ -41,6 +52,7 @@ struct PatronUnlocksTests {
             ("surge_rider", .luma),
             ("explorer", .gosi),
             ("momentum", .zyn),
+            ("true_north", .orin),
         ]
         for (key, patron) in representatives {
             #expect(PatronUnlocks.patron(forBadgeKey: key) == patron)
@@ -63,7 +75,8 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: key) != nil,
                     "badge key \(key) fell out of the partition")
         }
-        // The full catalog together wakes the entire cast.
+        // The live catalog includes Orin's first three phase contracts and Barok's
+        // complete three-payout ladder.
         #expect(PatronUnlocks.unlockedPatrons(badgeKeys: Self.canonicalKeys)
                 == Set(CharacterKey.allCases))
     }
@@ -77,14 +90,37 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
-        #expect(config.badges.count == 31)
+        #expect(config.badges.count == 58)
         #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
         #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
-                == [.bronze: 7, .silver: 8, .gold: 9, .legendary: 7])
+                == [.bronze: 11, .silver: 14, .gold: 18, .legendary: 15])
         let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
                                         by: \.character).mapValues(\.count)
-        #expect(bronzeByPatron == Dictionary(uniqueKeysWithValues:
-                    CharacterKey.allCases.map { ($0, 1) }))
+        #expect(bronzeByPatron == [
+            .vego: 1, .barok: 3, .nyra: 3, .torren: 1,
+            .luma: 1, .gosi: 1, .zyn: 1,
+        ])
+    }
+
+    @Test("Nyra's form ladder ends at The Kept Year, not her realm badge")
+    func nyraFormRungsFollowPresenceLane() {
+        #expect(PatronUnlocks.formTier(for: .nyra, badgeKeys: ["steady_flame"])
+                == .ascendant)
+        #expect(PatronUnlocks.formTier(for: .nyra, badgeKeys: ["chamber_resident"])
+                == .radiant)
+        #expect(PatronUnlocks.formTier(for: .nyra, badgeKeys: ["kept_year"])
+                == .zenith)
+        #expect(PatronUnlocks.formTier(for: .nyra, badgeKeys: ["unbroken_year"])
+                == .base)
+    }
+
+    @Test("Staged Orin badge keys already resolve to the portrait/runtime identity")
+    func stagedOrinKeysResolve() {
+        #expect(PatronUnlocks.patron(forBadgeKey: "baseline") == .orin)
+        #expect(PatronUnlocks.unlockedPatrons(badgeKeys: ["baseline"]) == [.vego, .orin])
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["steady_hand"]) == .ascendant)
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["true_north"]) == .radiant)
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["polaris"]) == .zenith)
     }
 
     @Test("Locked-card copy exists for every patron")

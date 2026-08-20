@@ -11,8 +11,9 @@ public enum ProgressEngine {
 
     /// Epley's rep credit stops here: past ~12 reps the linear extrapolation stops
     /// predicting a real 1RM, and uncapped reps would let light pump sets inflate
-    /// PWR/PL. Extra reps still count in full toward the VOLUME lever. Named so the
-    /// scanner UI can EXPLAIN the freeze instead of silently ignoring the dial.
+    /// PWR/PL. Extra reps still count toward the VOLUME lever (with the progression
+    /// config's high-rep taper). Named so the scanner UI can explain the freeze
+    /// instead of silently ignoring the dial.
     public static let e1rmRepCap = 12
 
     /// Epley with reps capped: `w * (1 + min(r, cap) / 30)`, rounded to Int grams.

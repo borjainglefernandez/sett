@@ -529,7 +529,7 @@ struct SetPlayerView: View {
             label += ". Baseline scan; no prior ceiling yet"
         }
         if reps > ProgressEngine.e1rmRepCap {
-            label += ". Power caps at \(ProgressEngine.e1rmRepCap) reps; extra reps count toward volume"
+            label += ". Strength credit caps at \(ProgressEngine.e1rmRepCap) reps; extra reps still count toward volume with a high-rep taper"
         }
         return label
     }
