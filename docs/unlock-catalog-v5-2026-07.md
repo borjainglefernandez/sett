@@ -1143,6 +1143,8 @@ Use case: stylized-concept. Asset type: full-screen chamber-domain backdrop for 
 
 # Zyn, the Hidden-Power Kid — *momentum / comeback*
 
+> **LIVE CONTRACT OVERRIDE — 2026-08-20.** The detailed Zyn design below is retained as art and pacing provenance; its old event, streak, split-slot, plateau, drawdown, and volume criteria are archived. Live Zyn uses only three plan-free counters. **Forward Sessions** pay forms at 4 / 28 / 72 / 176; each is the first 25-minute / 8-effective-set qualifying workout of a local day and repeats at least two established exercises. Sett compares each repeated exercise's best valid set with that exercise's own previous qualifying session, caps every percentage change at +/-5%, weights the exercises equally, and passes an average of 0% or better. **Forward Weeks** pay scouters at 3 / 10 / 26 / 54; each completed week has at least two judgeable sessions and at least one is Forward, while additional sessions can only help. Fixed four-week **Current Blocks** pay realms at 1 / 4 / 9 / 20; each passes with three Forward Weeks. New exercises are neutral; extra sets, same-day doubles, exercise substitutions, plans, split slots, PRs, total volume, body-part settings, and deliberate dips cannot inflate progress. Misses never erase banked credit. Authoritative names, ETAs, and unlocks are in `docs/badge-unlock-chart.md`.
+
 ## BRONZE band — pays Form **The Quiet Kid** · scouter **iron** · realm **THRESHOLD**
 | # | Role | Badge | How you earn it | ETA | Ring shows |
 |---|---|---|---|---|---|

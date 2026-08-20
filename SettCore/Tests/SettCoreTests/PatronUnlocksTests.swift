@@ -35,8 +35,11 @@ struct PatronUnlocksTests {
         "many_angles", "no_weak_link", "perfect_form",
         "full_arsenal", "full_spectrum", "no_cold_corners",
         "bottomless", "master_of_arms", "wellspring_eternal",
-        // zyn — rebounds
-        "bounce_back", "chain_reaction", "momentum", "second_wind", "phoenix", "unbowed",
+        // zyn — forward sessions, weeks and current blocks
+        "momentum", "quiet_answer", "live_current",
+        "bounce_back", "chain_reaction", "undercurrent",
+        "second_wind", "hidden_reserve", "unbowed",
+        "phoenix", "still_thunder", "greencrown",
         // orin — phase discipline
         "true_north", "held_course", "polaris",
     ]
@@ -94,15 +97,15 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
-        #expect(config.badges.count == 71)
+        #expect(config.badges.count == 77)
         #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
         #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
-                == [.bronze: 15, .silver: 18, .gold: 21, .legendary: 17])
+                == [.bronze: 17, .silver: 19, .gold: 22, .legendary: 19])
         let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
                                         by: \.character).mapValues(\.count)
         #expect(bronzeByPatron == [
             .vego: 1, .barok: 3, .nyra: 3, .torren: 1,
-            .luma: 3, .gosi: 3, .zyn: 1,
+            .luma: 3, .gosi: 3, .zyn: 3,
         ])
     }
 
@@ -139,6 +142,18 @@ struct PatronUnlocksTests {
         #expect(PatronUnlocks.formTier(for: .gosi, badgeKeys: ["bottomless"])
                 == .zenith)
         #expect(PatronUnlocks.formTier(for: .gosi, badgeKeys: ["perfect_form"])
+                == .base)
+    }
+
+    @Test("Zyn's form ladder follows the Forward Session lane")
+    func zynFormRungsFollowForwardSessionLane() {
+        #expect(PatronUnlocks.formTier(for: .zyn, badgeKeys: ["bounce_back"])
+                == .ascendant)
+        #expect(PatronUnlocks.formTier(for: .zyn, badgeKeys: ["second_wind"])
+                == .radiant)
+        #expect(PatronUnlocks.formTier(for: .zyn, badgeKeys: ["phoenix"])
+                == .zenith)
+        #expect(PatronUnlocks.formTier(for: .zyn, badgeKeys: ["unbowed"])
                 == .base)
     }
 

@@ -505,41 +505,137 @@
       "blockWeeks": 4,
       "coverageWeeksRequired": 3
     },
+    "momentum": {
+      "name": "Momentum",
+      "rarity": "bronze",
+      "character": "zyn",
+      "threshold": 4,
+      "minEstablishedExercises": 2,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
+    },
+    "quiet_answer": {
+      "name": "Quiet Answer",
+      "rarity": "bronze",
+      "character": "zyn",
+      "threshold": 3,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
+    },
+    "live_current": {
+      "name": "Live Current",
+      "rarity": "bronze",
+      "character": "zyn",
+      "threshold": 1,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0,
+      "blockWeeks": 4,
+      "forwardWeeksRequired": 3
+    },
     "bounce_back": {
       "name": "Bounce Back",
       "rarity": "silver",
       "character": "zyn",
-      "baselineWeeks": 8,
-      "dipPercent": 75,
-      "answerPercent": 105,
-      "recoveryActiveWeeks": 2
+      "threshold": 28,
+      "minEstablishedExercises": 2,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
     },
     "chain_reaction": {
       "name": "Chain Reaction",
       "rarity": "silver",
       "character": "zyn",
-      "minPriorSamples": 8,
-      "recentDays": 14
+      "threshold": 10,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
     },
-    "momentum": {
-      "name": "Momentum",
-      "rarity": "bronze",
+    "undercurrent": {
+      "name": "Undercurrent",
+      "rarity": "silver",
       "character": "zyn",
-      "threshold": 5
+      "threshold": 4,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0,
+      "blockWeeks": 4,
+      "forwardWeeksRequired": 3
     },
     "second_wind": {
       "name": "Second Wind",
       "rarity": "gold",
       "character": "zyn",
-      "dropPercent": 5,
-      "historyWeeks": 8
+      "threshold": 72,
+      "minEstablishedExercises": 2,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
+    },
+    "hidden_reserve": {
+      "name": "Hidden Reserve",
+      "rarity": "gold",
+      "character": "zyn",
+      "threshold": 26,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
+    },
+    "unbowed": {
+      "name": "Unbowed",
+      "rarity": "gold",
+      "character": "zyn",
+      "threshold": 9,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0,
+      "blockWeeks": 4,
+      "forwardWeeksRequired": 3
     },
     "phoenix": {
       "name": "Phoenix",
       "rarity": "legendary",
       "character": "zyn",
-      "dropPercent": 7,
-      "historyWeeks": 12
+      "threshold": 176,
+      "minEstablishedExercises": 2,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
+    },
+    "still_thunder": {
+      "name": "Still Thunder",
+      "rarity": "legendary",
+      "character": "zyn",
+      "threshold": 54,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0
+    },
+    "greencrown": {
+      "name": "Greencrown",
+      "rarity": "legendary",
+      "character": "zyn",
+      "threshold": 20,
+      "minEstablishedExercises": 2,
+      "minJudgedSessions": 2,
+      "minForwardSessions": 1,
+      "exerciseChangeCapPercent": 5,
+      "minimumAverageChangeBasisPoints": 0,
+      "blockWeeks": 4,
+      "forwardWeeksRequired": 3
     },
     "raised_bar": {
       "name": "Raise the Bar",
@@ -560,17 +656,6 @@
       "shieldWeeks": 2,
       "referenceDays": 90,
       "holdPercent": 90
-    },
-    "unbowed": {
-      "name": "Unbowed",
-      "rarity": "gold",
-      "character": "zyn",
-      "spanWeeks": 32,
-      "medianWeeks": 8,
-      "dipPercent": 80,
-      "answerWeeks": 2,
-      "finishBlockWeeks": 4,
-      "finishPercent": 101
     },
     "held_course": {
       "name": "Held Course",
@@ -658,13 +743,6 @@
       "eta": "mo 11-14",
       "problem": "Live code counts above-best completed goals without the promised margin, hold duration, chase days, enabled-scope coverage, or edit-reset receipts.",
       "proposedFix": "Require 6 calls at +5%, held 21 days and chased on 6 days, covering min(5, enabled strength regions), with immutable declarations."
-    },
-    "second_wind": {
-      "name": "Second Wind",
-      "status": "NEXT — RECLAIM MARGIN",
-      "eta": "mo 8-14",
-      "problem": "Live code grants as soon as PL barely exceeds the old peak after a 5% drawdown, so rounding can turn a reclaim into a Gold badge.",
-      "proposedFix": "Arm on an organic 5% drawdown, then require recovery to 3% above the frozen peak and show peak, trough, and reclaim as separate states."
     }
   },
   "rival": {

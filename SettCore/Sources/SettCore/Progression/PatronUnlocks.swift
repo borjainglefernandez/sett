@@ -9,7 +9,7 @@ import Foundation
 /// makes them idempotent and fully retroactive for existing users.
 public enum PatronUnlocks {
 
-    /// The canonical badge→patron partition, exhaustive over the live 71-badge
+    /// The canonical badge→patron partition, exhaustive over the live 77-badge
     /// catalog. Every badge key appears in exactly one domain; this table is
     /// the single source of truth, and the tests hold it against the config so
     /// a badge rename breaks a test, not the feature. Keys retired from the live
@@ -36,8 +36,10 @@ public enum PatronUnlocks {
                   "many_angles", "no_weak_link", "perfect_form",
                   "full_arsenal", "full_spectrum", "no_cold_corners",
                   "bottomless", "master_of_arms", "wellspring_eternal"],
-        .zyn:    ["bounce_back", "chain_reaction", "momentum", "second_wind", "phoenix",
-                  "unbowed"],
+        .zyn:    ["momentum", "quiet_answer", "live_current",
+                  "bounce_back", "chain_reaction", "undercurrent",
+                  "second_wind", "hidden_reserve", "unbowed",
+                  "phoenix", "still_thunder", "greencrown"],
         .orin:   ["true_north", "held_course", "polaris"],
     ]
 
@@ -96,7 +98,7 @@ public enum PatronUnlocks {
         .torren: [["marksman"], ["serial_achiever"], ["called_shot"]],
         .luma:   [["even_trace"], ["verified_hypothesis"], ["rested_edge"]],
         .gosi:   [["many_angles"], ["full_arsenal"], ["bottomless"]],
-        .zyn:    [["momentum"], ["second_wind"], ["phoenix"]],
+        .zyn:    [["bounce_back"], ["second_wind"], ["phoenix"]],
         .orin:   [["trim_the_sails", "steady_hand", "set_the_course"],
                   ["cross_bearing", "true_north", "held_course"],
                   ["master_of_seasons", "polaris", "great_circle"]],

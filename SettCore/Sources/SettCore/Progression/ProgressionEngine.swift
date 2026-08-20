@@ -1320,8 +1320,12 @@ private struct BadgeEvaluator {
             return gosiCoverageWeekState(def).grant
         case "well_tended", "perfect_form", "no_cold_corners", "wellspring_eternal":
             return gosiCoverageBlockState(def).grant
-        case "momentum":
-            return momentum(def)
+        case "momentum", "bounce_back", "second_wind", "phoenix":
+            return zynForwardSessionState(def).grant
+        case "quiet_answer", "chain_reaction", "hidden_reserve", "still_thunder":
+            return zynForwardWeekState(def).grant
+        case "live_current", "undercurrent", "unbowed", "greencrown":
+            return zynCurrentBlockState(def).grant
         case "dawn_patrol":
             return nthQualifyingWorkout(def, threshold: def.params["threshold"] ?? 10) {
                 calendar.component(.hour, from: $0.workout.startedAt) < (def.params["beforeHour"] ?? 7)
@@ -1330,22 +1334,10 @@ private struct BadgeEvaluator {
             return nthQualifyingWorkout(def, threshold: def.params["threshold"] ?? 10) {
                 calendar.component(.hour, from: $0.workout.startedAt) >= (def.params["afterHour"] ?? 21)
             }
-        case "bounce_back":
-            return bounceBack(def)
-        case "chain_reaction":
-            return chainReaction(def)
-        case "second_wind":
-            return rebound(def, dropPercent: def.params["dropPercent"] ?? 5,
-                           usesCorePower: false)
-        case "phoenix":
-            return rebound(def, dropPercent: def.params["dropPercent"] ?? 7,
-                           usesCorePower: true)
         case "raised_bar":
             return raisedBarState(def).grant
         case "true_north":
             return trueNorthState(def).grant
-        case "unbowed":
-            return unbowedState(def).grant
         case "held_course":
             return heldCourseState(def).grant
         case "polaris":
@@ -1454,36 +1446,25 @@ private struct BadgeEvaluator {
         case "well_tended", "perfect_form", "no_cold_corners", "wellspring_eternal":
             let state = gosiCoverageBlockState(def)
             return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
-        case "momentum":
-            return ratio(Double(bestMomentumRun()), Double(def.params["threshold"] ?? 5))
-        case "bounce_back":
-            return BadgeProgress(fraction: bounceBackState(def).progress)
-        case "chain_reaction":
-            return BadgeProgress(fraction: chainReactionState(def).progress)
+        case "momentum", "bounce_back", "second_wind", "phoenix":
+            let state = zynForwardSessionState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "quiet_answer", "chain_reaction", "hidden_reserve", "still_thunder":
+            let state = zynForwardWeekState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "live_current", "undercurrent", "unbowed", "greencrown":
+            let state = zynCurrentBlockState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "raised_bar":
             return BadgeProgress(fraction: raisedBarState(def).progress)
         case "true_north":
             return BadgeProgress(fraction: trueNorthState(def).progress)
-        case "unbowed":
-            return BadgeProgress(fraction: unbowedState(def).progress)
         case "held_course":
             return BadgeProgress(fraction: heldCourseState(def).progress)
         case "polaris":
             return BadgeProgress(fraction: polarisState(def).progress)
         case "range_warden":
             return BadgeProgress(fraction: rangeWardenState(def).progress)
-        case "second_wind":
-            let rebound = reboundProgress(dropPercent: def.params["dropPercent"] ?? 5,
-                                          usesCorePower: false)
-            let history = Double(loggedWeekCount(upTo: asOf))
-                / Double(def.params["historyWeeks"] ?? 8)
-            return BadgeProgress(fraction: min(rebound, history))
-        case "phoenix":
-            let rebound = reboundProgress(dropPercent: def.params["dropPercent"] ?? 7,
-                                          usesCorePower: true)
-            let history = Double(loggedWeekCount(upTo: asOf))
-                / Double(def.params["historyWeeks"] ?? 12)
-            return BadgeProgress(fraction: min(rebound, history))
         // Remaining event-only feats are intentionally binary.
         default:
             return nil
@@ -2078,61 +2059,6 @@ private struct BadgeEvaluator {
                 return ContractState(
                     grant: BadgeGrant(key: def.key, earnedAt: weeks[endIndex].lastDate,
                                       valueSnapshot: passes,
-                                      workoutID: weeks[endIndex].workoutID),
-                    progress: 1)
-            }
-        }
-        return ContractState(grant: nil, progress: min(1, best))
-    }
-
-    /// Unbowed — no adversity is required. If a low week occurs naturally, it must be
-    /// answered within two weeks; the completed span must also finish above its start.
-    private func unbowedState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let spanWeeks = max(1, def.params["spanWeeks"] ?? 32)
-        let medianWeeks = max(1, def.params["medianWeeks"] ?? 8)
-        let dipFraction = Double(def.params["dipPercent"] ?? 80) / 100
-        let answerWeeks = max(1, def.params["answerWeeks"] ?? 2)
-        let finishBlock = max(1, def.params["finishBlockWeeks"] ?? 4)
-        let finishFraction = Double(def.params["finishPercent"] ?? 101) / 100
-        let weeks = completedWeekVolumes()
-        guard !weeks.isEmpty else { return ContractState(grant: nil, progress: 0) }
-        var best = min(1, Double(weeks.count) / Double(spanWeeks)) * 0.25
-        guard weeks.count >= spanWeeks + medianWeeks else {
-            return ContractState(grant: nil, progress: best)
-        }
-        for endIndex in (spanWeeks + medianWeeks - 1)..<weeks.count {
-            let startIndex = endIndex - spanWeeks + 1
-            var dips = 0
-            var answered = 0
-            var valid = true
-            for index in startIndex...endIndex {
-                let priorActive = weeks[..<index].filter { $0.tonnage > 0 }.suffix(medianWeeks)
-                guard priorActive.count == medianWeeks else { valid = false; break }
-                let baseline = median(priorActive.map(\.tonnage))
-                guard baseline > 0 else { valid = false; break }
-                if weeks[index].tonnage <= baseline * dipFraction {
-                    dips += 1
-                    let responseEnd = min(endIndex, index + answerWeeks)
-                    guard index < responseEnd else { valid = false; break }
-                    let didAnswer = weeks[(index + 1)...responseEnd]
-                        .contains { $0.tonnage >= baseline }
-                    if didAnswer { answered += 1 } else { valid = false; break }
-                }
-            }
-            let opening = weeks[startIndex..<min(endIndex + 1, startIndex + finishBlock)]
-                .map(\.tonnage)
-            let closingStart = max(startIndex, endIndex - finishBlock + 1)
-            let closing = weeks[closingStart...endIndex].map(\.tonnage)
-            let openingMean = opening.reduce(0, +) / Double(max(1, opening.count))
-            let closingMean = closing.reduce(0, +) / Double(max(1, closing.count))
-            let finishProgress = openingMean > 0
-                ? closingMean / (openingMean * finishFraction) : 0
-            let answerProgress = dips == 0 ? 1 : Double(answered) / Double(dips)
-            best = max(best, min(answerProgress, finishProgress))
-            if valid, finishProgress >= 1 {
-                return ContractState(
-                    grant: BadgeGrant(key: def.key, earnedAt: weeks[endIndex].lastDate,
-                                      valueSnapshot: answered,
                                       workoutID: weeks[endIndex].workoutID),
                     progress: 1)
             }
@@ -3853,234 +3779,224 @@ private struct BadgeEvaluator {
                           workoutID: qualifying.last?.workout.id)
     }
 
-    // MARK: Zyn — momentum & comebacks
+    // MARK: Zyn — one momentum language, three visible counters
 
-    private func momentum(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let needed = def.params["threshold"] ?? 5
-        guard needed >= 1 else { return nil }
-        var runs: [String: Int] = [:]
-        for session in qualifying {
-            // A generic quick-start title is not a routine identity and must not
-            // manufacture a "same routine" streak.
-            guard let routineID = session.workout.routineID else { continue }
-            let slot = routineID.uuidString
-            if netPositive[session.workout.id] == true {
-                let run = (runs[slot] ?? 0) + 1
-                runs[slot] = run
-                if run >= needed {
-                    return BadgeGrant(key: def.key, earnedAt: session.endedAt, valueSnapshot: needed,
-                                      workoutID: session.workout.id, exerciseID: nil)
-                }
-            } else {
-                runs[slot] = 0
-            }
-        }
-        return nil
-    }
-
-    private func bestMomentumRun() -> Int {
-        var runs: [String: Int] = [:]
-        var best = 0
-        for session in qualifying {
-            guard let routineID = session.workout.routineID else { continue }
-            let slot = routineID.uuidString
-            runs[slot] = netPositive[session.workout.id] == true ? (runs[slot] ?? 0) + 1 : 0
-            best = max(best, runs[slot] ?? 0)
-        }
-        return best
-    }
-
-    private struct ChainReactionState {
+    private struct ZynCounterState {
         let grant: BadgeGrant?
         let progress: Double
+        let label: String
     }
 
-    /// Chain Reaction — every CURRENTLY ENABLED routine slot must have a mature,
-    /// net-positive session inside the same trailing window. New slots block until
-    /// they have real history; archived slots leave the roster app-side and stop
-    /// counting. Candidate moments are replayed so an achievement remains derivable
-    /// even after its fourteen-day window has moved on.
-    private func chainReactionState(_ def: ProgressionConfig.BadgeDef) -> ChainReactionState {
-        let slots = input.activeRoutineIDs
-        guard !slots.isEmpty else { return ChainReactionState(grant: nil, progress: 0) }
-        let minimumPrior = max(1, def.params["minPriorSamples"] ?? 8)
-        let recentDays = max(1, def.params["recentDays"] ?? 14)
-        let sessionsBySlot = Dictionary(grouping: analysis.sessions.filter {
-            guard let routineID = $0.workout.routineID else { return false }
-            return slots.contains(routineID)
-        }) { $0.workout.routineID! }
+    private struct ZynForwardSessionEvidence {
+        let session: ProgressionEngine.Session
+        let judgedExercises: Int
+        let averageChangePercent: Double
+        let passes: Bool
+    }
 
-        func qualifyingGreen(for slot: UUID, at moment: Date)
-            -> ProgressionEngine.Session? {
-            let start = calendar.date(byAdding: .day, value: -recentDays,
-                                      to: moment) ?? moment
-            let sessions = sessionsBySlot[slot] ?? []
-            return sessions.enumerated().compactMap { index, session in
-                guard session.endedAt >= start,
-                      session.endedAt <= moment,
-                      index >= minimumPrior,
-                      netPositive[session.workout.id] == true else { return nil }
-                return session
-            }.max { $0.endedAt < $1.endedAt }
+    /// A Forward Session is the first qualifying workout of a local day and must
+    /// contain at least two exercises with prior history. For each repeated exercise,
+    /// Sett compares the best productive working set with that exercise's own most
+    /// recent qualifying session, caps that exercise's change at +/-5%, and averages
+    /// the like-for-like percentages with equal weight. A non-negative average passes.
+    /// New exercises are neutral, total set count cannot inflate the score, a second
+    /// same-day workout cannot count, and program changes establish new references.
+    private func zynForwardSessionEvidence(_ def: ProgressionConfig.BadgeDef)
+        -> [ZynForwardSessionEvidence] {
+        let minimumEstablished = max(1, def.params["minEstablishedExercises"] ?? 2)
+        let changeCap = Double(max(1, def.params["exerciseChangeCapPercent"] ?? 5))
+        let minimumAverage = Double(def.params["minimumAverageChangeBasisPoints"] ?? 0)
+            / 100
+        let recordsByWorkout = Dictionary(grouping: analysis.effectiveSets) {
+            $0.sample.workoutID
+        }
+        var previousScores: [UUID: Double] = [:]
+        var evidence: [ZynForwardSessionEvidence] = []
+
+        for session in qualifying where !session.workout.isCasual {
+            var scores: [UUID: Double] = [:]
+            for record in recordsByWorkout[session.workout.id] ?? [] {
+                let repCredit = ProgressionEngine.powerVolumeRepCredit(
+                    record.sample.reps, effectiveSet: config.effectiveSet)
+                // Extracted bodyweight movements already carry effective load. The
+                // one-gram fallback lets a zero-load repetition exercise compare reps
+                // with itself without ever making it comparable to another exercise.
+                let score = Double(max(1, record.sample.weightGrams)) * repCredit
+                scores[record.sample.exerciseID] = max(
+                    scores[record.sample.exerciseID] ?? 0, score)
+            }
+
+            let changes = scores.keys.compactMap { exerciseID -> Double? in
+                guard let current = scores[exerciseID],
+                      let previous = previousScores[exerciseID], previous > 0 else { return nil }
+                let percent = (current / previous - 1) * 100
+                return min(changeCap, max(-changeCap, percent))
+            }
+            let average = changes.isEmpty
+                ? 0 : changes.reduce(0, +) / Double(changes.count)
+            let passes = changes.count >= minimumEstablished && average >= minimumAverage
+            evidence.append(ZynForwardSessionEvidence(
+                session: session,
+                judgedExercises: changes.count,
+                averageChangePercent: average,
+                passes: passes))
+
+            // The comparison is always like-for-like against the most recent day,
+            // so a program edit never inflates or destroys another exercise's history.
+            for (exerciseID, score) in scores { previousScores[exerciseID] = score }
+        }
+        return evidence
+    }
+
+    private func zynForwardSessionState(_ def: ProgressionConfig.BadgeDef)
+        -> ZynCounterState {
+        let target = max(1, def.params["threshold"] ?? 4)
+        let passes = zynForwardSessionEvidence(def).filter(\.passes)
+        guard passes.count >= target else {
+            return ZynCounterState(
+                grant: nil,
+                progress: Double(passes.count) / Double(target),
+                label: "\(passes.count) forward sessions")
+        }
+        let evidence = passes[target - 1]
+        return ZynCounterState(
+            grant: BadgeGrant(key: def.key, earnedAt: evidence.session.endedAt,
+                              valueSnapshot: target,
+                              workoutID: evidence.session.workout.id),
+            progress: 1,
+            label: "\(target) forward sessions")
+    }
+
+    private struct ZynForwardWeekEvidence {
+        let week: WeekVolume
+        let judgedSessions: Int
+        let forwardSessions: Int
+        let passes: Bool
+    }
+
+    /// A Forward Week is a completed calendar week with at least two judgeable
+    /// sessions and at least one Forward Session. Additional workouts can help but
+    /// can never turn a passing week into a failure. It reads no workout plan, split,
+    /// weekly volume, PR target, or enabled-muscle roster. A missed or changing week
+    /// adds no credit and never erases a previously banked week.
+    private func zynForwardWeekEvidence(_ def: ProgressionConfig.BadgeDef)
+        -> [ZynForwardWeekEvidence] {
+        let minimumJudged = max(1, def.params["minJudgedSessions"] ?? 2)
+        let minimumForward = max(1, def.params["minForwardSessions"] ?? 1)
+        let minimumEstablished = max(1, def.params["minEstablishedExercises"] ?? 2)
+        let sessionsByWeek = Dictionary(grouping: zynForwardSessionEvidence(def)) {
+            ProgressionEngine.weekOrdinal($0.session.workout.startedAt,
+                                           calendar: calendar)
+        }
+        return completedWeekVolumes().map { week in
+            let ordinal = ProgressionEngine.weekOrdinal(week.interval.start,
+                                                         calendar: calendar)
+            let judged = (sessionsByWeek[ordinal] ?? []).filter {
+                $0.judgedExercises >= minimumEstablished
+            }
+            let forward = judged.count(where: \.passes)
+            return ZynForwardWeekEvidence(
+                week: week,
+                judgedSessions: judged.count,
+                forwardSessions: forward,
+                passes: judged.count >= minimumJudged
+                    && forward >= minimumForward)
+        }
+    }
+
+    private func zynForwardWeekState(_ def: ProgressionConfig.BadgeDef)
+        -> ZynCounterState {
+        let target = max(1, def.params["threshold"] ?? 3)
+        let passes = zynForwardWeekEvidence(def).filter(\.passes)
+        guard passes.count >= target else {
+            return ZynCounterState(
+                grant: nil,
+                progress: Double(passes.count) / Double(target),
+                label: "\(passes.count) forward weeks")
+        }
+        let evidence = passes[target - 1]
+        return ZynCounterState(
+            grant: BadgeGrant(key: def.key, earnedAt: evidence.week.lastDate,
+                              valueSnapshot: target, workoutID: evidence.week.workoutID),
+            progress: 1,
+            label: "\(target) forward weeks")
+    }
+
+    private struct ZynCurrentBlockLedger {
+        let completions: [WeekVolume]
+        let partialProgress: Double
+        let partialWeeks: Int
+        let partialHits: Int
+    }
+
+    /// Current Blocks are fixed, non-overlapping four-week blocks anchored to the
+    /// first completed week with two judgeable sessions. Three Forward Weeks make a
+    /// pass. A failed block adds nothing and erases nothing; there is no streak and
+    /// no way to accelerate the clock with additional same-day work.
+    private func zynCurrentBlockLedger(_ def: ProgressionConfig.BadgeDef)
+        -> ZynCurrentBlockLedger {
+        let blockWeeks = max(1, def.params["blockWeeks"] ?? 4)
+        let required = min(blockWeeks,
+                           max(1, def.params["forwardWeeksRequired"] ?? 3))
+        let minimumJudged = max(1, def.params["minJudgedSessions"] ?? 2)
+        let allRows = zynForwardWeekEvidence(def)
+        let rows: [ZynForwardWeekEvidence]
+        if let anchor = allRows.firstIndex(where: {
+            $0.judgedSessions >= minimumJudged
+        }) {
+            rows = Array(allRows[anchor...])
+        } else {
+            rows = []
         }
 
-        let moments = Set(sessionsBySlot.values.flatMap { $0.map(\.endedAt) }).sorted()
-        for moment in moments {
-            var receipts: [ProgressionEngine.Session] = []
-            for slot in slots {
-                guard let green = qualifyingGreen(for: slot, at: moment) else {
-                    receipts.removeAll(keepingCapacity: true)
-                    break
-                }
-                receipts.append(green)
-            }
-            if receipts.count == slots.count,
-               let last = receipts.max(by: { $0.endedAt < $1.endedAt }) {
-                return ChainReactionState(
-                    grant: BadgeGrant(key: def.key, earnedAt: moment,
-                                      valueSnapshot: slots.count,
-                                      workoutID: last.workout.id),
-                    progress: 1)
+        var completions: [WeekVolume] = []
+        let completeBlockCount = rows.count / blockWeeks
+        for block in 0..<completeBlockCount {
+            let start = block * blockWeeks
+            let slice = rows[start..<(start + blockWeeks)]
+            if slice.count(where: { $0.passes }) >= required, let last = slice.last {
+                completions.append(last.week)
             }
         }
 
-        let slotProgress = slots.map { slot -> Double in
-            if qualifyingGreen(for: slot, at: asOf) != nil { return 1 }
-            let count = sessionsBySlot[slot]?.count ?? 0
-            // Keep an immature slot visibly short of green even when it has exactly
-            // the eight prior samples; the ninth session still has to beat its reference.
-            return min(0.9, Double(count) / Double(minimumPrior + 1))
+        let partial = Array(rows.suffix(rows.count % blockWeeks))
+        let partialHits = partial.count(where: \.passes)
+        let partialProgress = partial.isEmpty ? 0 : min(
+            Double(partial.count) / Double(blockWeeks),
+            Double(partialHits) / Double(required))
+        return ZynCurrentBlockLedger(
+            completions: completions,
+            partialProgress: partialProgress,
+            partialWeeks: partial.count,
+            partialHits: partialHits)
+    }
+
+    private func zynCurrentBlockState(_ def: ProgressionConfig.BadgeDef)
+        -> ZynCounterState {
+        let target = max(1, def.params["threshold"] ?? 1)
+        let required = max(1, def.params["forwardWeeksRequired"] ?? 3)
+        let ledger = zynCurrentBlockLedger(def)
+        guard ledger.completions.count >= target else {
+            let noun = ledger.completions.count == 1 ? "block" : "blocks"
+            let label = ledger.partialWeeks == 0
+                ? "\(ledger.completions.count) current \(noun)"
+                : "\(ledger.completions.count) blocks · \(ledger.partialHits)/\(required) this block"
+            return ZynCounterState(
+                grant: nil,
+                progress: (Double(ledger.completions.count) + ledger.partialProgress)
+                    / Double(target),
+                label: label)
         }
-        return ChainReactionState(
-            grant: nil,
-            progress: slotProgress.reduce(0, +) / Double(slots.count))
+        let week = ledger.completions[target - 1]
+        return ZynCounterState(
+            grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
+                              valueSnapshot: target, workoutID: week.workoutID),
+            progress: 1,
+            label: "\(target) current \(target == 1 ? "block" : "blocks")")
     }
 
-    private func chainReaction(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        chainReactionState(def).grant
-    }
-
-    private struct BounceBackState {
-        let grant: BadgeGrant?
-        let progress: Double
-    }
-
-    /// Bounce Back — an event badge, not a reward for missing the plan.
-    ///
-    /// Eight ACTIVE baseline weeks establish normal volume. A genuinely light but
-    /// still-trained week arms the event; either of the next two ACTIVE weeks can
-    /// answer it by meeting the plan and reaching 105% of the frozen baseline. Empty
-    /// weeks neither arm nor consume the response window.
-    private func bounceBackState(_ def: ProgressionConfig.BadgeDef) -> BounceBackState {
-        let baselineWeeks = max(1, def.params["baselineWeeks"] ?? 8)
-        let dipFraction = Double(def.params["dipPercent"] ?? 75) / 100
-        let answerFraction = Double(def.params["answerPercent"] ?? 105) / 100
-        let answerActiveWeeks = max(1, def.params["recoveryActiveWeeks"] ?? 2)
-        let weeks = weekVolumes(upTo: asOf).filter { $0.interval.end <= asOf }
-        guard weeks.count > baselineWeeks else {
-            return BounceBackState(grant: nil, progress: 0)
-        }
-
-        var bestProgress = 0.0
-        for dipIndex in weeks.indices where dipIndex >= baselineWeeks {
-            let priorActive = weeks[..<dipIndex].filter { $0.tonnage > 0 }.suffix(baselineWeeks)
-            guard priorActive.count == baselineWeeks else { continue }
-            let baseline = median(priorActive.map(\.tonnage))
-            guard baseline > 0,
-                  weeks[dipIndex].tonnage > 0,
-                  weeks[dipIndex].tonnage <= baseline * dipFraction else { continue }
-
-            var activeAnswers = 0
-            for candidate in weeks.dropFirst(dipIndex + 1) {
-                let ordinal = ProgressionEngine.weekOrdinal(candidate.interval.start,
-                                                             calendar: calendar)
-                let trainedDays = qualDaysPerWeek[ordinal]?.count ?? 0
-                guard trainedDays > 0 else { continue }
-                activeAnswers += 1
-                guard activeAnswers <= answerActiveWeeks else { break }
-
-                let attendance = Double(trainedDays)
-                    / Double(planTarget(at: candidate.interval.start))
-                let volume = candidate.tonnage / (baseline * answerFraction)
-                bestProgress = max(bestProgress, min(attendance, volume))
-                if attendance >= 1, volume >= 1 {
-                    return BounceBackState(
-                        grant: BadgeGrant(
-                            key: def.key, earnedAt: candidate.lastDate,
-                            valueSnapshot: Int((candidate.tonnage / baseline * 100).rounded()),
-                            workoutID: candidate.workoutID),
-                        progress: 1)
-                }
-            }
-        }
-        return BounceBackState(grant: nil, progress: min(1, bestProgress))
-    }
-
-    private func bounceBack(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        bounceBackState(def).grant
-    }
-
-    private func reboundPower(_ eval: (date: Date, b: ProgressionEngine.PLBreakdown),
-                              usesCorePower: Bool) -> Int {
-        guard usesCorePower else { return eval.b.pl }
-        let plc = config.powerLevel
-        let raw = ProgressionEngine.rawPowerLevel(
-            strengthScoreLb: eval.b.ssLb,
-            weeklyVolumeLb: eval.b.wvlLb,
-            consistencyFactor: 1,
-            config: plc) * eval.b.openingRamp
-        return Int(raw.rounded())
-    }
-
-    private func rebound(_ def: ProgressionConfig.BadgeDef, dropPercent: Int,
-                         usesCorePower: Bool) -> BadgeGrant? {
-        guard let first = plBreakdowns.first else { return nil }
-        var peak = reboundPower(first, usesCorePower: usesCorePower)
-        var armedPeak: Int?
-        for eval in plBreakdowns.dropFirst() {
-            let power = reboundPower(eval, usesCorePower: usesCorePower)
-            if let target = armedPeak, power > target, meetsHistoryGate(def, at: eval.date) {
-                return BadgeGrant(key: def.key, earnedAt: eval.date,
-                                  valueSnapshot: power)
-            }
-            if power > peak {
-                peak = power
-            } else if peak > 0,
-                      Double(power) <= Double(peak) * (1 - Double(dropPercent) / 100) {
-                armedPeak = max(armedPeak ?? 0, peak)
-            }
-        }
-        return nil
-    }
-
-    private func reboundProgress(dropPercent: Int, usesCorePower: Bool) -> Double {
-        guard let first = plBreakdowns.first else { return 0 }
-        let firstPower = reboundPower(first, usesCorePower: usesCorePower)
-        var peak = firstPower
-        var armedPeak: Int?
-        var low = firstPower
-        var recovered = false
-        for eval in plBreakdowns.dropFirst() {
-            let power = reboundPower(eval, usesCorePower: usesCorePower)
-            if let target = armedPeak {
-                low = min(low, power)
-                if power > target { recovered = true }
-            }
-            if power > peak {
-                peak = power
-            } else if peak > 0,
-                      Double(power) <= Double(peak) * (1 - Double(dropPercent) / 100) {
-                armedPeak = peak
-                low = power
-                recovered = false
-            }
-        }
-        if recovered { return 1 }
-        guard let target = armedPeak, let latest = plBreakdowns.last,
-              target > low else { return 0 }
-        let current = reboundPower(latest, usesCorePower: usesCorePower)
-        return Double(current - low) / Double(target - low)
-    }
+    // Retired comeback evaluators below remain available to historical ledger keys;
+    // no live Zyn badge dispatches through them.
 
     private func returnToForm(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
         let gapDays = def.params["gapDays"] ?? 21

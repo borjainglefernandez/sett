@@ -70,17 +70,17 @@ PATRON_BY_NAME = {p["name"]: p for p in PATRONS}
 RETUNE_REMEDIATIONS = {
     "chain_reaction": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 10-12",
-        "problem": "Assumes a four-day split, matures around week 8-10, and can reset because only each slot's latest session counts.",
-        "proposal": "Scale to the user's enabled split. Judge each slot's best session in the last 14 days after 8 prior samples; publish week 10-12, not week 14.",
-        "validation": "Simulate 3/4/5-day plans; plan size alone must not change difficulty.",
+        "eta": "wk 12-16",
+        "problem": "The old rule depended on every enabled split slot maturing and turning green inside one 14-day window.",
+        "proposal": "Use Zyn's shared Forward Week counter and bank 10 weeks; a week needs 2 judgeable sessions and only 1 Forward Session, with no plan or split-slot model.",
+        "validation": "Unplanned, edited, 2/3/4/5-day and calisthenics histories all advance through the same visible counter.",
     },
     "bounce_back": {
         "decision": "IMPLEMENTED",
-        "eta": "conditional / wk 12-20",
-        "problem": "A calendar ETA is false: no progress can start until an organic week at or below 75% occurs, and some users may never create one.",
-        "proposal": "Classify as EVENT. After an 8-week baseline, open a two-active-week recovery window; require planned days and at least 105% baseline volume once.",
-        "validation": "Test travel, deload, cut and no-drawdown histories; show WAITING FOR EVENT first.",
+        "eta": "wk 9-12",
+        "problem": "The old comeback event could never progress until the user first produced a sufficiently light week.",
+        "proposal": "Use Zyn's shared Forward Session counter and bank 28 sessions; exercise-relative changes are capped at +/-5% and averaged, so no setback, plan, or above-normal volume is required.",
+        "validation": "Misses and program edits delay but never reset; extra sets and same-day doubles cannot accelerate the count.",
     },
     "bullseye": {
         "decision": "IMPLEMENTED",
@@ -147,10 +147,10 @@ RETUNE_REMEDIATIONS = {
     },
     "unbowed": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 33-36",
-        "problem": "The criterion pays around week 33 while the old consolidated ETA said week 36; a hidden clock would only mask the arithmetic.",
-        "proposal": "Keep gameplay unchanged, publish a week 33-36 range, and order neighboring Gold rewards from simulated P50 instead of adding tenure.",
-        "validation": "Replay flat, growing and holiday histories; expose every two-week answer deadline.",
+        "eta": "wk 38-42",
+        "problem": "The old 32-week answer-every-dip contract was difficult to explain, easy to reset, and still tied progress to an adversity event.",
+        "proposal": "Use Zyn's shared Current Block counter and bank 9 fixed blocks, each passing with 3 Forward Weeks out of 4.",
+        "validation": "One missed week per block is safe; failed blocks erase nothing; no workload or drawdown clause remains.",
     },
     "held_course": {
         "decision": "IMPLEMENTED",
@@ -168,10 +168,10 @@ RETUNE_REMEDIATIONS = {
     },
     "phoenix": {
         "decision": "IMPLEMENTED",
-        "eta": "conditional / mo 9-18",
-        "problem": "Two rare drawdowns plus both a new PL high and record 4-week volume may never occur and can reward deliberate detraining.",
-        "proposal": "Make Phoenix one organic 7% drawdown reclaimed to a new PL high. Record 4-week volume becomes bonus evidence, not a gate.",
-        "validation": "Show WAITING / DRAWDOWN / RECLAIM states; never count manual data deletion.",
+        "eta": "wk 54-62",
+        "problem": "Any drawdown-and-reclaim requirement can be indefinitely unavailable and makes a deliberate fall look useful.",
+        "proposal": "Use Zyn's shared Forward Session counter and bank 176 sessions; the capped, exercise-relative average rewards repeated return, not manufactured loss.",
+        "validation": "Flat, growing, cutting, deload and no-drawdown histories remain earnable without artificial volume.",
     },
     "singularity_witness": {
         "decision": "IMPLEMENTED",
@@ -293,11 +293,11 @@ RETUNE_REMEDIATIONS = {
         "validation": "No gate-open grant, exercise-switch inflation, one-set cherry-pick or high-rep exploit; extra legitimate work never disqualifies.",
     },
     "second_wind": {
-        "decision": "PENDING",
-        "eta": "mo 8-14",
-        "problem": "Live code grants when PL barely clears the old peak after a 5% drawdown, allowing a rounding-point reclaim.",
-        "proposal": "Arm on an organic 5% drawdown, then require 3% above the frozen peak; show peak, trough and reclaim states.",
-        "validation": "No deletion-created event, no one-point award, and no baseline movement after arming.",
+        "decision": "IMPLEMENTED",
+        "eta": "wk 23-27",
+        "problem": "The old rule required a 5% Power Level drop before progress could even begin, then exposed a rounding-sensitive reclaim.",
+        "proposal": "Use Zyn's shared Forward Session counter and bank 72 sessions; the capped, exercise-relative average needs no dip, peak, or hidden recovery state.",
+        "validation": "Extra sets, new exercises and same-day doubles cannot accelerate credit; ordinary stable training stays eligible.",
     },
 }
 
@@ -460,17 +460,21 @@ def enrich_audit(rows: list[dict]) -> list[dict]:
     gosi_coverage = {"full_circle", "no_weak_link", "full_spectrum", "master_of_arms"}
     gosi_blocks = {"well_tended", "perfect_form", "no_cold_corners", "wellspring_eternal"}
     gosi_simplified = gosi_arsenal | gosi_coverage | gosi_blocks
+    zyn_sessions = {"momentum", "bounce_back", "second_wind", "phoenix"}
+    zyn_weeks = {"quiet_answer", "chain_reaction", "hidden_reserve", "still_thunder"}
+    zyn_blocks = {"live_current", "undercurrent", "unbowed", "greencrown"}
+    zyn_simplified = zyn_sessions | zyn_weeks | zyn_blocks
     enriched = []
     for source in rows:
         row = dict(source)
         # The catalog's older confidence grades describe Nyra's superseded plan,
         # volume, shield, and timing contracts. Her live three-counter ladder has
         # deterministic reference pacing and no longer inherits those warnings.
-        row["confidence"] = "high" if row["key"] in nyra_simplified | gosi_simplified else confidence[row["key"]]
+        row["confidence"] = "high" if row["key"] in nyra_simplified | gosi_simplified | zyn_simplified else confidence[row["key"]]
         row["runtime"] = "LIVE" if row["key"] in live_keys else "STAGED"
-        if row["key"] in nyra_presence | gosi_arsenal | gosi_coverage:
+        if row["key"] in nyra_presence | gosi_arsenal | gosi_coverage | zyn_sessions | zyn_weeks:
             row["complexity"] = "SIMPLE"
-        elif row["key"] in nyra_rhythm | nyra_reliability | gosi_blocks:
+        elif row["key"] in nyra_rhythm | nyra_reliability | gosi_blocks | zyn_blocks:
             row["complexity"] = "ROLLING"
         else:
             row["complexity"] = progress_complexity(row)

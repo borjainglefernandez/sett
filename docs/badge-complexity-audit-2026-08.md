@@ -1,6 +1,6 @@
 # sett — Badge Catalog Complexity Audit (external catalog review)
 
-> Historical audit snapshot. Nyra, Luma, and Gosi's findings were resolved by locked three-counter contracts on 2026-08-20; use `docs/badge-unlock-chart.md` for their live criteria. Gosi now uses only Arsenal Marks, Complete Coverage Weeks, and fixed 3-of-4 Coverage Blocks, superseding every Gosi finding below.
+> Historical audit snapshot. Nyra, Luma, Gosi, and Zyn's findings were resolved by locked three-counter contracts on 2026-08-20; use `docs/badge-unlock-chart.md` for their live criteria. Zyn now uses only Forward Sessions, Forward Weeks, and fixed 3-of-4 Current Blocks, superseding every Zyn finding below.
 
 Reviewing a 96-badge catalog + 13 flagged decisions produced by another AI, against Borja's constraint: **don't make it too complex.**
 

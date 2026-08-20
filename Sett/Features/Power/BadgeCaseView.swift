@@ -36,17 +36,17 @@ struct BadgeSigilView: View {
         "chain_reaction", "chamber_resident", "clockspire_engine", "clockwork", "dawn_patrol",
         "deload_discipline", "duty_cycle", "even_trace", "explorer", "full_circle",
         "bedrock", "full_arsenal", "full_spectrum", "goal_getter", "heavy_day", "held_course",
-        "high_bench",
+        "greencrown", "hidden_reserve", "high_bench",
         "even_burn", "ignition", "in_the_zone",
         "limit_break", "marksman", "midnight_oil", "million_pound_club",
-        "kept_year", "keystone", "long_vigil", "many_angles", "master_of_arms", "momentum", "new_ceiling", "new_seam", "no_cold_corners", "no_weak_link", "peak_week", "perfect_form", "phoenix", "pilot_light",
+        "kept_year", "keystone", "live_current", "long_vigil", "many_angles", "master_of_arms", "momentum", "new_ceiling", "new_seam", "no_cold_corners", "no_weak_link", "peak_week", "perfect_form", "phoenix", "pilot_light",
         "polaris",
         "lossless", "perpetual_motion", "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
         "raised_bar", "range_warden", "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
-        "singularity_witness", "steady_flame", "surge_rider", "ten_million",
+        "quiet_answer", "singularity_witness", "steady_flame", "still_thunder", "surge_rider", "ten_million",
         "standing_stone", "steady_state", "the_ascent", "triple_threat", "true_north", "twenty_ton_day",
         "twice_struck", "unbowed", "unbroken_cadence", "unbroken_year",
-        "undimmed", "unified_theory", "verified_hypothesis", "controlled_descent",
+        "undercurrent", "undimmed", "unified_theory", "verified_hypothesis", "controlled_descent",
         "well_tended", "wellspring_eternal",
     ]
 
@@ -743,14 +743,20 @@ func criteriaText(for key: String) -> String {
     case "bottomless": "Earn 600 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
     case "master_of_arms": "Bank 60 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
     case "wellspring_eternal": "Bank 20 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks"
-    case "bounce_back": "After an 8-week baseline, answer a light week within 2 active weeks at 105% volume and on plan"
-    case "chain_reaction": "After 8 prior sessions per enabled routine, put every slot net-positive inside the same 14-day window"
-    case "momentum": "5 straight net-positive sessions of the same workout"
-    case "second_wind": "After 8 logged weeks, recover above a peak after a 5% PL drawdown"
-    case "phoenix": "After 12 logged weeks, reclaim a new core-power high after one organic 7% drawdown"
+    case "momentum": "Bank 4 Forward Sessions: in a 25-minute, 8-set workout, average at least 0% change across 2+ repeated exercises versus their own prior best sets; each exercise is capped at +/-5%"
+    case "quiet_answer": "Bank 3 Forward Weeks; each completed week needs 2+ judgeable workouts and at least 1 Forward Session"
+    case "live_current": "Bank 1 Current Block: 3 Forward Weeks inside a fixed 4-week block"
+    case "bounce_back": "Bank 28 Forward Sessions; missed or changing sessions never erase progress"
+    case "chain_reaction": "Bank 10 Forward Weeks; missed weeks add nothing and never reset the counter"
+    case "undercurrent": "Bank 4 Current Blocks; each fixed 4-week block needs 3 Forward Weeks"
+    case "second_wind": "Bank 72 Forward Sessions"
+    case "hidden_reserve": "Bank 26 Forward Weeks"
+    case "unbowed": "Bank 9 Current Blocks; failed blocks add nothing and erase nothing"
+    case "phoenix": "Bank 176 Forward Sessions"
+    case "still_thunder": "Bank 54 Forward Weeks"
+    case "greencrown": "Bank 20 Current Blocks; each fixed 4-week block needs 3 Forward Weeks"
     case "raised_bar": "After 16 logged weeks, set weekly volume 10% above a frozen 8-week norm and hit it in 8 of the next 10 weeks"
     case "true_north": "Hold every enabled strength region above 90% of its frozen 90-day reference in 20 of 24 weeks; 2 declared vacations may shield misses"
-    case "unbowed": "For 32 weeks, answer every sub-80% week within 2 weeks and finish above the opening 4-week average"
     case "held_course": "After 8 baseline weeks, hold one phase for 24 active weeks with 16 on-dose weeks and no back-to-back misses"
     case "clockspire_engine": "Bank 15 Rhythm Blocks; each needs at least 3 Active Weeks out of 4"
     case "polaris": "In one phase, pass dose, working-weight, and regional-strength checks in 40 of 44 active weeks, with quarterly frozen references and no back-to-back misses"
@@ -821,14 +827,20 @@ func crypticHint(for key: String) -> String {
     case "full_spectrum": "Carry complete coverage through half a year."
     case "no_cold_corners": "Keep every corner warm, block after block."
     case "bottomless": "Return to the tools until the arsenal has no bottom."
-    case "bounce_back": "Let one light active week sharpen the answer."
-    case "chain_reaction": "Bring every road in the split alive at once."
-    case "momentum": "The same climb, over and over, never slipping back."
-    case "second_wind": "Fall from a peak; return above it."
-    case "phoenix": "Let core power fall once, then forge a higher summit."
+    case "momentum": "Let repeated work begin to move as one."
+    case "quiet_answer": "Let one forward week answer another."
+    case "live_current": "Keep most weeks in one full turn moving forward."
+    case "bounce_back": "Return to the work and keep meeting it."
+    case "chain_reaction": "Bank enough forward weeks to make a chain."
+    case "undercurrent": "Let the current survive one block after another."
+    case "second_wind": "Find the next reserve inside familiar work."
+    case "hidden_reserve": "Keep the quiet pressure alive for half a year."
+    case "unbowed": "Let failed weeks pass without surrendering the current."
+    case "phoenix": "Return forward until the old ashes fall away."
+    case "still_thunder": "Let a year of forward weeks speak softly."
+    case "greencrown": "Make the burned ground carry a lasting current."
     case "raised_bar": "Name a higher standard, then make it ordinary."
     case "true_north": "Keep every enabled line fixed on its star."
-    case "unbowed": "Answer every low tide and finish on higher ground."
     case "held_course": "One banner. A long wake. Never drift twice."
     case "clockspire_engine": "Bank enough four-week rhythms to wake the Engine."
     case "polaris": "Bring all three instruments onto the fixed star."
