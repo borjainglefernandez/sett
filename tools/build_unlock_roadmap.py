@@ -105,10 +105,10 @@ RETUNE_REMEDIATIONS = {
     },
     "recovery_protocol": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 24-30",
-        "problem": "The old 180-night gate demanded six months of perfect manual logging, while iOS does not collect sleep unless a tracker writes it to HealthKit.",
-        "proposal": "Use 90 measured nights. After explicit opt-in, import Apple Health sleep read-only and merge overlapping stages; manual logging remains the fallback. Then pass 8 of 10 evaluable plan-and-recovery weeks.",
-        "validation": "Do not overlap baseline and trial; ignore nights under 3 hours; missing on-plan sleep pauses instead of failing.",
+        "eta": "wk 32-34",
+        "problem": "Sleep import, a personal sleep baseline, plan adherence and a rolling trial made the realm inaccessible to users without reliable sleep tracking.",
+        "proposal": "Use Luma's shared Recovery Week counter and bank 30 weeks; sleep remains useful recovery context, never an unlock gate.",
+        "validation": "Changing plan, sleep source, load or exercises cannot alter the counter; misses delay and never reset.",
     },
     "chamber_resident": {
         "decision": "IMPLEMENTED",
@@ -196,10 +196,10 @@ RETUNE_REMEDIATIONS = {
     },
     "unified_theory": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 68-78",
-        "problem": "Five recovery conditions must coincide for 32 weeks; one noisy week can erase months while one percent hides the blocker.",
-        "proposal": "Use quotas inside 32 weeks: plan+rest 26, stable volume 24, strong returns 10, and one 40-60% back-off. Keep all sub-gates visible.",
-        "validation": "Travel or missing sleep cannot reset unrelated completed evidence.",
+        "eta": "wk 62-72",
+        "problem": "Five simultaneous recovery conditions made one badge harder to explain than Luma's entire earlier ladder.",
+        "proposal": "Use the shared Recovery Cycle counter and bank 8 completed cycles.",
+        "validation": "Every cycle shows the same build -> user-marked 0-60% deload (including a full week off) -> return receipt; completed cycles never reset.",
     },
     "master_of_arms": {
         "decision": "IMPLEMENTED",
@@ -223,11 +223,11 @@ RETUNE_REMEDIATIONS = {
         "validation": "Reject edited, low-margin, short-hold and one-day targets; preserve clean first calls.",
     },
     "deload_discipline": {
-        "decision": "PENDING",
-        "eta": "wk 12-20",
-        "problem": "The live evaluator can award an empty week, rewarding absence rather than a trained back-off.",
-        "proposal": "Require a declared deload with 2 sessions at 40-60% of frozen normal, then return within 2 active weeks; vacations pause.",
-        "validation": "Zero-session weeks never grant; trained deloads and vacation boundaries replay correctly.",
+        "decision": "IMPLEMENTED",
+        "eta": "wk 14-18",
+        "problem": "A trained-only back-off excludes legitimate full weeks off, while an unmarked empty week cannot prove deload intent.",
+        "proposal": "Use the shared Recovery Cycle counter and require 2 completed cycles; the user marks the deload, which may be fully off or no more than 60% of baseline sets.",
+        "validation": "Unmarked absence never grants; marked 0-60% deloads do, and set count—not lifted weight or exercise choice—defines trained weeks.",
     },
     "perfect_form": {
         "decision": "PENDING",
@@ -251,11 +251,11 @@ RETUNE_REMEDIATIONS = {
         "validation": "Frequency goals contribute zero; batch declarations cannot compress the four-month floor.",
     },
     "rested_edge": {
-        "decision": "PENDING",
-        "eta": "mo 11-14",
-        "problem": "Live Rested Edge measures PR coverage; the roadmap's Equilibrium contract measures 44 plan+rest weeks and deload cycles.",
-        "proposal": "Choose one identity, then implement Equilibrium as 44 passing weeks plus 2 trained deload-return cycles and earned shields.",
-        "validation": "Resolve name/art migration before changing awards; show run, cycles and shields separately.",
+        "decision": "IMPLEMENTED",
+        "eta": "wk 51-55",
+        "problem": "Rested PR coverage depended on split shape, while the proposed plan-and-cycle compound was still too complex.",
+        "proposal": "Keep the legacy key, display Equilibrium, and award it at 96 Rested Workouts.",
+        "validation": "No PR, plan, muscle or exercise dependency remains; the visible counter is monotone and never resets.",
     },
     "bottomless": {
         "decision": "PENDING",
@@ -1376,7 +1376,7 @@ def draw_badge_audit_summary_page(c: canvas.Canvas, audit_rows: list[dict]) -> N
     eyebrow(c, "Rules fixed in this pass", 38, 508, GREEN, 7)
     fixes = [
         f"Peak Week, New Seam and Atlas Month now use exercise-relative work per set: {dispositions['REPAIRED']} repaired contracts total.",
-        "Recovery Protocol uses 90 measured nights with opt-in Apple Health import or manual fallback.",
+        "Luma uses Rested Workouts (exact 2-15-day gap), Recovery Weeks and user-marked Recovery Cycles; full weeks off can be deliberate deloads.",
         "Every group-based badge uses enabled groups/regions, capped to the enabled count, with a 28-day anti-toggle grace.",
         "High-rep sets up to 100 remain valid; strength caps at 12 and PL-volume tapers after 30.",
     ]

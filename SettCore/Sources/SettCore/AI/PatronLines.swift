@@ -83,10 +83,17 @@ public enum PatronLines {
 
         // Luma Q. — the Genius Engineer: reads recovery as data, warmly nerdy.
         "surge_rider":       "Five sessions straight off a full rest day. Rested input, better output — the data is unambiguous.",
-        "deload_discipline": "You backed off on purpose, then came back to full. A deliberate deload is the hardest experiment to run on yourself.",
-        "recovery_protocol": "A full week of real sleep, and you still trained. Textbook.",
-        "rested_edge":       "Six records, every one off a rested day. That isn't coincidence — that's a controlled result.",
-        "unified_theory":    "Plan, recovery, output, deload, return — thirty-two weeks and the whole model holds. Beautiful.",
+        "lossless":          "You marked the descent, took what recovery required, and returned clean. Nothing lost.",
+        "duty_cycle":        "Seven recovery weeks. Work and rest are finally sharing the circuit.",
+        "even_trace":        "Twenty rested workouts, all on the same clean signal. Repeatable results are beautiful.",
+        "deload_discipline": "Two chosen deloads and two full returns. That is recovery with intent.",
+        "steady_state":      "Eighteen recovery weeks banked. The system holds without strain.",
+        "verified_hypothesis":"Forty-four rested workouts. We are well past coincidence now.",
+        "controlled_descent":"Four declared descents and four clean returns. Textbook control.",
+        "recovery_protocol": "Thirty recovery weeks. No sleep score or rigid plan required — the training itself proves it.",
+        "rested_edge":       "Ninety-six rested workouts. Work and recovery have reached equilibrium.",
+        "unified_theory":    "Eight complete recovery cycles. Every descent has its return. Beautiful.",
+        "perpetual_motion":  "Eighty recovery weeks. The machine moves because it knows when to rest.",
         "lab_partner":       "Seven nights of data. Now I can actually read you. Fascinating.",
         "well_rested":       "Rested, then strong. Recovery isn't idle time — it's the experiment working.",
 

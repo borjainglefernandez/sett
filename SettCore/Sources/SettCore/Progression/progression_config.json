@@ -329,32 +329,77 @@
       "character": "luma",
       "threshold": 5
     },
+    "lossless": {
+      "name": "Lossless",
+      "rarity": "bronze",
+      "character": "luma",
+      "threshold": 1,
+      "buildRecoveryWeeks": 4,
+      "deloadCeilingPercent": 60,
+      "returnFloorPercent": 80,
+      "returnWindowWeeks": 2
+    },
+    "duty_cycle": {
+      "name": "Duty Cycle",
+      "rarity": "bronze",
+      "character": "luma",
+      "threshold": 7
+    },
+    "even_trace": {
+      "name": "Even Trace",
+      "rarity": "silver",
+      "character": "luma",
+      "threshold": 20
+    },
     "deload_discipline": {
       "name": "Deload Discipline",
       "rarity": "silver",
       "character": "luma",
-      "historyWeeks": 8,
-      "buildWeeks": 3,
-      "lowPercent": 60,
+      "threshold": 2,
+      "buildRecoveryWeeks": 4,
+      "deloadCeilingPercent": 60,
+      "returnFloorPercent": 80,
+      "returnWindowWeeks": 2
+    },
+    "steady_state": {
+      "name": "Steady State",
+      "rarity": "silver",
+      "character": "luma",
+      "threshold": 18
+    },
+    "verified_hypothesis": {
+      "name": "Verified Hypothesis",
+      "rarity": "gold",
+      "character": "luma",
+      "threshold": 44
+    },
+    "controlled_descent": {
+      "name": "Controlled Descent",
+      "rarity": "gold",
+      "character": "luma",
+      "threshold": 4,
+      "buildRecoveryWeeks": 4,
+      "deloadCeilingPercent": 60,
+      "returnFloorPercent": 80,
       "returnWindowWeeks": 2
     },
     "recovery_protocol": {
       "name": "Recovery Protocol",
       "rarity": "gold",
       "character": "luma",
-      "minNightsLogged": 90,
-      "windowWeeks": 10,
-      "weeksRequired": 8,
-      "nightsPerWeek": 4,
-      "minLoggedNightsPerWeek": 4,
-      "minNightMinutes": 180,
-      "sleepBarPercent": 90
+      "threshold": 30
     },
     "rested_edge": {
-      "name": "The Rested Edge",
+      "name": "Equilibrium",
       "rarity": "legendary",
       "character": "luma",
-      "restedGroups": 6
+      "threshold": 96
+    },
+    "perpetual_motion": {
+      "name": "Perpetual Motion",
+      "rarity": "legendary",
+      "character": "luma",
+      "threshold": 80
     },
     "explorer": {
       "name": "Explorer",
@@ -511,16 +556,11 @@
       "name": "Unified Theory",
       "rarity": "legendary",
       "character": "luma",
-      "windowWeeks": 32,
-      "planRestWeeks": 26,
-      "stableVolumeWeeks": 24,
-      "strongReturnWeeks": 10,
-      "backoffCycles": 1,
-      "stableFloorPercent": 75,
-      "stableCeilingPercent": 125,
-      "backoffFloorPercent": 40,
-      "backoffCeilingPercent": 60,
-      "backoffSessions": 2
+      "threshold": 8,
+      "buildRecoveryWeeks": 4,
+      "deloadCeilingPercent": 60,
+      "returnFloorPercent": 80,
+      "returnWindowWeeks": 2
     },
     "master_of_arms": {
       "name": "Master of Arms",
@@ -546,13 +586,6 @@
       "problem": "Live code grants on any completed PR target, but the catalog promises a real +3% call held for 14 days and chased on multiple days.",
       "proposedFix": "Reuse the Bullseye evidence ledger for the first call: freeze best-at-declaration, require +3%, 14 open days, 3 chase days, and a verified first crossing."
     },
-    "deload_discipline": {
-      "name": "Deload Discipline",
-      "status": "NEXT — FALSE POSITIVE",
-      "eta": "wk 12-20",
-      "problem": "The live evaluator can treat an empty week as a successful deload, rewarding absence instead of a trained back-off.",
-      "proposedFix": "Require a declared deload with at least 2 trained sessions at 40-60% of a frozen baseline, followed by a return within 2 active weeks; vacations pause the clock."
-    },
     "perfect_form": {
       "name": "Perfect Form",
       "status": "NEXT — WRONG VERB",
@@ -573,13 +606,6 @@
       "eta": "mo 6-10",
       "problem": "Live code counts any 10 completed goals, including quickly repeated frequency goals, instead of sustained called-shot craft.",
       "proposedFix": "Count 7 qualifying called shots across at least 4 exercises, with no more than 2 counted in one calendar month."
-    },
-    "rested_edge": {
-      "name": "The Rested Edge / Equilibrium",
-      "status": "NEXT — CONTRACT COLLISION",
-      "eta": "mo 11-14",
-      "problem": "Live code measures rested PR coverage, while the roadmap's legendary recovery contract is a long plan-plus-rest equilibrium with verified back-off cycles.",
-      "proposedFix": "Choose one identity, then implement the roadmap version as 44 plan-and-rest passing weeks plus 2 verified deload-return cycles, with one shield earned per 8 clean weeks."
     },
     "bottomless": {
       "name": "Bottomless",

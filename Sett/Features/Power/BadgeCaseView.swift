@@ -34,19 +34,19 @@ struct BadgeSigilView: View {
     private static let commissionedArtKeys: Set<String> = [
         "atlas_age", "atlas_month", "bottomless", "bounce_back", "bullseye", "called_shot",
         "chain_reaction", "chamber_resident", "clockspire_engine", "clockwork", "dawn_patrol",
-        "deload_discipline", "explorer",
+        "deload_discipline", "duty_cycle", "even_trace", "explorer",
         "bedrock", "full_arsenal", "full_spectrum", "goal_getter", "heavy_day", "held_course",
         "high_bench",
         "even_burn", "ignition", "in_the_zone",
         "limit_break", "marksman", "midnight_oil", "million_pound_club",
         "kept_year", "keystone", "long_vigil", "master_of_arms", "momentum", "new_ceiling", "new_seam", "peak_week", "perfect_form", "phoenix", "pilot_light",
         "polaris",
-        "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
+        "lossless", "perpetual_motion", "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
         "raised_bar", "range_warden", "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
         "singularity_witness", "steady_flame", "surge_rider", "ten_million",
-        "standing_stone", "the_ascent", "triple_threat", "true_north", "twenty_ton_day",
+        "standing_stone", "steady_state", "the_ascent", "triple_threat", "true_north", "twenty_ton_day",
         "twice_struck", "unbowed", "unbroken_cadence", "unbroken_year",
-        "undimmed", "unified_theory",
+        "undimmed", "unified_theory", "verified_hypothesis", "controlled_descent",
     ]
 
     private var hasCommissionedArt: Bool {
@@ -726,10 +726,16 @@ func criteriaText(for key: String) -> String {
     case "bullseye": "After completing one call and waiting 8 weeks, land a second 14-day, 4-chase call within 5% of its target"
     case "serial_achiever": "Complete 10 goals"
     case "called_shot": "Complete 5 above-your-best PR goals spanning 3 strength areas"
-    case "surge_rider": "Complete 5 rested-surge sessions"
-    case "deload_discipline": "Build for 3 weeks, deload to 60% or less, then return to median within 2 weeks"
-    case "recovery_protocol": "Log 90 sleep nights, then pass 8 of 10 plan-and-recovery weeks"
-    case "rested_edge": "Cover every enabled group with verified PRs; set the required share after rest"
+    case "surge_rider": "Complete 5 Rested Workouts: the first 25-minute, 8-set qualifying workout of a local day, 2–15 calendar days after the previous qualifying workout"
+    case "lossless": "Complete 1 Recovery Cycle: after 4 Recovery Weeks, mark a deload week in Settings; train at 60% or less of baseline or take the full week off, then make an 80%+ Recovery Week within 2 weeks"
+    case "duty_cycle": "Bank 7 Recovery Weeks: qualifying workouts on 2 days, including 1 Rested Workout"
+    case "even_trace": "Complete 20 Rested Workouts; each must be the first qualifying workout of a day and 2–15 days after the previous qualifying workout"
+    case "deload_discipline": "Complete 2 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
+    case "steady_state": "Bank 18 Recovery Weeks: qualifying workouts on 2 days, including 1 Rested Workout"
+    case "verified_hypothesis": "Complete 44 Rested Workouts; each must be the first qualifying workout of a day and 2–15 days after the previous qualifying workout"
+    case "controlled_descent": "Complete 4 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
+    case "recovery_protocol": "Bank 30 Recovery Weeks: qualifying workouts on 2 days, including 1 Rested Workout"
+    case "rested_edge": "Complete 96 Rested Workouts; each must be the first qualifying workout of a day and 2–15 days after the previous qualifying workout"
     case "explorer": "Train 20 different exercises"
     case "perfect_form": "Finish a 4+ exercise session with every movement net-positive"
     case "full_arsenal": "Train every tracked group with a primary set within 7 days"
@@ -747,7 +753,8 @@ func criteriaText(for key: String) -> String {
     case "clockspire_engine": "Bank 15 Rhythm Blocks; each needs at least 3 Active Weeks out of 4"
     case "polaris": "In one phase, pass dose, working-weight, and regional-strength checks in 40 of 44 active weeks, with quarterly frozen references and no back-to-back misses"
     case "range_warden": "Across 24 months, train under called targets in 18 months, cover every enabled strength region, and land 3 calls within 5%"
-    case "unified_theory": "Inside 32 weeks, bank 26 plan-and-rest weeks, 24 stable-volume weeks, 10 strong rested returns, and one verified 40–60% back-off"
+    case "unified_theory": "Complete 8 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
+    case "perpetual_motion": "Bank 80 Recovery Weeks: train on 2 days and begin at least 1 workout after a full rest day"
     case "master_of_arms": "Pass balance, two-angle variety, 21-day freshness, and plan-sized breadth in 10 of 12 weeks"
     default: "Criteria classified — keep training"
     }
@@ -794,9 +801,15 @@ func crypticHint(for key: String) -> String {
     case "serial_achiever": "Ten promises kept."
     case "called_shot": "Call the impossible across the whole body."
     case "surge_rider": "Let rest crest into work, again and again."
-    case "deload_discipline": "Choose the low tide, then return."
-    case "recovery_protocol": "Learn your true night, then recover without leaving the plan."
-    case "rested_edge": "Turn fresh days into sharper ceilings everywhere."
+    case "lossless": "Choose the descent—or complete stillness—then return with the signal intact."
+    case "duty_cycle": "Let work and rest share the circuit."
+    case "even_trace": "Make rested work repeat like a clean waveform."
+    case "deload_discipline": "Name the low tide yourself, then return."
+    case "steady_state": "Bank enough balanced weeks to quiet the noise."
+    case "verified_hypothesis": "Repeat the rested result until doubt disappears."
+    case "controlled_descent": "Lower the signal on purpose, then restore it."
+    case "recovery_protocol": "Make recovery a week-by-week practice."
+    case "rested_edge": "Balance work and rest until neither gives way."
     case "explorer": "Wander the whole armory."
     case "perfect_form": "A session where nothing slips."
     case "full_arsenal": "Every front of the body inside a week."
@@ -814,7 +827,8 @@ func crypticHint(for key: String) -> String {
     case "clockspire_engine": "Bank enough four-week rhythms to wake the Engine."
     case "polaris": "Bring all three instruments onto the fixed star."
     case "range_warden": "Keep the range, cover every front, and land clean."
-    case "unified_theory": "Make the whole recovery experiment hold at once."
+    case "unified_theory": "Complete the recovery experiment, cycle after cycle."
+    case "perpetual_motion": "Keep the machine moving by knowing when to rest."
     case "master_of_arms": "Keep every tool warm, balanced, and deeply known."
     case "atlas_age": "Let eighty solid weeks become an age."
     default: "Some trophies keep their secrets. Keep training."

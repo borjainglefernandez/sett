@@ -347,6 +347,8 @@ public final class UserSettingsStore {
     private static let untrackedSinceKey = "sett.volume.untrackedSince"
     private static let vacationWeeksKey = "sett.badges.vacationWeeks"
     private static let deloadWeeksKey = "sett.badges.deloadWeeks"
+    private static let deloadCadenceWeeksKey = "sett.badges.deloadCadenceWeeks"
+    private static let deloadCadenceAnchorKey = "sett.badges.deloadCadenceAnchor"
 
     /// The user-owned list of muscle groups that shapes volume tracking and
     /// completeness badges. Mutations go through `setMuscle(_:tracked:)` so the
@@ -357,9 +359,13 @@ public final class UserSettingsStore {
     /// anti-toggle recalibration window configured with the PL formula.
     public private(set) var muscleUntrackedSince: [Muscle: Date]
     /// User-declared ISO weeks used only by badge clocks. A vacation pauses rhythm
-    /// windows; a deload can become neutral only after the badge verifies its rebound.
+    /// windows; a deload is evidence only when the user marked that specific week.
+    /// The optional cadence is advisory and prospective: changing it cannot rewrite
+    /// historical deload declarations or manufacture old badge credit.
     public private(set) var declaredVacationWeekKeys: Set<String>
     public private(set) var declaredDeloadWeekKeys: Set<String>
+    public private(set) var deloadCadenceWeeks: Int
+    public private(set) var deloadCadenceAnchor: Date?
 
     public var unit: WeightUnit {
         didSet { UserDefaults.standard.set(unit.rawValue, forKey: "sett.unit") }
@@ -440,6 +446,12 @@ public final class UserSettingsStore {
             defaults.stringArray(forKey: Self.vacationWeeksKey) ?? [])
         self.declaredDeloadWeekKeys = Set(
             defaults.stringArray(forKey: Self.deloadWeeksKey) ?? [])
+        let storedCadence = defaults.integer(forKey: Self.deloadCadenceWeeksKey)
+        self.deloadCadenceWeeks = (4...12).contains(storedCadence) ? storedCadence : 0
+        let storedCadenceAnchor = defaults.double(forKey: Self.deloadCadenceAnchorKey)
+        self.deloadCadenceAnchor = storedCadenceAnchor > 0
+            ? Date(timeIntervalSince1970: storedCadenceAnchor)
+            : nil
         if !resolvedDates.isEmpty {
             let encoded: [String: Double] = Dictionary(uniqueKeysWithValues: resolvedDates.map {
                 ($0.key.rawValue, $0.value.timeIntervalSince1970)
@@ -515,10 +527,35 @@ public final class UserSettingsStore {
         if declared {
             declaredDeloadWeekKeys.insert(key)
             declaredVacationWeekKeys.remove(key)
+            deloadCadenceAnchor = calendar.dateInterval(of: .weekOfYear, for: date)?.start
         } else {
             declaredDeloadWeekKeys.remove(key)
         }
         persistBadgeClockExceptions()
+    }
+
+    /// Choose an optional reminder cadence. Zero means "as needed"; otherwise the
+    /// user can choose any interval from four through twelve weeks. This never
+    /// auto-declares a deload: the user still marks the actual week, which keeps
+    /// badge evidence prospective and prevents a later setting change from farming
+    /// historical Recovery Cycles.
+    public func setDeloadCadenceWeeks(_ weeks: Int, at date: Date = .now,
+                                     calendar: Calendar = .settISO()) {
+        let resolved = weeks == 0 ? 0 : max(4, min(12, weeks))
+        deloadCadenceWeeks = resolved
+        deloadCadenceAnchor = resolved == 0
+            ? nil
+            : calendar.dateInterval(of: .weekOfYear, for: date)?.start
+        persistBadgeClockExceptions()
+    }
+
+    /// The next advisory week measured from the last declared deload (or from the
+    /// moment a cadence was chosen). It is a suggestion only and may become overdue;
+    /// no badge rule reads this date until the user marks a real deload week.
+    public func nextSuggestedDeloadWeekStart(calendar: Calendar = .settISO()) -> Date? {
+        guard deloadCadenceWeeks > 0, let deloadCadenceAnchor else { return nil }
+        return calendar.date(byAdding: .weekOfYear, value: deloadCadenceWeeks,
+                             to: deloadCadenceAnchor)
     }
 
     /// The catalog floor: at least six groups, including one push, one pull and one
@@ -548,6 +585,14 @@ public final class UserSettingsStore {
                                   forKey: Self.vacationWeeksKey)
         UserDefaults.standard.set(declaredDeloadWeekKeys.sorted(),
                                   forKey: Self.deloadWeeksKey)
+        UserDefaults.standard.set(deloadCadenceWeeks,
+                                  forKey: Self.deloadCadenceWeeksKey)
+        if let deloadCadenceAnchor {
+            UserDefaults.standard.set(deloadCadenceAnchor.timeIntervalSince1970,
+                                      forKey: Self.deloadCadenceAnchorKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.deloadCadenceAnchorKey)
+        }
     }
 
     public func displayWeight(_ grams: Int) -> String {

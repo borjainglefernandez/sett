@@ -26,8 +26,10 @@ struct PatronUnlocksTests {
         "goal_getter", "marksman", "bullseye", "serial_achiever", "called_shot",
         "raised_bar", "range_warden",
         // luma — recovery
-        "surge_rider", "deload_discipline", "recovery_protocol", "rested_edge",
-        "unified_theory",
+        "surge_rider", "lossless", "duty_cycle",
+        "even_trace", "deload_discipline", "steady_state",
+        "verified_hypothesis", "controlled_descent", "recovery_protocol",
+        "rested_edge", "unified_theory", "perpetual_motion",
         // gosi — breadth
         "explorer", "perfect_form", "full_arsenal", "bottomless", "full_spectrum",
         "master_of_arms",
@@ -90,15 +92,15 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
-        #expect(config.badges.count == 58)
+        #expect(config.badges.count == 65)
         #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
         #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
-                == [.bronze: 11, .silver: 14, .gold: 18, .legendary: 15])
+                == [.bronze: 13, .silver: 16, .gold: 20, .legendary: 16])
         let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
                                         by: \.character).mapValues(\.count)
         #expect(bronzeByPatron == [
             .vego: 1, .barok: 3, .nyra: 3, .torren: 1,
-            .luma: 1, .gosi: 1, .zyn: 1,
+            .luma: 3, .gosi: 1, .zyn: 1,
         ])
     }
 
@@ -111,6 +113,18 @@ struct PatronUnlocksTests {
         #expect(PatronUnlocks.formTier(for: .nyra, badgeKeys: ["kept_year"])
                 == .zenith)
         #expect(PatronUnlocks.formTier(for: .nyra, badgeKeys: ["unbroken_year"])
+                == .base)
+    }
+
+    @Test("Luma's form ladder follows the Rested Workout lane")
+    func lumaFormRungsFollowRestedWorkoutLane() {
+        #expect(PatronUnlocks.formTier(for: .luma, badgeKeys: ["even_trace"])
+                == .ascendant)
+        #expect(PatronUnlocks.formTier(for: .luma, badgeKeys: ["verified_hypothesis"])
+                == .radiant)
+        #expect(PatronUnlocks.formTier(for: .luma, badgeKeys: ["rested_edge"])
+                == .zenith)
+        #expect(PatronUnlocks.formTier(for: .luma, badgeKeys: ["unified_theory"])
                 == .base)
     }
 

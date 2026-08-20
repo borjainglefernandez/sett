@@ -79,12 +79,23 @@ struct SettingsView: View {
                 Section {
                     Toggle("Pause badge clocks this week", isOn: vacationWeekBinding)
                         .foregroundStyle(SettColor.bone)
+                    Picker("Deload cadence", selection: deloadCadenceBinding) {
+                        Text("As needed").tag(0)
+                        ForEach(4...12, id: \.self) { weeks in
+                            Text("Every \(weeks) weeks").tag(weeks)
+                        }
+                    }
+                    .foregroundStyle(SettColor.bone)
+                    if let nextDeloadSuggestion {
+                        LabeledContent("Next suggestion", value: nextDeloadSuggestion)
+                            .foregroundStyle(SettColor.bone)
+                    }
                     Toggle("Mark this week as a deload", isOn: deloadWeekBinding)
                         .foregroundStyle(SettColor.bone)
                 } header: {
-                    Eyebrow("BADGE CLOCKS")
+                    Eyebrow("RECOVERY SCHEDULE")
                 } footer: {
-                    Text("Vacation pauses Clockwork's calendar. A declared deload is neutral for Undimmed only after you rebound to 95% of your frozen baseline. The two states are mutually exclusive.")
+                    Text("Choose your own cadence; 6–8 weeks is only a starting suggestion. The reminder never changes past badge progress. Mark the week you actually deload. It may be fully off or lighter training, and vacation and deload remain mutually exclusive.")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(SettColor.ash)
                 }
@@ -386,6 +397,21 @@ struct SettingsView: View {
                 services.session.syncActiveWorkoutPhase()
             }
         )
+    }
+
+    private var deloadCadenceBinding: Binding<Int> {
+        Binding(
+            get: { services.settings.deloadCadenceWeeks },
+            set: { services.settings.setDeloadCadenceWeeks($0) }
+        )
+    }
+
+    private var nextDeloadSuggestion: String? {
+        guard let date = services.settings.nextSuggestedDeloadWeekStart() else { return nil }
+        let currentWeekStart = Calendar.settISO()
+            .dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        let prefix = date < currentWeekStart ? "Due · " : "Week of "
+        return prefix + date.formatted(.dateTime.month(.abbreviated).day())
     }
 
     private var phaseFooter: String {

@@ -776,7 +776,24 @@ Use case: stylized-concept. Asset type: full-screen chamber-domain backdrop for 
 
 ---
 
-# Luma Q., the Genius Engineer — *recovery*
+# Luma Q., the Genius Engineer — *recovery* · simplified override (2026-08-20)
+
+This override replaces the original Luma criteria preserved below for design history. The live contract now uses only three cumulative, plan-free counters:
+
+- **Rested Workout** — the first 25-minute, 8-effective-set qualifying workout of local day D when the previous qualifying workout was 2–15 calendar days earlier. A 1-day gap has no full rest day; a 16+-day gap is a comeback and does not count.
+- **Recovery Week** — qualifying workouts on 2 different days plus at least 1 Rested Workout.
+- **Recovery Cycle** — bank 4 Recovery Weeks, explicitly mark a later week as a deload in Settings, then bank a Recovery Week at 80%+ of the four-week median within 2 weeks. The marked deload can be completely off or contain no more than 60% of that median. An unmarked empty week is absence, not a deload; completed cycles never reset.
+
+| Tier | Form / Rested Workouts | Scouter / Recovery Cycles | Realm / Recovery Weeks |
+|---|---|---|---|
+| bronze | **Surge Rider** — 5 · wk 3 | **Lossless** — 1 · wk 7 | **Duty Cycle** — 7 · wk 8 |
+| silver | **Even Trace** — 20 · wk 11 | **Deload Discipline** — 2 · wk 16 | **Steady State** — 18 · wk 20 |
+| gold | **Verified Hypothesis** — 44 · wk 24 | **Controlled Descent** — 4 · wk 30 | **Recovery Protocol** — 30 · wk 33 |
+| legendary | **Equilibrium** — 96 · wk 53 | **Unified Theory** — 8 · wk 68 | **Perpetual Motion** — 80 · wk 87 |
+
+The evaluator reads no declared workout plan, sleep log, lifted weight, muscle selection, or exercise roster. Working-set count is used only to recognize the marked deload/return shape of a Recovery Cycle, so getting stronger or changing equipment cannot disqualify progress. The lifter may choose "as needed" or an advisory 4–12-week cadence in Settings; 6–8 weeks is shown only as a starting suggestion. The cadence never backfills deloads—the actual week must be marked, so changing the schedule cannot manufacture historical cycles.
+
+## Archived Luma v5 design rationale — superseded by the override above
 
 ## BRONZE band — pays Form **The Engineer** · scouter **iron** · realm **THRESHOLD**
 | # | Role | Badge | How you earn it | ETA | Ring shows |

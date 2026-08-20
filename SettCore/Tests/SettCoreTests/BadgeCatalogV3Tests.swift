@@ -19,11 +19,13 @@ private func badgeWorkout(id: UUID = UUID(), start: Date,
                           bodyweightGrams: Int? = nil,
                           title: String = "Badge test",
                           routineID: UUID? = nil,
+                          isRestedSurge: Bool = false,
                           phase: TrainingPhase = .maintaining,
                           duration: TimeInterval = 3_600) -> WorkoutSample {
     WorkoutSample(id: id, title: title, startedAt: start,
                   endedAt: start.addingTimeInterval(duration),
                   bodyweightGrams: bodyweightGrams, routineID: routineID,
+                  isRestedSurge: isRestedSurge,
                   phase: phase)
 }
 
@@ -608,58 +610,39 @@ struct BadgeGateAndProgressTests {
         #expect(waiting.badgeProgress["bounce_back"]?.fraction == 0)
     }
 
-    @Test("Recovery Protocol opens at 90 nights and keeps baseline separate from trial")
-    func recoveryProtocolNinetyNightGate() throws {
+    @Test("Luma recovery weeks ignore plans and sleep while banking one honest week")
+    func lumaRecoveryWeeksArePlanAndSleepFree() throws {
         let calendar = badgeCalendar()
-        let baselineStart = badgeDate(2026, 1, 1, 12)
-        let trialStart = badgeDate(2026, 4, 6, 12)
+        let first = badgeDate(2026, 1, 5, 12)
         let exerciseID = UUID()
-
-        let baselineSleep = (0..<90).map { offset -> SleepSample in
-            let day = calendar.date(byAdding: .day, value: offset, to: baselineStart)!
-            return SleepSample(dateKey: calendar.dateKey(for: day), sleepScore: nil,
-                               totalSleepSeconds: 8 * 3_600)
-        }
         var workouts: [WorkoutSample] = []
         var samples: [SetSample] = []
-        var trialSleep: [SleepSample] = []
-        let failedWeeks: Set<Int> = [3, 8]
-        for week in 0..<10 {
-            for dayOffset in [0, 2, 4] {
+
+        for week in 0..<30 {
+            for (index, dayOffset) in [0, 2].enumerated() {
                 let start = calendar.date(byAdding: .day,
                                           value: week * 7 + dayOffset,
-                                          to: trialStart)!
-                let workout = badgeWorkout(start: start)
+                                          to: first)!
+                let workout = badgeWorkout(start: start,
+                                           isRestedSurge: index == 0)
                 workouts.append(workout)
                 samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .back,
                                             workout: workout, weightGrams: 80_000)
             }
-            for dayOffset in 0..<4 {
-                let day = calendar.date(byAdding: .day,
-                                        value: week * 7 + dayOffset,
-                                        to: trialStart)!
-                trialSleep.append(SleepSample(
-                    dateKey: calendar.dateKey(for: day), sleepScore: nil,
-                    totalSleepSeconds: (failedWeeks.contains(week) ? 6 : 8) * 3_600))
-            }
         }
-        let asOf = calendar.date(byAdding: .weekOfYear, value: 10, to: trialStart)!
-        let config = try ProgressionConfig.load()
-
-        let complete = ProgressionEngine.compute(
+        let asOf = calendar.date(byAdding: .weekOfYear, value: 30, to: first)!
+        let snapshot = ProgressionEngine.compute(
             input: badgeInput(workouts: workouts, sets: samples,
-                              sleep: baselineSleep + trialSleep),
-            config: config, calendar: calendar, asOf: asOf)
-        #expect(complete.badges.first { $0.key == "recovery_protocol" }?.valueSnapshot == 8)
-        #expect(complete.badgeProgress["recovery_protocol"]?.fraction == 1)
+                              sleep: [], plannedDays: 7),
+            config: try ProgressionConfig.load(), calendar: calendar, asOf: asOf)
 
-        let sixtyOnly = ProgressionEngine.compute(
-            input: badgeInput(workouts: workouts, sets: samples,
-                              sleep: Array(baselineSleep.prefix(60))),
-            config: config, calendar: calendar, asOf: asOf)
-        #expect(!sixtyOnly.badges.contains { $0.key == "recovery_protocol" })
-        #expect(abs((sixtyOnly.badgeProgress["recovery_protocol"]?.fraction ?? 0)
-                    - (1.0 / 3.0)) < 0.000_001)
+        #expect(snapshot.badges.first { $0.key == "duty_cycle" }?.valueSnapshot == 7)
+        #expect(snapshot.badges.first { $0.key == "steady_state" }?.valueSnapshot == 18)
+        #expect(snapshot.badges.first { $0.key == "recovery_protocol" }?.valueSnapshot == 30)
+        #expect(!snapshot.badges.contains { $0.key == "perpetual_motion" })
+        #expect(snapshot.badgeProgress["perpetual_motion"]?.fraction == 0.375)
+        #expect(snapshot.badges.contains { $0.key == "even_trace" })
+        #expect(!snapshot.badges.contains { $0.key == "verified_hypothesis" })
     }
 
     @Test("Peak Week rewards established per-set progress and rejects heavier substitutions")
@@ -759,33 +742,86 @@ struct BadgeGateAndProgressTests {
         #expect(snapshot.badgeProgress["new_seam"]?.fraction == 1)
     }
 
-    @Test("Deload Discipline recognizes a zero-workout ISO week between build and return")
-    func deloadRecognizesEmptyWeek() throws {
+    @Test("Luma cycles require a marked deload and accept training or a full week off")
+    func lumaRecoveryCyclesUseDeclaredDeloadsAndAccumulate() throws {
         let exerciseID = UUID()
         let first = badgeDate(2026, 1, 5, 12)
+        let calendar = badgeCalendar()
+
+        func addWeek(_ week: Int, setCounts: [Int], to workouts: inout [WorkoutSample],
+                     samples: inout [SetSample]) {
+            for (index, count) in setCounts.enumerated() {
+                let start = calendar.date(byAdding: .day,
+                                          value: week * 7 + index * 2,
+                                          to: first)!
+                let workout = badgeWorkout(start: start,
+                                           isRestedSurge: index == 0)
+                workouts.append(workout)
+                samples += badgeWorkingSets(exerciseID: exerciseID,
+                                            muscle: .quadriceps,
+                                            workout: workout,
+                                            weightGrams: 100_000,
+                                            count: count)
+            }
+        }
+
+        // Four 16-set Recovery Weeks, one MARKED 8-set light week, then a 16-set
+        // Recovery Week complete the first cycle. The return begins the next
+        // four-week build, so three more normal weeks precede cycle two.
         var workouts: [WorkoutSample] = []
         var samples: [SetSample] = []
+        for week in 0..<4 { addWeek(week, setCounts: [8, 8], to: &workouts, samples: &samples) }
+        addWeek(4, setCounts: [8], to: &workouts, samples: &samples)
+        addWeek(5, setCounts: [8, 8], to: &workouts, samples: &samples)
+        for week in 6..<9 { addWeek(week, setCounts: [8, 8], to: &workouts, samples: &samples) }
+        addWeek(9, setCounts: [8], to: &workouts, samples: &samples)
+        addWeek(10, setCounts: [8, 8], to: &workouts, samples: &samples)
 
-        for week in 0..<8 {
-            let start = badgeCalendar().date(byAdding: .weekOfYear, value: week, to: first)!
-            let workout = badgeWorkout(start: start)
-            workouts.append(workout)
-            samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .quadriceps,
-                                        workout: workout, weightGrams: 100_000)
-        }
-        // Week 8 is the deliberate zero-volume deload; week 9 returns to baseline.
-        let comebackStart = badgeCalendar().date(byAdding: .weekOfYear, value: 9, to: first)!
-        let comeback = badgeWorkout(start: comebackStart)
-        workouts.append(comeback)
-        samples += badgeWorkingSets(exerciseID: exerciseID, muscle: .quadriceps,
-                                    workout: comeback, weightGrams: 100_000)
-
-        let snapshot = ProgressionEngine.compute(
+        let asOf = calendar.date(byAdding: .weekOfYear, value: 11, to: first)!
+        let declaredLightWeeks = Set([4, 9].map { week in
+            calendar.isoWeekKey(for: calendar.date(byAdding: .weekOfYear,
+                                                    value: week, to: first)!)
+        })
+        let unmarkedLightWeek = ProgressionEngine.compute(
             input: badgeInput(workouts: workouts, sets: samples),
-            config: try ProgressionConfig.load(), calendar: badgeCalendar(),
-            asOf: comeback.endedAt!.addingTimeInterval(60))
+            config: try ProgressionConfig.load(), calendar: calendar,
+            asOf: calendar.date(byAdding: .weekOfYear, value: 6, to: first)!)
+        #expect(!unmarkedLightWeek.badges.contains { $0.key == "lossless" })
 
-        #expect(snapshot.badges.contains { $0.key == "deload_discipline" })
+        let complete = ProgressionEngine.compute(
+            input: badgeInput(workouts: workouts, sets: samples,
+                              deloadWeeks: declaredLightWeeks, plannedDays: 7),
+            config: try ProgressionConfig.load(), calendar: calendar, asOf: asOf)
+        #expect(complete.badges.contains { $0.key == "lossless" })
+        #expect(complete.badges.contains { $0.key == "deload_discipline" })
+        #expect(!complete.badges.contains { $0.key == "controlled_descent" })
+        #expect((complete.badgeProgress["controlled_descent"]?.fraction ?? 0) > 0.5)
+        #expect((complete.badgeProgress["controlled_descent"]?.fraction ?? 1) < 0.6)
+
+        // A blank week without a declaration is merely absence and earns no cycle.
+        var absentWorkouts: [WorkoutSample] = []
+        var absentSamples: [SetSample] = []
+        for week in 0..<4 {
+            addWeek(week, setCounts: [8, 8], to: &absentWorkouts,
+                    samples: &absentSamples)
+        }
+        addWeek(5, setCounts: [8, 8], to: &absentWorkouts, samples: &absentSamples)
+        let absent = ProgressionEngine.compute(
+            input: badgeInput(workouts: absentWorkouts, sets: absentSamples),
+            config: try ProgressionConfig.load(), calendar: calendar,
+            asOf: calendar.date(byAdding: .weekOfYear, value: 6, to: first)!)
+        #expect(!absent.badges.contains { $0.key == "lossless" })
+
+        // Mark that same blank calendar week as a deload and it becomes a valid
+        // full-week-off descent; the 16-set Recovery Week then closes the cycle.
+        let fullWeekOffKey = calendar.isoWeekKey(
+            for: calendar.date(byAdding: .weekOfYear, value: 4, to: first)!)
+        let declaredAbsence = ProgressionEngine.compute(
+            input: badgeInput(workouts: absentWorkouts, sets: absentSamples,
+                              deloadWeeks: [fullWeekOffKey]),
+            config: try ProgressionConfig.load(), calendar: calendar,
+            asOf: calendar.date(byAdding: .weekOfYear, value: 6, to: first)!)
+        #expect(declaredAbsence.badges.contains { $0.key == "lossless" })
     }
 
     @Test("Atlas Month freezes at 48 weeks and never punishes extra candidate work")
@@ -910,6 +946,10 @@ struct BadgeGateAndProgressTests {
             "steady_flame", "clockwork", "long_vigil",
             "chamber_resident", "undimmed", "unbroken_cadence",
             "kept_year", "unbroken_year",
+            "surge_rider", "lossless", "duty_cycle",
+            "even_trace", "deload_discipline", "steady_state",
+            "verified_hypothesis", "controlled_descent", "recovery_protocol",
+            "rested_edge", "unified_theory", "perpetual_motion",
         ])
         let config = try ProgressionConfig.load()
         #expect(approved.isSubset(of: Set(config.badges.map(\.key))))
@@ -926,7 +966,7 @@ struct BadgeGateAndProgressTests {
         }
     }
 
-    @Test("Barok and Nyra repairs leave the remaining audit queue visible")
+    @Test("Barok, Nyra, and Luma repairs leave the remaining audit queue visible")
     func nextAttentionQueueIsVisible() throws {
         let config = try ProgressionConfig.load()
         let attention = Dictionary(uniqueKeysWithValues: config.badgeAttention.map { ($0.key, $0) })
@@ -944,8 +984,15 @@ struct BadgeGateAndProgressTests {
             #expect(config.badges.contains { $0.key == key })
             #expect(attention[key] == nil)
         }
-        for key in ["marksman", "deload_discipline", "perfect_form", "scanner_breaker",
-                    "serial_achiever", "rested_edge", "bottomless", "called_shot",
+        for key in ["surge_rider", "lossless", "duty_cycle",
+                    "even_trace", "deload_discipline", "steady_state",
+                    "verified_hypothesis", "controlled_descent", "recovery_protocol",
+                    "rested_edge", "unified_theory", "perpetual_motion"] {
+            #expect(config.badges.contains { $0.key == key })
+            #expect(attention[key] == nil)
+        }
+        for key in ["marksman", "perfect_form", "scanner_breaker",
+                    "serial_achiever", "bottomless", "called_shot",
                     "second_wind"] {
             #expect(attention[key]?.status.hasPrefix("NEXT") == true,
                     "\(key) should be flagged as a next-review contract")

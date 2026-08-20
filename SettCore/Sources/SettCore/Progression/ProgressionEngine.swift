@@ -186,8 +186,9 @@ public struct ProgressionInput: Sendable {
     /// History cannot distinguish an intentionally retired slot from one that has
     /// merely gone quiet, so breadth badges receive the live roster explicitly.
     public let activeRoutineIDs: Set<UUID>
-    /// Explicitly declared calendar exceptions. Vacation weeks pause rhythm clocks;
-    /// deload weeks are neutral only when a badge also verifies the rebound.
+    /// Explicitly declared calendar exceptions. Vacation weeks pause applicable
+    /// clocks; a deload key proves intent for that specific week, while the badge
+    /// still verifies its workload shape and subsequent return.
     public let declaredVacationWeekKeys: Set<String>
     public let declaredDeloadWeekKeys: Set<String>
     /// The current plan's weekly ask, resolved app-side from goal + schedule. The
@@ -1212,6 +1213,7 @@ private struct BadgeEvaluator {
     let qualPerWeek: [Int: [ProgressionEngine.Session]]
     let trainedDayStarts: [Date]
     let hardSets: [SetSample]
+    let completedWorkouts: [WorkoutSample]
 
     init(analysis: ProgressionEngine.Analysis, qualifying: [ProgressionEngine.Session],
          plEvals: [(date: Date, pl: Int)],
@@ -1253,6 +1255,9 @@ private struct BadgeEvaluator {
         self.hardSets = input.sets
             .filter { !$0.isWarmup && $0.completedAt <= asOf }
             .sorted(by: SampleExtractor.setSampleComesBefore)
+        self.completedWorkouts = input.workouts
+            .filter { ($0.endedAt ?? .distantFuture) <= asOf }
+            .sorted(by: SampleExtractor.workoutSampleComesBefore)
     }
 
     func grant(for def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
@@ -1305,14 +1310,12 @@ private struct BadgeEvaluator {
             return labPartner(def)
         case "well_rested":
             return wellRested(def)
-        case "recovery_protocol":
-            return recoveryProtocol(def)
-        case "surge_rider":
-            return surgeRider(def)
-        case "deload_discipline":
-            return deloadDiscipline(def)
-        case "rested_edge":
-            return restedEdge(def)
+        case "surge_rider", "even_trace", "verified_hypothesis", "rested_edge":
+            return lumaRestedWorkoutState(def).grant
+        case "lossless", "deload_discipline", "controlled_descent", "unified_theory":
+            return lumaRecoveryCycleState(def).grant
+        case "duty_cycle", "steady_state", "recovery_protocol", "perpetual_motion":
+            return lumaRecoveryWeekState(def).grant
         case "explorer":
             return explorer(def)
         case "full_arsenal":
@@ -1353,8 +1356,6 @@ private struct BadgeEvaluator {
             return polarisState(def).grant
         case "range_warden":
             return rangeWardenState(def).grant
-        case "unified_theory":
-            return unifiedTheoryState(def).grant
         case "master_of_arms":
             return masterOfArmsState(def).grant
         case "rival_slayer":
@@ -1438,25 +1439,18 @@ private struct BadgeEvaluator {
             let count = Double(state.goals) / Double(def.params["threshold"] ?? 5)
             let buckets = Double(state.buckets) / Double(def.params["buckets"] ?? 3)
             return BadgeProgress(fraction: min(count, buckets))
-        case "surge_rider":
-            let count = qualifying.filter(\.workout.isRestedSurge).count
-            return ratio(Double(count), Double(def.params["threshold"] ?? 5))
-        case "recovery_protocol":
-            return BadgeProgress(fraction: recoveryProtocolState(def).progress)
-        case "rested_edge":
-            // Mirrors the grant: full coverage AND `restedGroups` of them rested.
-            let interval = lifetimeInterval(endingAt: asOf)
-            let required = requiredGroups(in: interval)
-            guard !required.isEmpty else { return BadgeProgress(fraction: 0) }
-            let allCovered = Set(analysis.prEvents.lazy.filter { $0.date <= asOf }.map(\.muscle))
-                .intersection(required)
-            let restedCovered = restedPRMuscles(upTo: asOf).intersection(required)
-            let restedNeeded = min(def.params["restedGroups"] ?? 6, required.count)
-            let coverage = Double(allCovered.count) / Double(required.count)
-            let rested = restedNeeded == 0 ? 1
-                : Double(min(restedCovered.count, restedNeeded)) / Double(restedNeeded)
-            return BadgeProgress(fraction: min(coverage, rested),
-                                 earnedLabel: "\(required.count) groups")
+        case "surge_rider", "even_trace", "verified_hypothesis", "rested_edge":
+            let state = lumaRestedWorkoutState(def)
+            return BadgeProgress(fraction: state.progress,
+                                 earnedLabel: "\(lumaRestedWorkouts.count) rested workouts")
+        case "lossless", "deload_discipline", "controlled_descent", "unified_theory":
+            let state = lumaRecoveryCycleState(def)
+            return BadgeProgress(fraction: state.progress,
+                                 earnedLabel: "\(lumaRecoveryCycleEvidence(def).count) cycles")
+        case "duty_cycle", "steady_state", "recovery_protocol", "perpetual_motion":
+            let state = lumaRecoveryWeekState(def)
+            return BadgeProgress(fraction: state.progress,
+                                 earnedLabel: "\(lumaRecoveryWeeks.count) recovery weeks")
         case "explorer":
             let count = Set(analysis.effectiveSets.map(\.sample.exerciseID)).count
             return ratio(Double(count), Double(def.params["threshold"] ?? 20))
@@ -1494,8 +1488,6 @@ private struct BadgeEvaluator {
             return BadgeProgress(fraction: polarisState(def).progress)
         case "range_warden":
             return BadgeProgress(fraction: rangeWardenState(def).progress)
-        case "unified_theory":
-            return BadgeProgress(fraction: unifiedTheoryState(def).progress)
         case "master_of_arms":
             return BadgeProgress(fraction: masterOfArmsState(def).progress)
         case "second_wind":
@@ -1741,6 +1733,12 @@ private struct BadgeEvaluator {
     private struct WeekVolume {
         let interval: DateInterval
         let tonnage: Double
+        let effectiveSetCount: Int
+        /// Every completed workout, even one below the qualification floor. This
+        /// distinguishes a true week off from a very short or under-filled session.
+        let loggedWorkoutCount: Int
+        let qualifyingDayCount: Int
+        let restedWorkoutCount: Int
         let lastDate: Date
         let workoutID: UUID?
     }
@@ -1820,9 +1818,22 @@ private struct BadgeEvaluator {
                     && $0.workout.startedAt >= interval.start
                     && $0.workout.startedAt < interval.end
             }
+            let loggedWorkoutCount = completedWorkouts.count {
+                ($0.endedAt ?? .distantFuture) <= date
+                    && $0.startedAt >= interval.start
+                    && $0.startedAt < interval.end
+            }
             let last = sessions.max { $0.endedAt < $1.endedAt }
             return WeekVolume(interval: interval,
                               tonnage: Double(verifiedTonnageGrams(in: interval)),
+                              effectiveSetCount: sessions.reduce(0) {
+                                  $0 + $1.qualifyingSetCount
+                              },
+                              loggedWorkoutCount: loggedWorkoutCount,
+                              qualifyingDayCount: Set(sessions.map(\.dayKey)).count,
+                              restedWorkoutCount: sessions.count {
+                                  $0.workout.isRestedSurge
+                              },
                               lastDate: last?.endedAt ?? min(interval.end, date),
                               workoutID: last?.workout.id)
         }
@@ -2411,6 +2422,10 @@ private struct BadgeEvaluator {
             guard let interval = weekInterval(containing: start) else { return nil }
             return WeekVolume(interval: interval,
                               tonnage: Double(verifiedTonnageGrams(in: interval)),
+                              effectiveSetCount: 0,
+                              loggedWorkoutCount: 0,
+                              qualifyingDayCount: 0,
+                              restedWorkoutCount: 0,
                               lastDate: interval.end, workoutID: nil)
         }
         return medianBucketDose(over: rows, required: required)
@@ -2614,73 +2629,6 @@ private struct BadgeEvaluator {
                 return ContractState(
                     grant: BadgeGrant(key: def.key, earnedAt: earnedAt,
                                       valueSnapshot: active), progress: 1)
-            }
-        }
-        return ContractState(grant: nil, progress: min(1, best))
-    }
-
-    private func trailingActiveMedian(before index: Int, weeks: [WeekVolume],
-                                      count: Int) -> Double {
-        guard index > 0 else { return 0 }
-        return median(weeks[..<index].filter { $0.tonnage > 0 }.suffix(count).map(\.tonnage))
-    }
-
-    /// Unified Theory uses independent, visible quotas. One noisy week can cost one
-    /// quota unit, but it cannot erase the other evidence already banked in the block.
-    private func unifiedTheoryState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let windowWeeks = max(1, def.params["windowWeeks"] ?? 32)
-        let planRestNeeded = max(1, def.params["planRestWeeks"] ?? 26)
-        let stableNeeded = max(1, def.params["stableVolumeWeeks"] ?? 24)
-        let returnNeeded = max(1, def.params["strongReturnWeeks"] ?? 10)
-        let backoffNeeded = max(1, def.params["backoffCycles"] ?? 1)
-        let stableFloor = Double(def.params["stableFloorPercent"] ?? 75) / 100
-        let stableCeiling = Double(def.params["stableCeilingPercent"] ?? 125) / 100
-        let backoffFloor = Double(def.params["backoffFloorPercent"] ?? 40) / 100
-        let backoffCeiling = Double(def.params["backoffCeilingPercent"] ?? 60) / 100
-        let backoffSessions = max(1, def.params["backoffSessions"] ?? 2)
-        let weeks = completedWeekVolumes()
-        guard !weeks.isEmpty else { return ContractState(grant: nil, progress: 0) }
-        var best = min(1, Double(weeks.count) / Double(windowWeeks)) * 0.2
-        guard weeks.count >= windowWeeks else { return ContractState(grant: nil, progress: best) }
-
-        for endIndex in (windowWeeks - 1)..<weeks.count {
-            let startIndex = endIndex - windowWeeks + 1
-            var planRest = 0
-            var stable = 0
-            var strongReturns = 0
-            var backoffs = 0
-            for index in startIndex...endIndex {
-                let week = weeks[index]
-                let ordinal = ProgressionEngine.weekOrdinal(week.interval.start, calendar: calendar)
-                let trainingDayCount = qualDaysPerWeek[ordinal]?.count ?? 0
-                if onPlan(week.interval.start), trainingDayCount <= 6 { planRest += 1 }
-
-                let baseline = trailingActiveMedian(before: index, weeks: weeks, count: 4)
-                if baseline > 0, week.tonnage >= baseline * stableFloor,
-                   week.tonnage <= baseline * stableCeiling { stable += 1 }
-
-                if (qualPerWeek[ordinal] ?? []).contains(where: {
-                    $0.workout.isRestedSurge && netPositive[$0.workout.id] == true
-                }) { strongReturns += 1 }
-
-                let key = calendar.isoWeekKey(for: week.interval.start)
-                if input.declaredDeloadWeekKeys.contains(key), baseline > 0,
-                   trainingDayCount >= backoffSessions,
-                   week.tonnage >= baseline * backoffFloor,
-                   week.tonnage <= baseline * backoffCeiling { backoffs += 1 }
-            }
-            let score = min(Double(planRest) / Double(planRestNeeded),
-                            Double(stable) / Double(stableNeeded),
-                            Double(strongReturns) / Double(returnNeeded),
-                            Double(backoffs) / Double(backoffNeeded))
-            best = max(best, score)
-            if planRest >= planRestNeeded, stable >= stableNeeded,
-               strongReturns >= returnNeeded, backoffs >= backoffNeeded {
-                let week = weeks[endIndex]
-                return ContractState(
-                    grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
-                                      valueSnapshot: planRest, workoutID: week.workoutID),
-                    progress: 1)
             }
         }
         return ContractState(grant: nil, progress: min(1, best))
@@ -3682,165 +3630,148 @@ private struct BadgeEvaluator {
         return nil
     }
 
-    private struct RecoveryProtocolState {
-        let grant: BadgeGrant?
-        let progress: Double
+    // MARK: Luma Q. — one recovery language, three visible counters
+
+    /// A Rested Workout is already stamped by the shared Rested Surge authority. It
+    /// is the first qualifying workout of local day D when the previous qualifying
+    /// workout was 2...15 calendar days earlier. A one-day gap has no complete rest
+    /// day; a gap of 16+ days is a comeback, not Rested Workout credit. Every credited
+    /// event still clears the shared 25-minute / 8-effective-set workout floor.
+    private var lumaRestedWorkouts: [ProgressionEngine.Session] {
+        qualifying.filter(\.workout.isRestedSurge)
     }
 
-    /// Recovery Protocol — establish an honest personal sleep baseline, then prove
-    /// that recovery and the training plan can coexist over a forgiving trial.
-    ///
-    /// The first N valid sleep nights freeze the baseline. They never overlap the
-    /// trial. After that, 8 of 10 EVALUABLE weeks must hit the plan and bank four
-    /// nights at 90% of the frozen median. A plan miss is a failed week even if sleep
-    /// is absent; an on-plan week with too little sleep data pauses, so imperfect
-    /// logging does not silently fail the trial or reward skipping the gym.
-    private func recoveryProtocolState(_ def: ProgressionConfig.BadgeDef)
-        -> RecoveryProtocolState {
-        let gateNights = max(1, def.params["minNightsLogged"] ?? 90)
-        let windowWeeks = max(1, def.params["windowWeeks"] ?? 10)
-        let weeksRequired = min(windowWeeks, max(1, def.params["weeksRequired"] ?? 8))
-        let nightsNeeded = min(7, max(1, def.params["nightsPerWeek"] ?? 4))
-        let minimumLogged = min(7, max(nightsNeeded,
-            def.params["minLoggedNightsPerWeek"] ?? nightsNeeded))
-        let minimumNightSeconds = max(0, def.params["minNightMinutes"] ?? 180) * 60
-        let sleepFraction = Double(def.params["sleepBarPercent"] ?? 90) / 100
-        let nights = sleepByDateKey.values
-            .filter { ($0.totalSleepSeconds ?? 0) >= minimumNightSeconds }
-            .sorted { $0.dateKey < $1.dateKey }
-
-        guard nights.count >= gateNights else {
-            return RecoveryProtocolState(
-                grant: nil,
-                progress: 0.5 * Double(nights.count) / Double(gateNights))
+    /// A Recovery Week needs two real training days and at least one Rested Workout.
+    /// It deliberately ignores the workout plan, sleep logging, load, exercise names
+    /// and total volume, so schedule/program edits cannot rewrite historical credit.
+    private var lumaRecoveryWeeks: [WeekVolume] {
+        completedWeekVolumes().filter {
+            $0.qualifyingDayCount >= 2 && $0.restedWorkoutCount >= 1
         }
+    }
 
-        let baselineNights = Array(nights.prefix(gateNights))
-        let baseline = median(baselineNights.compactMap {
-            $0.totalSleepSeconds.map(Double.init)
-        })
-        guard baseline > 0,
-              let gateDate = ProgressionEngine.dateFromKey(
-                baselineNights[gateNights - 1].dateKey, calendar: calendar),
-              let gateWeek = calendar.dateInterval(of: .weekOfYear, for: gateDate) else {
-            return RecoveryProtocolState(grant: nil, progress: 0.5)
+    private func lumaRestedWorkoutState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["threshold"] ?? 5)
+        let evidence = lumaRestedWorkouts
+        guard evidence.count >= target else {
+            return ContractState(grant: nil,
+                                 progress: Double(evidence.count) / Double(target))
         }
+        let session = evidence[target - 1]
+        return ContractState(
+            grant: BadgeGrant(key: def.key, earnedAt: session.endedAt,
+                              valueSnapshot: target, workoutID: session.workout.id),
+            progress: 1)
+    }
 
-        let trialStart = gateWeek.end
-        let bar = baseline * sleepFraction
-        var evaluated: [(week: Date, passed: Bool)] = []
-        var latestSuccesses = 0
+    private func lumaRecoveryWeekState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["threshold"] ?? 7)
+        let evidence = lumaRecoveryWeeks
+        guard evidence.count >= target else {
+            return ContractState(grant: nil,
+                                 progress: Double(evidence.count) / Double(target))
+        }
+        let week = evidence[target - 1]
+        return ContractState(
+            grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
+                              valueSnapshot: target, workoutID: week.workoutID),
+            progress: 1)
+    }
 
-        for week in completedWeekStarts(upTo: asOf) where week >= trialStart {
-            if !onPlan(week) {
-                evaluated.append((week, false))
-            } else {
-                let weekNights = (0..<7).compactMap { offset -> SleepSample? in
-                    guard let day = calendar.date(byAdding: .day, value: offset, to: week)
-                    else { return nil }
-                    return sleepByDateKey[calendar.dateKey(for: day)]
-                }.filter { ($0.totalSleepSeconds ?? 0) >= minimumNightSeconds }
-                guard weekNights.count >= minimumLogged else { continue }
-                let rested = weekNights.count { Double($0.totalSleepSeconds ?? 0) >= bar }
-                evaluated.append((week, rested >= nightsNeeded))
+    private struct LumaRecoveryCycleLedger {
+        let completions: [WeekVolume]
+        /// Progress through the next cycle only: 0...0.75 while banking four
+        /// Recovery Weeks, then 0.85 while the two-week return window is open.
+        let nextCycleProgress: Double
+    }
+
+    /// One Recovery Cycle is intentionally set-count based rather than tonnage based.
+    /// Getting stronger, switching equipment, or choosing heavier compounds cannot
+    /// distort it. Four banked Recovery Weeks establish normal. The user must mark a
+    /// later calendar week as a deload in Settings; that week qualifies when it is
+    /// completely off or contains no more than 60% of the four-week median effective
+    /// sets. A Recovery Week at 80%+ within the next two calendar weeks completes the
+    /// cycle. The optional cadence is only a reminder and never rewrites past evidence.
+    /// Completed cycles never reset, and a failed attempt erases no earlier cycle.
+    private func lumaRecoveryCycleLedger(_ def: ProgressionConfig.BadgeDef)
+        -> LumaRecoveryCycleLedger {
+        let buildNeeded = max(1, def.params["buildRecoveryWeeks"] ?? 4)
+        let deloadCeiling = Double(def.params["deloadCeilingPercent"] ?? 60) / 100
+        let returnFloor = Double(def.params["returnFloorPercent"] ?? 80) / 100
+        let returnWindow = max(1, def.params["returnWindowWeeks"] ?? 2)
+        let weeks = completedWeekVolumes()
+
+        var buildSetCounts: [Double] = []
+        var candidate: (baseline: Double, deadlineIndex: Int)?
+        var completions: [WeekVolume] = []
+
+        for (index, week) in weeks.enumerated() {
+            let isRecovery = week.qualifyingDayCount >= 2 && week.restedWorkoutCount >= 1
+
+            if let open = candidate {
+                if index <= open.deadlineIndex, isRecovery,
+                   Double(week.effectiveSetCount) >= open.baseline * returnFloor {
+                    completions.append(week)
+                    candidate = nil
+                    // The successful return is honest normal work, so it becomes
+                    // the first of the four build weeks for the next cycle.
+                    buildSetCounts = [Double(week.effectiveSetCount)]
+                    continue
+                }
+                if index <= open.deadlineIndex {
+                    continue
+                }
+                candidate = nil
             }
 
-            let current = Array(evaluated.suffix(windowWeeks))
-            latestSuccesses = current.filter(\.passed).count
-            if current.count == windowWeeks, latestSuccesses >= weeksRequired {
-                let earnedAt = calendar.date(byAdding: .weekOfYear, value: 1,
-                                             to: week) ?? week
-                return RecoveryProtocolState(
-                    grant: BadgeGrant(key: def.key, earnedAt: earnedAt,
-                                      valueSnapshot: latestSuccesses),
-                    progress: 1)
+            let isDeclaredDeload = input.declaredDeloadWeekKeys.contains(
+                calendar.isoWeekKey(for: week.interval.start))
+            if buildSetCounts.count >= buildNeeded, isDeclaredDeload {
+                let baseline = median(Array(buildSetCounts.suffix(buildNeeded)))
+                let sets = Double(week.effectiveSetCount)
+                let isFullWeekOff = week.loggedWorkoutCount == 0
+                let isReducedTrainingWeek = week.loggedWorkoutCount > 0
+                    && baseline > 0
+                    && sets <= baseline * deloadCeiling
+                if isFullWeekOff || isReducedTrainingWeek {
+                    candidate = (baseline, index + returnWindow)
+                    continue
+                }
+            }
+
+            if isRecovery {
+                buildSetCounts.append(Double(week.effectiveSetCount))
             }
         }
 
-        let trialProgress = min(Double(latestSuccesses) / Double(weeksRequired),
-                                Double(min(evaluated.count, windowWeeks))
-                                    / Double(windowWeeks))
-        return RecoveryProtocolState(grant: nil, progress: 0.5 + 0.5 * trialProgress)
-    }
-
-    private func recoveryProtocol(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        recoveryProtocolState(def).grant
-    }
-
-    private func surgeRider(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        nthQualifyingWorkout(def, threshold: def.params["threshold"] ?? 5) {
-            $0.workout.isRestedSurge
+        let stage: Double
+        if candidate != nil {
+            stage = 0.85
+        } else {
+            stage = 0.75 * min(1, Double(buildSetCounts.count) / Double(buildNeeded))
         }
+        return LumaRecoveryCycleLedger(completions: completions,
+                                       nextCycleProgress: stage)
     }
 
-    private func deloadDiscipline(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let weeks = weekVolumes(upTo: asOf)
-        let historyNeeded = def.params["historyWeeks"] ?? 8
-        let buildWeeks = def.params["buildWeeks"] ?? 3
-        let lowFraction = Double(def.params["lowPercent"] ?? 60) / 100
-        let returnWindow = def.params["returnWindowWeeks"] ?? 2
-        guard weeks.count > buildWeeks else { return nil }
+    private func lumaRecoveryCycleEvidence(_ def: ProgressionConfig.BadgeDef)
+        -> [WeekVolume] {
+        lumaRecoveryCycleLedger(def).completions
+    }
 
-        for lowIndex in weeks.indices where lowIndex >= buildWeeks {
-            let history = weeks[max(0, lowIndex - 12)..<lowIndex].map(\.tonnage)
-            let baseline = median(history)
-            guard baseline > 0,
-                  weeks[(lowIndex - buildWeeks)..<lowIndex].allSatisfy({ $0.tonnage >= baseline }),
-                  weeks[lowIndex].tonnage <= baseline * lowFraction else { continue }
-            let deadline = calendar.date(byAdding: .weekOfYear, value: returnWindow,
-                                         to: weeks[lowIndex].interval.end) ?? weeks[lowIndex].interval.end
-            for comeback in weeks.dropFirst(lowIndex + 1)
-            where comeback.interval.start < deadline && comeback.tonnage >= baseline
-                && loggedWeekCount(upTo: comeback.lastDate) >= historyNeeded {
-                return BadgeGrant(key: def.key, earnedAt: comeback.lastDate,
-                                  valueSnapshot: Int((comeback.tonnage / baseline * 100).rounded()),
-                                  workoutID: comeback.workoutID)
-            }
+    private func lumaRecoveryCycleState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["threshold"] ?? 1)
+        let ledger = lumaRecoveryCycleLedger(def)
+        guard ledger.completions.count >= target else {
+            let progress = (Double(ledger.completions.count) + ledger.nextCycleProgress)
+                / Double(target)
+            return ContractState(grant: nil, progress: progress)
         }
-        return nil
-    }
-
-    private func restedPRMuscles(upTo date: Date) -> Set<Muscle> {
-        let surgedWorkoutIDs = Set(input.workouts.lazy.filter(\.isRestedSurge).map(\.id))
-        return Set(analysis.prEvents.lazy.filter {
-            $0.date <= date && surgedWorkoutIDs.contains($0.workoutID)
-        }.map(\.muscle)).intersection(Muscle.volumeGroups)
-    }
-
-    /// The Rested Edge — records across the body, MOST of them earned off a rest day.
-    ///
-    /// Previously every required group's PR had to come from a rested (surge) workout,
-    /// which silently made the badge a function of your SPLIT SHAPE rather than your
-    /// training. On Mon/Wed/Fri every session is a surge and the clause costs nothing;
-    /// on a four-day upper/lower run as Mon/Tue/Thu/Fri the lower-body days NEVER follow
-    /// a rest day, so quad/ham/glute/calf PRs could never be credited and the ring froze
-    /// — permanently, with no feedback. Now full coverage is required as before, but only
-    /// `restedGroups` of them must be rested, so the "trained fresh" idea survives while
-    /// the geometric wall does not.
-    private func restedEdge(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let interval = lifetimeInterval(endingAt: asOf)
-        let required = requiredGroups(in: interval)
-        guard !required.isEmpty else { return nil }
-        let restedNeeded = min(def.params["restedGroups"] ?? 6, required.count)
-        let surgedWorkoutIDs = Set(input.workouts.lazy.filter(\.isRestedSurge).map(\.id))
-        var covered: Set<Muscle> = []
-        var restedCovered: Set<Muscle> = []
-        var completionDate: Date?
-        for event in analysis.prEvents where required.contains(event.muscle) {
-            covered.insert(event.muscle)
-            if surgedWorkoutIDs.contains(event.workoutID) { restedCovered.insert(event.muscle) }
-            if required.isSubset(of: covered), restedCovered.count >= restedNeeded {
-                completionDate = event.date
-                break
-            }
-        }
-        guard let completionDate else { return nil }
-        let stabilityDates = Muscle.volumeGroups.filter { !required.contains($0) }
-            .compactMap { input.muscleUntrackedSince[$0] }
-            .compactMap { calendar.date(byAdding: .day, value: 28, to: $0) }
-        let earnedAt = max(completionDate, stabilityDates.max() ?? completionDate)
-        return BadgeGrant(key: def.key, earnedAt: min(earnedAt, asOf),
-                          valueSnapshot: required.count)
+        let week = ledger.completions[target - 1]
+        return ContractState(
+            grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
+                              valueSnapshot: target, workoutID: week.workoutID),
+            progress: 1)
     }
 
     // MARK: Gosi — breadth & dawn

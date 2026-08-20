@@ -265,7 +265,7 @@ Ships as-is: the existing tech-scout/medic portrait, unchanged (iron tier = no a
 Its anchors seed the ladder: goggles + globe + X-harness rivets are the identity contract every later form must honor.
 Asset: existing `CharacterLuma` imageset — no generation, no import.
 
-## Form II — "Schematics orbit the shoulders" (unlocked by Deload Discipline, silver)
+## Form II — "Schematics orbit the shoulders" (unlocked by Even Trace, silver)
 - **Concept** — Focused power-up: the single shoulder globe stays — grown and more detailed — and working instruments deploy around it. Flat wireframe blueprint panes and a thin orbit ring circle the globe and her shoulders like a personal drafting table; she is still a grounded person, now visibly mid-calculation.
 - **Pose + framing** — Same 3/4 stance, torso to viewer's left, head frontal, waist crop, ~80% of canvas; arms at sides but hands faintly haloed as if manipulating the orbit.
 - **Costume + material shift** — Steel tier: restrained brushed-steel relief plates on the harness straps and collar edges; a segmented five-cell readout band ("rest ledger") appears across the chest between the rivets. Rivets stay the only gold.
@@ -277,7 +277,7 @@ High-resolution pixel art on a 128-256px grid upscaled with crisp nearest-neighb
 ```
 - **Asset** — `CharacterLumaForm2`: add key to gen_exercise_art.py, `python3 Tools/gen_exercise_art.py only CharacterLumaForm2`, then `ART_SRC=Tools/exercise-art python3 Tools/prep_art_assets.py` (extend `asset_name()` to pass `Character*` keys through un-prefixed).
 
-## Form III — "The lab coat becomes a data-mantle" (unlocked by Recovery Protocol, gold)
+## Form III — "The lab coat becomes a data-mantle" (unlocked by Verified Hypothesis, gold)
 - **Concept** — Dramatic transformation: the engineer puts on her work. A lab-coat-shaped mantle of cascading cyan notation columns hangs from steel shoulder plates, and the globe swells into a chest-anchored rounded readout lens — the chassis motif made flesh. Still instantly her: goggles, spikes, rivets, moon-and-cross.
 - **Pose + framing** — Fully frontal and symmetric now (transformation register), waist crop, ~85% of canvas, mantle bleeding slightly past both frame edges.
 - **Costume + material shift** — Gold tier: the three rivets ignite into molten-gold seams tracing the X harness ("the Stillwater" line — one calm liquid-gold channel), plus gold engraving inside the chest lens bezel. Gold stays material accent, never body color, never aura.
