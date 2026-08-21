@@ -64,6 +64,57 @@ PATRONS = [
 ]
 PATRON_BY_NAME = {p["name"]: p for p in PATRONS}
 
+PATRON_GUIDES = {
+    "vego": {
+        "summary": "Beat your own verified numbers. Vego rewards decisive records, broader mastery, and strength that keeps moving.",
+        "lanes": "Forms: record milestones  /  Scouters: deeper mastery  /  Realms: durable record breadth",
+        "tip": "Repeat the same lifts long enough to create trustworthy baselines; substitutions begin neutral.",
+        "pages": "14-18",
+    },
+    "barok": {
+        "summary": "Build productive capacity. Barok measures useful work per set, balanced enabled-group training, and solid weeks.",
+        "lanes": "Forms: work per set  /  Scouters: Balanced Cycles  /  Realms: Solid Weeks",
+        "tip": "Exercise swaps cannot inflate like-for-like productivity, and disabled groups never penalize you.",
+        "pages": "19-23",
+    },
+    "nyra": {
+        "summary": "Keep showing up. Nyra turns qualifying training days into Active Weeks, Rhythm Blocks, and long reliability windows.",
+        "lanes": "Forms: Active Weeks  /  Scouters: Rhythm Blocks  /  Realms: reliability windows",
+        "tip": "No workout plan is required; missed weeks delay progress without deleting banked weeks or blocks.",
+        "pages": "24-28",
+    },
+    "torren": {
+        "summary": "Call the number before you hit it. Torren rewards targets that are declared, pursued, and landed across your enabled regions.",
+        "lanes": "Forms: called-shot milestones  /  Scouters: precision  /  Realms: sustained target practice",
+        "tip": "A call is an exercise-specific target set above a frozen prior best; editing it restarts its evidence window.",
+        "pages": "29-33",
+    },
+    "luma": {
+        "summary": "Make recovery productive. Luma counts rested returns, deliberate recovery cycles, and repeatable recovery weeks.",
+        "lanes": "Forms: Rested Workouts  /  Scouters: Recovery Cycles  /  Realms: Recovery Weeks",
+        "tip": "A marked deload may be a full week off; sleep data and a formal workout plan are never required.",
+        "pages": "34-38",
+    },
+    "gosi": {
+        "summary": "Build a deep, balanced arsenal. Gosi rewards repeated exercise use and complete coverage of only the groups you enable.",
+        "lanes": "Forms: Arsenal Marks  /  Scouters: Coverage Weeks  /  Realms: Coverage Blocks",
+        "tip": "Weight, PRs, rep ranges, a fixed roster, and a minimum enabled-group count do not matter.",
+        "pages": "39-43",
+    },
+    "zyn": {
+        "summary": "Keep the current moving forward. Zyn compares established exercises only with themselves and rewards repeatable progress.",
+        "lanes": "Forms: Forward Sessions  /  Scouters: Forward Weeks  /  Realms: Current Blocks",
+        "tip": "One forward session is enough inside a judgeable week; plateaus, new exercises, and program changes remain fair.",
+        "pages": "44-48",
+    },
+    "orin": {
+        "summary": "Choose Bulk, Maintain, or Cut and complete plan-free Passages while global strength fits that direction.",
+        "lanes": "Forms: departures  /  Scouters: 4-week bearings  /  Realms: 8-week landfalls",
+        "tip": "Maintain works for anyone without a formal plan; Headwinds retries every two Active Weeks and never resets the voyage.",
+        "pages": "49-54",
+    },
+}
+
 # Every badge classified RETUNE by the full-coverage audit has an explicit design
 # decision here. These are proposals, not silent runtime changes: the PDF makes the
 # problem, replacement contract, expected landing band, and validation gate visible.
@@ -760,7 +811,7 @@ def realm_state(row: dict) -> str:
     raise RuntimeError(f"No realm state in {row['reward']}")
 
 
-def draw_cover(c: canvas.Canvas, rows: list[dict]) -> None:
+def draw_cover(c: canvas.Canvas) -> None:
     bg = ASSETS / "TimeChamberHero.imageset" / "timechamber_hero.png"
     draw_fill_image(c, bg, 0, 0, PAGE_W, PAGE_H, position=(0.5, 0.46), darken=0.16, quality=3)
     c.saveState()
@@ -779,25 +830,23 @@ def draw_cover(c: canvas.Canvas, rows: list[dict]) -> None:
         c.line(x, 38, x + sx * 42, 38)
         c.line(x, 38, x, 80)
 
-    eyebrow(c, "Sett progression dossier / 2026", 36, PAGE_H - 84, CYAN_CORE, 8)
+    eyebrow(c, "Sett complete progression guide / 2026", 36, PAGE_H - 84, CYAN_CORE, 8)
     c.setFont("DIN", 50)
     c.setFillColor(INK)
-    c.drawString(36, PAGE_H - 144, "THE UNLOCK")
+    c.drawString(36, PAGE_H - 144, "THE COMPLETE")
     c.setFillColor(GOLD_PALE)
-    c.drawString(36, PAGE_H - 197, "ROADMAP")
-    draw_text(c, "Every patron. Every form. Every scouter. Every realm.",
+    c.drawString(36, PAGE_H - 197, "SETT GUIDE")
+    draw_text(c, "How progression works - then every patron, badge, form, scouter, and realm.",
               38, PAGE_H - 228, 420, font="SFRounded", size=13, leading=16, color=CYAN_CORE)
 
     rounded_panel(c, 36, PAGE_H - 334, 468, 72, fill=VOID, stroke=CYAN, radius=14, alpha=0.84)
     c.setFont("DIN", 20)
     c.setFillColor(INK)
-    repaired = sum(row["disposition"] == "REPAIRED" for row in rows)
-    attention = sum(row["disposition"] == "ATTENTION" for row in rows)
     c.drawString(52, PAGE_H - 294,
-                 f"96 BADGES / {repaired} REPAIRED / {attention} NEED ATTENTION")
+                 "8 PATRONS / 96 BADGES / 32 FORMS / 32 DOMAIN REALMS")
     c.setFont("Mono", 7.3)
     c.setFillColor(MUTED)
-    c.drawString(52, PAGE_H - 314, "REFERENCE: INTERMEDIATE / 4 DAYS PER WEEK / ONE MISSED WEEK PER 12")
+    c.drawString(52, PAGE_H - 314, "REFERENCE PACE: INTERMEDIATE / 4 DAYS PER WEEK / ONE MISSED WEEK PER 12")
 
     # Eight actual final-form portraits.
     tile_w, tile_h, gap = 106, 106, 8
@@ -812,10 +861,168 @@ def draw_cover(c: canvas.Canvas, rows: list[dict]) -> None:
 
     c.setFont("Mono", 7)
     c.setFillColor(MUTED)
-    c.drawCentredString(PAGE_W / 2, 54, "DESIGN ROADMAP V5.1 / PHONE EDITION")
+    c.drawCentredString(PAGE_W / 2, 54, "CATALOG V5.1 / PHONE GUIDE")
 
 
-def draw_default_page(c: canvas.Canvas, live_badges: int) -> None:
+def draw_start_here_page(c: canvas.Canvas) -> None:
+    bg = ASSETS / "Realm_year_one.imageset" / "art.png"
+    full_background(c, bg, darken=0.86, position=(0.50, 0.48))
+    page_header(c, "Read this first", "HOW SETT PROGRESSION FITS TOGETHER",
+                "Four tracks progress beside one another. Each has its own unlock rule and reward.",
+                accent=CYAN)
+
+    tracks = [
+        ("PLAYER FORMS", player_form_asset("radiant"), "POWER LEVEL",
+         "Base, Kindled, Ascendant, Radiant, and the endless Zenith ladder are unlocked by exact Power-Level thresholds.", CYAN, False),
+        ("VEXETH", ASSETS / "CharacterVexethForm2.imageset" / "character-vexeth-form-2.png", "RELATIVE RACE",
+         "Vexeth grows on his own clock. Beat his current Power Level after its dwell and training-day floors to reveal the next form.", RED, False),
+        ("PATRON REWARDS", badge_asset("ignition"), "BADGES",
+         "Each patron has 12 badges. Every tier pays a form first, a scouter second, and that patron's realm state third.", GOLD, False),
+        ("REALMS", JOURNEY_REALMS[4][1], "MILESTONES",
+         "Five realms are free. Journey and special realms use shared milestones; domain realms come from patron badges.", GREEN, True),
+    ]
+    card_w, card_h, gap_x, gap_y = 240, 184, 12, 12
+    top = 824
+    for idx, (title, icon, unlock, body, color, is_fill) in enumerate(tracks):
+        row, col = divmod(idx, 2)
+        x = 24 + col * (card_w + gap_x)
+        y = top - (row + 1) * card_h - row * gap_y
+        rounded_panel(c, x, y, card_w, card_h, fill=CARD, stroke=color, radius=14)
+        if is_fill:
+            draw_fill_image(c, icon, x + 12, y + 82, 82, 88, position=(0.5, 0.52), darken=0.05, quality=2)
+        else:
+            draw_contain_image(c, icon, x + 12, y + 82, 82, 88)
+        c.setFont("DIN", 15)
+        c.setFillColor(color)
+        c.drawString(x + 104, y + 145, title)
+        c.setFont("Mono", 6.2)
+        c.setFillColor(CYAN_CORE)
+        c.drawString(x + 104, y + 125, f"UNLOCKED BY / {unlock}")
+        draw_text(c, body, x + 14, y + 64, card_w - 28, font="SF", size=8.0,
+                  leading=10.1, color=INK, max_lines=6)
+
+    rounded_panel(c, 24, 72, 492, 344, fill=VOID, stroke=GOLD, radius=15, alpha=0.94)
+    eyebrow(c, "Guide map", 38, 390, GOLD_PALE, 7)
+    c.setFont("DIN", 16)
+    c.setFillColor(INK)
+    c.drawString(38, 364, "LEARN THE SYSTEM, THEN ENTER EACH CHARACTER CHAPTER")
+    sections_left = [
+        ("DAY ZERO", "3"),
+        ("BADGE REWARD LADDER", "4"),
+        ("WHAT COUNTS", "5"),
+        ("POWER LEVEL", "6"),
+        ("PLAYER FORMS + VEXETH", "7-8"),
+        ("REALM MAP", "9-11"),
+        ("PATRON MAP", "12-13"),
+    ]
+    sections_right = [
+        ("VEGO", "14-18"),
+        ("BAROK", "19-23"),
+        ("NYRA VOSS", "24-28"),
+        ("TORREN VEX", "29-33"),
+        ("LUMA Q.", "34-38"),
+        ("GOSI", "39-43"),
+        ("ZYN", "44-48"),
+        ("ORIN", "49-54"),
+    ]
+    for col, items in enumerate((sections_left, sections_right)):
+        x = 38 + col * 244
+        c.setFont("Mono", 6.2)
+        c.setFillColor(CYAN if col == 0 else GOLD_PALE)
+        c.drawString(x, 338, "SYSTEM GUIDE" if col == 0 else "CHARACTER CHAPTERS")
+        y = 312
+        for label, page in items:
+            c.setFont("DIN", 10.5)
+            c.setFillColor(INK)
+            c.drawString(x, y, label)
+            c.setFont("Mono", 7)
+            c.setFillColor(MUTED)
+            c.drawRightString(x + 214, y, page)
+            c.setStrokeColor(LINE)
+            c.setStrokeAlpha(0.55)
+            c.line(x, y - 6, x + 214, y - 6)
+            y -= 29
+    c.setFont("Mono", 6.1)
+    c.setFillColor(MUTED)
+    c.drawString(38, 92, "REFERENCE ETA: INTERMEDIATE / 4 DAYS PER WEEK / ONE MISSED WEEK PER 12 / ZERO IMPORTED HISTORY")
+
+
+def draw_counting_rules_page(c: canvas.Canvas) -> None:
+    bg = realm_asset("nyra", "threshold")
+    full_background(c, bg, darken=0.90, position=(0.52, 0.48))
+    page_header(c, "Core definitions", "WHAT COUNTS - IN PLAIN LANGUAGE",
+                "These definitions repeat across the guide. A badge card overrides them only when it says so.",
+                accent=GREEN)
+
+    definitions = [
+        ("VALID WORKING SET", "Not a warm-up; 1-100 reps; and, once the exercise has a verified history, at least 40% of its best estimated max. All valid sets can help a workout reach eight."),
+        ("QUALIFYING WORKOUT", "At least 25 active minutes and 8 valid working sets. Paused time is removed. Tiny check-ins cannot advance workout, day, week, or block counters."),
+        ("DAY + ACTIVE WEEK", "Only the first qualifying workout on a local day supplies day-based credit. Where a badge asks for an Active Week, train qualifying workouts on 2 different days."),
+        ("ENABLED SCOPE", "All group or region requirements mean only what the user enables, and fixed counts cap to that set. Disabled body parts do not lower the requirement unfairly."),
+        ("ESTABLISHED + VERIFIED", "An established exercise has prior qualifying-day evidence. A verified best is your own confirmed same-exercise high; an implausible jump waits for a later-day confirmation."),
+        ("CALLS, BANKS + BLOCKS", "A call is a target declared against a frozen prior best. Banked credit never resets. A block is a fixed pass/fail period. A rolling window can move as weeks enter and leave."),
+    ]
+    card_w, card_h, gap_x, gap_y = 240, 160, 12, 10
+    top = 824
+    for idx, (title, body) in enumerate(definitions):
+        row, col = divmod(idx, 2)
+        x = 24 + col * (card_w + gap_x)
+        y = top - (row + 1) * card_h - row * gap_y
+        rounded_panel(c, x, y, card_w, card_h, fill=CARD, stroke=GREEN if idx < 3 else CYAN, radius=13)
+        c.setFont("DIN", 14)
+        c.setFillColor(GREEN if idx < 3 else CYAN_CORE)
+        c.drawString(x + 14, y + 128, title)
+        draw_text(c, body, x + 14, y + 104, card_w - 28, font="SF", size=8.2,
+                  leading=10.4, color=INK, max_lines=8)
+
+    rounded_panel(c, 24, 68, 492, 224, fill=VOID, stroke=GOLD, radius=14, alpha=0.95)
+    eyebrow(c, "Farm defense that stays out of your way", 38, 264, GOLD_PALE, 7)
+    rules = [
+        "Same-day doubles collapse to one day wherever a date counter is used.",
+        "Extra sets can improve real training, but cannot create extra weekly or block credits.",
+        "Like-for-like metrics compare an exercise only with itself; new substitutions begin neutral.",
+        "Missed periods usually pause cumulative progress. Rolling windows disclose when old weeks leave.",
+        "Coverage uses enabled groups. Short anti-toggle grace periods prevent disabling a weak area for an instant award.",
+    ]
+    y = 234
+    for rule in rules:
+        c.setFillColor(GOLD_PALE)
+        c.circle(40, y + 2, 2, fill=1, stroke=0)
+        y = draw_text(c, rule, 50, y + 6, 446, font="SF", size=8.1,
+                      leading=10.2, color=INK, max_lines=2) - 9
+
+
+def draw_patron_compass_page(c: canvas.Canvas, patrons: list[dict], part: int) -> None:
+    bg = realm_asset(patrons[-1]["key"], "ascended")
+    full_background(c, bg, darken=0.91, position=(0.54, 0.48))
+    page_header(c, f"Patron map / {part} of 2", "WHAT EACH PATRON MEASURES",
+                "Choose no patron manually: every ladder watches its own kind of progress in parallel.",
+                accent=CYAN if part == 1 else GOLD)
+
+    card_h, gap, top = 164, 9, 824
+    for idx, patron in enumerate(patrons):
+        guide = PATRON_GUIDES[patron["key"]]
+        y = top - (idx + 1) * card_h - idx * gap
+        color = HexColor(patron["accent"])
+        rounded_panel(c, 24, y, 492, card_h, fill=CARD, stroke=color, radius=14)
+        draw_fill_image(c, character_asset(patron["key"], 3), 34, y + 20, 116, 124,
+                        position=(0.5, 0.45), quality=2)
+        c.setFont("DIN", 16)
+        c.setFillColor(INK)
+        c.drawString(164, y + 132, patron["name"].upper())
+        c.setFont("Mono", 6.2)
+        c.setFillColor(color)
+        c.drawRightString(502, y + 134, f"CHAPTER {guide['pages']}")
+        draw_text(c, guide["summary"], 164, y + 111, 330, font="SF", size=8.0,
+                  leading=10.0, color=INK, max_lines=4)
+        c.setFont("Mono", 5.9)
+        c.setFillColor(CYAN_CORE)
+        c.drawString(164, y + 56, guide["lanes"].upper()[:92])
+        draw_text(c, guide["tip"], 164, y + 38, 330, font="SF", size=7.2,
+                  leading=8.8, color=MUTED, max_lines=3)
+
+
+def draw_default_page(c: canvas.Canvas) -> None:
     bg = ASSETS / "TimeChamberHero.imageset" / "timechamber_hero.png"
     full_background(c, bg, darken=0.77, position=(0.55, 0.4))
     page_header(c, "Day zero", "WHAT COMES BY DEFAULT",
@@ -864,14 +1071,25 @@ def draw_default_page(c: canvas.Canvas, live_badges: int) -> None:
               180, 342, 312, font="SF", size=9.3, leading=12.0, color=MUTED, max_lines=5)
 
     rounded_panel(c, 24, 58, 492, 166, fill=VOID, stroke=LINE, radius=14, alpha=0.90)
-    eyebrow(c, "Delivery status", 38, 199, CYAN, 7)
+    eyebrow(c, "Start moving", 38, 199, CYAN, 7)
     c.setFont("DIN", 16)
     c.setFillColor(INK)
-    c.drawString(38, 174, "V5.1 IS THE INTENDED 96-BADGE ROADMAP")
-    attention_count = len(json.loads(CONFIG.read_text()).get("badgeAttention", {}))
-    draw_text(c,
-              f"The runtime now contains {live_badges} earnable badges. Barok, Nyra, Luma, Gosi, Zyn, and Orin have complete 12-badge ladders; the other {96 - live_badges} roadmap badges remain staged. Badge Lab flags {attention_count} remaining contract mismatches.",
-              38, 151, 458, font="SF", size=8.6, leading=11.1, color=MUTED, max_lines=7)
+    c.drawString(38, 174, "YOUR FIRST UNLOCKS COME FROM THREE PLACES")
+    starts = [
+        ("POWER", "2,000 PL", "Kindled form + Frostforge"),
+        ("TRAINING", "7 DAYS / 10 WORKOUTS", "Verdant Ruin + Dust Barrens"),
+        ("PATRONS", "FIRST BADGE", "A form slot, then scouter, then realm"),
+    ]
+    for idx, (title, gate, payoff) in enumerate(starts):
+        x = 38 + idx * 154
+        c.setFont("Mono", 6.2)
+        c.setFillColor(CYAN if idx != 1 else GREEN)
+        c.drawString(x, 144, title)
+        c.setFont("DIN", 10.5)
+        c.setFillColor(INK)
+        c.drawString(x, 124, gate)
+        draw_text(c, payoff, x, 106, 138, font="SF", size=6.9,
+                  leading=8.3, color=MUTED, max_lines=3)
 
 
 def draw_realm_gallery(c: canvas.Canvas) -> None:
@@ -969,9 +1187,9 @@ def draw_special_realms_page(c: canvas.Canvas) -> None:
     c.drawString(38, 162, "+ 4 SPECIAL REALMS")
     c.setFont("Mono", 6.2)
     c.setFillColor(CYAN_CORE)
-    c.drawString(38, 117, "SETT CATALOG V5.1 / PASS 5 + BADGE REFRESH VERIFIED / AUG 20 2026")
+    c.drawString(38, 117, "SETT CATALOG V5.1 / COMPLETE PHONE GUIDE / AUG 20 2026")
     c.setFillColor(MUTED)
-    c.drawString(38, 94, "BADGE-LEVEL DETAIL: docs/badge-unlock-chart.md")
+    c.drawString(38, 94, "DOMAIN ART + EVERY BADGE GATE APPEAR IN THE CHARACTER CHAPTERS")
     draw_text(c, "Domain realms and their four states appear inside each patron's visual ladder.",
               38, 76, 454, font="SF", size=7.2, leading=8.7, color=MUTED, max_lines=2)
 
@@ -986,8 +1204,8 @@ def get_slot_rows(rows_by_patron: dict[str, list[dict]], patron_name: str) -> di
 def draw_rules_page(c: canvas.Canvas, rows: list[dict], rows_by_patron: dict[str, list[dict]]) -> None:
     bg = ASSETS / "Realm_year_one.imageset" / "art.png"
     full_background(c, bg, darken=0.80, position=(0.47, 0.50))
-    page_header(c, "System contract", "HOW THE ROADMAP PAYS OUT",
-                "Within each patron and rarity band: form badge -> scouter badge -> realm badge.", accent=CYAN)
+    page_header(c, "Badge reward ladder", "HOW BADGES PAY REWARDS",
+                "Within every patron and rarity band: form badge -> scouter badge -> realm badge.", accent=CYAN)
 
     labels = [
         ("1", "FORM", "Character transformation"),
@@ -1290,8 +1508,9 @@ def stage_reward_rows(patron_rows: list[dict], tier: str) -> tuple[dict, dict, d
 def draw_ladder_page(c: canvas.Canvas, patron: dict, patron_rows: list[dict]) -> None:
     bg = realm_asset(patron["key"], "ascended")
     full_background(c, bg, darken=0.78, position=(0.55, 0.5))
-    page_header(c, f"Patron roadmap / {patron['domain']}", patron["title"],
-                f"{patron['realm']} / four form, scouter, and realm states.",
+    guide = PATRON_GUIDES[patron["key"]]
+    page_header(c, f"Character chapter {guide['pages']} / {patron['domain']}", patron["title"],
+                f"{guide['summary']} {patron['realm']} has four states.",
                 accent=HexColor(patron["accent"]))
 
     top = 828
@@ -1354,57 +1573,68 @@ def draw_ladder_page(c: canvas.Canvas, patron: dict, patron_rows: list[dict]) ->
         c.drawString(24, 31, "VEGO FORM I + BRONZE/IRON SCOUTER ARE DEFAULT; THEIR BRONZE BADGES CERTIFY THEM.")
     elif patron["key"] == "orin":
         c.setFont("Mono", 5.8)
-        c.setFillColor(MUTED)
-        c.drawString(24, 31, "ORIN CURRENTLY REUSES TORREN'S PRECISION SCANNER CHASSIS UNTIL HIS OWN ASSET SHIPS.")
+        c.setFillColor(CYAN_CORE)
+        c.drawString(24, 31, "PASSAGES 1, 2, 4, AND 8 PAY DEPARTURE -> BEARING -> LANDFALL REWARDS.")
 
 
 def draw_badge_card(c: canvas.Canvas, row: dict, x: float, y: float, w: float, h: float) -> None:
     tier = row["tier"]
     rounded_panel(c, x, y, w, h, fill=CARD, stroke=TIER_COLORS[tier], radius=13, alpha=0.97)
     icon = badge_asset(row["key"])
-    draw_fill_image(c, icon, x + 10, y + 20, 74, 74, position=(0.5, 0.5), quality=2)
+    draw_fill_image(c, icon, x + 14, y + h - 112, 96, 96, position=(0.5, 0.5), quality=2)
 
-    c.setFont("Mono", 6.1)
+    c.setFont("Mono", 6.5)
     c.setFillColor(TIER_COLORS[tier])
     slot = {"form": "FORM", "scouter": "SCOUTER", "realm": "REALM"}[reward_kind(row)]
-    flag = " / PACING FLAG" if row["flagged"] else ""
-    c.drawString(x + 94, y + h - 19, f"{tier.upper()} / {slot}{flag}")
-    c.setFont("DIN", 14)
+    c.drawString(x + 124, y + h - 24, f"{tier.upper()} / {slot}")
+    c.setFont("DIN", 17)
     c.setFillColor(INK)
-    c.drawString(x + 94, y + h - 40, row["badge"].upper()[:42])
-    c.setFont("Mono", 7.0)
+    c.drawString(x + 124, y + h - 50, row["badge"].upper()[:36])
+    c.setFont("Mono", 7.2)
     c.setFillColor(GOLD_PALE)
-    c.drawRightString(x + w - 12, y + h - 38, eta_label(row["week"]))
+    c.drawRightString(x + w - 14, y + h - 22, eta_label(row["week"]))
 
-    draw_text(c, row["criterion"], x + 94, y + h - 57, w - 108,
-              font="SF", size=7.6, leading=9.6, color=MUTED, max_lines=4)
-    c.setFont("Mono", 5.8)
+    c.setFont("Mono", 5.9)
+    c.setFillColor(CYAN_CORE)
+    c.drawString(x + 124, y + h - 72, "HOW TO EARN")
+    draw_text(c, row["criterion"], x + 124, y + h - 90, w - 140,
+              font="SF", size=9.0, leading=11.1, color=INK, max_lines=7)
+
+    c.setFillColor(VOID)
+    c.setStrokeColor(LINE)
+    c.roundRect(x + 14, y + 13, w - 28, 46, 9, fill=1, stroke=1)
+    c.setFont("Mono", 5.9)
     c.setFillColor(CYAN_CORE)
     reward = row["reward"].upper()
-    if len(reward) > 62:
-        reward = reward[:59] + "..."
-    c.drawString(x + 94, y + 10, f"UNLOCKS: {reward}")
+    c.drawString(x + 26, y + 42, "UNLOCKS")
+    draw_text(c, reward, x + 86, y + 42, w - 112,
+              font="SF", size=7.6, leading=9.1, color=MUTED, max_lines=2)
 
 
 def draw_details_page(c: canvas.Canvas, patron: dict, patron_rows: list[dict], tiers: list[str], label: str) -> None:
-    bg_state = "stirred" if tiers[0] == "bronze" else "sovereign"
+    if len(tiers) != 1:
+        raise RuntimeError("Readable guide pages render one rarity tier at a time")
+    tier = tiers[0]
+    bg_state = {"bronze": "threshold", "silver": "stirred",
+                "gold": "sovereign", "legendary": "ascended"}[tier]
     full_background(c, realm_asset(patron["key"], bg_state), darken=0.86, position=(0.55, 0.5))
-    title = f"{patron['name']} / {label}"
-    subtitle = "Every badge criterion and the expected unlock time for the reference intermediate lifter."
-    if patron["key"] == "nyra":
-        subtitle = "Active Week = 2 days with 25+ active minutes and 8+ valid working sets per workout."
-    page_header(c, f"Badge gates / {patron['domain']}", title,
+    title = f"{patron['name']} / {tier}"
+    guide = PATRON_GUIDES[patron["key"]]
+    subtitle = f"{label}. Badge -> exact requirement -> expected timing -> visual reward."
+    page_header(c, f"Badge guide / {patron['domain']}", title,
                 subtitle,
                 accent=HexColor(patron["accent"]))
     selected = [row for row in patron_rows if row["tier"] in tiers]
     selected.sort(key=lambda row: (TIER_ORDER.index(row["tier"]), {"form": 0, "scouter": 1, "realm": 2}[reward_kind(row)]))
-    card_h, gap, top = 116, 9, 830
+    card_h, gap, top = 224, 11, 824
     for idx, row in enumerate(selected):
         y = top - (idx + 1) * card_h - idx * gap
         draw_badge_card(c, row, 24, y, 492, card_h)
-    c.setFont("Mono", 5.8)
+    c.setFont("Mono", 5.9)
     c.setFillColor(MUTED)
-    c.drawString(24, 32, "PACING FLAG = SOURCE CHART MARKS THIS EXPECTED ORDER AS A KNOWN EDGE CASE.")
+    c.drawString(24, 50, "EXPECTED DATES USE THE REFERENCE PACE; STARTING STRENGTH, EXERCISE HISTORY, AND MISSED WEEKS MOVE THEM.")
+    c.setFillColor(CYAN_CORE)
+    c.drawString(24, 36, clean(guide["tip"]).upper()[:126])
 
 
 def draw_badge_audit_summary_page(c: canvas.Canvas, audit_rows: list[dict]) -> None:
@@ -1701,26 +1931,7 @@ def build() -> Path:
     TMP.mkdir(parents=True, exist_ok=True)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     register_fonts()
-    rows = enrich_audit(parse_chart())
-    row_by_key = {row["key"]: row for row in rows}
-    remediation_rows = [row_by_key[key] for key in REMEDIATION_ORDER]
-    retune_keys = {row["key"] for row in remediation_rows}
-    remediation_keys = set(RETUNE_REMEDIATIONS)
-    if retune_keys != remediation_keys:
-        missing = sorted(retune_keys - remediation_keys)
-        extra = sorted(remediation_keys - retune_keys)
-        raise RuntimeError(f"Remediation coverage mismatch; missing={missing}, extra={extra}")
-    implemented_rows = [row for row in remediation_rows
-                        if RETUNE_REMEDIATIONS[row["key"]].get("decision") == "IMPLEMENTED"]
-    attention_rows = [row for row in remediation_rows
-                      if RETUNE_REMEDIATIONS[row["key"]].get("decision", "PENDING") != "IMPLEMENTED"]
-    configured_attention = set(json.loads(CONFIG.read_text()).get("badgeAttention", {}))
-    remediation_attention = {row["key"] for row in attention_rows}
-    if remediation_attention != configured_attention:
-        raise RuntimeError(
-            "Roadmap and Badge Lab attention queues differ: "
-            f"roadmap={sorted(remediation_attention)}, "
-            f"config={sorted(configured_attention)}")
+    rows = parse_chart()
     rows_by_patron: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         rows_by_patron[row["patron"]].append(row)
@@ -1742,35 +1953,34 @@ def build() -> Path:
     for key in ("base", "kindled", "ascendant", "radiant", "zenith"):
         player_form_asset(key)
 
-    live_badges = len(json.loads(CONFIG.read_text())["badges"])
     c = canvas.Canvas(str(OUT), pagesize=(PAGE_W, PAGE_H), pageCompression=1)
-    c.setTitle("Sett v5.1 Unlock Roadmap - Phone Edition")
+    c.setTitle("Sett v5.1 Complete Progression Guide - Phone Edition")
     c.setAuthor("Sett / Codex")
-    c.setSubject("Unlocks, expected timing, full badge audit, and remediation plan")
+    c.setSubject("Player progression, default unlocks, Power Level, Vexeth, realms, patrons, badges, and expected timing")
     page_no = 1
 
-    draw_cover(c, rows)
+    draw_cover(c)
     footer(c, page_no)
     c.showPage(); page_no += 1
 
-    draw_default_page(c, live_badges)
+    draw_start_here_page(c)
+    footer(c, page_no, "SETT / COMPLETE GUIDE / START HERE")
+    c.showPage(); page_no += 1
+
+    draw_default_page(c)
     footer(c, page_no)
-    c.showPage(); page_no += 1
-
-    draw_realm_gallery(c)
-    footer(c, page_no)
-    c.showPage(); page_no += 1
-
-    draw_journey_realms_page(c)
-    footer(c, page_no, "SETT / JOURNEY REALMS")
-    c.showPage(); page_no += 1
-
-    draw_special_realms_page(c)
-    footer(c, page_no, "SETT / SPECIAL REALMS")
     c.showPage(); page_no += 1
 
     draw_rules_page(c, rows, rows_by_patron)
     footer(c, page_no)
+    c.showPage(); page_no += 1
+
+    draw_counting_rules_page(c)
+    footer(c, page_no, "SETT / COMPLETE GUIDE / DEFINITIONS")
+    c.showPage(); page_no += 1
+
+    draw_power_formula_page(c)
+    footer(c, page_no, "SETT / POWER-LEVEL FORMULA")
     c.showPage(); page_no += 1
 
     draw_rival_and_user_forms_page(c)
@@ -1781,47 +1991,25 @@ def build() -> Path:
     footer(c, page_no, "SETT / VEXETH MECHANICS")
     c.showPage(); page_no += 1
 
-    draw_power_formula_page(c)
-    footer(c, page_no, "SETT / POWER-LEVEL FORMULA")
+    draw_realm_gallery(c)
+    footer(c, page_no, "SETT / FREE REALMS")
     c.showPage(); page_no += 1
 
-    draw_orin_passage_page(c)
-    footer(c, page_no, "SETT / ORIN PASSAGE MECHANICS")
+    draw_journey_realms_page(c)
+    footer(c, page_no, "SETT / JOURNEY REALMS")
     c.showPage(); page_no += 1
 
-    draw_badge_audit_summary_page(c, rows)
-    footer(c, page_no, "SETT / 96-BADGE AUDIT")
+    draw_special_realms_page(c)
+    footer(c, page_no, "SETT / SPECIAL REALMS")
     c.showPage(); page_no += 1
 
-    draw_remediation_strategy_page(c, rows)
-    footer(c, page_no, "SETT / AUDIT REMEDIATION STRATEGY")
+    draw_patron_compass_page(c, PATRONS[:4], 1)
+    footer(c, page_no, "SETT / PATRON MAP / 1 OF 2")
     c.showPage(); page_no += 1
 
-    draw_watch_rollout_page(c, rows)
-    footer(c, page_no, "SETT / WATCH + STAGED ROLLOUT")
+    draw_patron_compass_page(c, PATRONS[4:], 2)
+    footer(c, page_no, "SETT / PATRON MAP / 2 OF 2")
     c.showPage(); page_no += 1
-
-    chunk_sizes = [5, 4, 4, 4, 4, 4, 4, 4]
-    offset = 0
-    for chunk_size in chunk_sizes:
-        chunk = remediation_rows[offset:offset + chunk_size]
-        ordinal_start = offset + 1
-        decisions = [RETUNE_REMEDIATIONS[row["key"]].get("decision", "PENDING")
-                     for row in chunk]
-        if all(decision == "IMPLEMENTED" for decision in decisions):
-            title = "LIVE CONTRACTS NOW REPAIRED"
-            subtitle = "These audited badge rules are implemented, tested, and reflected in the app and guide."
-        elif any(decision == "IMPLEMENTED" for decision in decisions):
-            title = "IMPLEMENTED + NEEDS ATTENTION"
-            subtitle = "Green contracts are repaired; red contracts stay visibly flagged with proposed fixes."
-        else:
-            title = "NEXT BADGES TO REVIEW"
-            subtitle = "Each flagged badge shows its live mismatch or staged blocker, proposed contract, ETA band, and validation gate."
-        draw_remediation_cards_page(
-            c, chunk, title, subtitle, ordinal_start)
-        footer(c, page_no, "SETT / BADGE DECISIONS + PROPOSED FIXES")
-        c.showPage(); page_no += 1
-        offset += chunk_size
 
     for patron in PATRONS:
         patron_rows = rows_by_patron[patron["name"]]
@@ -1829,18 +2017,21 @@ def build() -> Path:
         footer(c, page_no, f"SETT / {patron['name'].upper()} / VISUAL LADDER")
         c.showPage(); page_no += 1
 
-        draw_details_page(c, patron, patron_rows, ["bronze", "silver"], "OPENING GAME")
-        footer(c, page_no, f"SETT / {patron['name'].upper()} / BRONZE + SILVER")
-        c.showPage(); page_no += 1
+        if patron["key"] == "orin":
+            draw_orin_passage_page(c)
+            footer(c, page_no, "SETT / ORIN / PASSAGE MECHANICS")
+            c.showPage(); page_no += 1
 
-        draw_details_page(c, patron, patron_rows, ["gold", "legendary"], "LONG GAME")
-        footer(c, page_no, f"SETT / {patron['name'].upper()} / GOLD + LEGENDARY")
-        c.showPage(); page_no += 1
-
-    for patron in PATRONS:
-        draw_badge_audit_page(c, patron, rows_by_patron[patron["name"]])
-        footer(c, page_no, f"SETT / {patron['name'].upper()} / BADGE AUDIT")
-        c.showPage(); page_no += 1
+        tier_labels = {
+            "bronze": "FOUNDATION - LEARN THE PATRON'S CORE LOOP",
+            "silver": "MOMENTUM - REPEAT THE LOOP WITH MORE DEPTH",
+            "gold": "MASTERY - PROVE THE SYSTEM ACROSS A FULL TRAINING SEASON",
+            "legendary": "LONG GAME - TURN THE PATRON'S VIRTUE INTO A BODY OF WORK",
+        }
+        for tier in TIER_ORDER:
+            draw_details_page(c, patron, patron_rows, [tier], tier_labels[tier])
+            footer(c, page_no, f"SETT / {patron['name'].upper()} / {tier.upper()} BADGES")
+            c.showPage(); page_no += 1
 
     c.save()
     return OUT
