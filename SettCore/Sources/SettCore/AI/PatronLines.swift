@@ -25,7 +25,7 @@ public enum PatronLines {
     /// historical medallion still speaks. Voices, by domain:
     ///   vego = PRs & ceilings, barok = productive capacity, nyra = streaks, torren = goals,
     ///   luma = sleep/recovery, gosi = breadth/dawn, zyn = comebacks,
-    ///   orin = phase discipline and navigation.
+    ///   orin = phase Passages and navigation.
     private static let lines: [String: String] = [
         // Vego — the Ember Prince: proud, terse, grudging respect.
         "new_ceiling":       "A new ceiling. I expected nothing less.",
@@ -33,7 +33,7 @@ public enum PatronLines {
         "walking_legend":    "Fifty ceilings broken. Even I have to look up now. Slightly.",
         "triple_threat":     "Records on three fronts in one week. Show-off. Continue.",
         "scanner_breaker":   "Past nine thousand. The scanner called that impossible. The scanner was wrong.",
-        "power_to_weight":   "Seven times your own weight, spread across the whole body. Pound for pound, you are a threat.",
+        "power_to_weight":   "Ten percent beyond the strength you froze across your enabled frame. The scales remember.",
         "rival_slayer":      "You drove the Emperor past his second form. He will not forget that. Nor will I.",
         "singularity_witness": "You forced Vexeth to begin again. Few ever have. Savor it — briefly.",
 
@@ -45,7 +45,7 @@ public enum PatronLines {
         "new_seam":          "Eight balanced cycles. A deeper seam has opened.",
         "bedrock":           "Sixteen solid weeks. This is no longer effort. It is foundation.",
         "high_bench":        "A full month raised from the same stone. The higher bench holds.",
-        "in_the_zone":       "Fourteen balanced cycles. Every enabled stone has carried its share.",
+        "in_the_zone":       "Fourteen balanced cycles. The whole enabled quarry now carries as one.",
         "the_ascent":        "Thirty solid weeks, one honest step at a time. The ascent is yours.",
         "atlas_month":       "Your first-year summit is behind you. The same stone now yields more.",
         "keystone":          "Thirty-six balanced cycles. The arch can bear its own age now.",
@@ -83,7 +83,7 @@ public enum PatronLines {
 
         // Luma Q. — the Genius Engineer: reads recovery as data, warmly nerdy.
         "surge_rider":       "Five sessions straight off a full rest day. Rested input, better output — the data is unambiguous.",
-        "lossless":          "You marked the descent, took what recovery required, and returned clean. Nothing lost.",
+        "lossless":          "You marked the descent, took what recovery required, and closed the cycle clean.",
         "duty_cycle":        "Seven recovery weeks. Work and rest are finally sharing the circuit.",
         "even_trace":        "Twenty rested workouts, all on the same clean signal. Repeatable results are beautiful.",
         "deload_discipline": "Two chosen deloads and two full returns. That is recovery with intent.",
@@ -103,7 +103,7 @@ public enum PatronLines {
         "well_tended":       "Three of four weeks fully covered. The whole garden is fed.",
         "many_angles":       "One hundred twenty arsenal marks. You keep finding another way in!",
         "no_weak_link":      "Eleven complete coverage weeks. Nothing on the plate was forgotten.",
-        "perfect_form":      "Four coverage blocks banked. Broad, balanced, repeatable—beautiful!",
+        "perfect_form":      "Four coverage blocks banked. Every enabled front holds formation—beautiful!",
         "full_arsenal":      "Two hundred eighty arsenal marks. Every tool looks used now.",
         "full_spectrum":     "Twenty-six complete coverage weeks. The whole spectrum keeps returning.",
         "no_cold_corners":   "Eight coverage blocks. Nothing goes cold when you keep coming back.",
@@ -116,13 +116,13 @@ public enum PatronLines {
         "momentum":          "Four sessions moving forward. …there it is. Keep it quiet. Keep it going.",
         "quiet_answer":      "Three forward weeks. No speech. Just the answer.",
         "live_current":      "Three weeks out of four carried you forward. …the current is alive now.",
-        "bounce_back":       "Twenty-eight times you came back and met the work. …that's real momentum.",
+        "bounce_back":       "Twenty-eight forward sessions. …the charge is building now.",
         "chain_reaction":    "Ten forward weeks banked. One session became a chain.",
         "undercurrent":      "Four current blocks. Even the quiet weeks are pulling you somewhere.",
-        "second_wind":       "Seventy-two forward sessions. …you found another gear without forcing it.",
+        "second_wind":       "Seventy-two forward sessions. …the current keeps rising without being forced.",
         "hidden_reserve":    "Twenty-six forward weeks. You had more in reserve than anyone could see.",
         "unbowed":           "Nine current blocks. A bad week can slow you. It can't erase you.",
-        "phoenix":           "One hundred seventy-six forward sessions. …you kept returning stronger.",
+        "phoenix":           "One hundred seventy-six forward sessions. …the storm cannot bind you now.",
         "still_thunder":     "Fifty-four forward weeks. Quiet does not mean weak.",
         "greencrown":        "Twenty current blocks. The burned ground is green again. …all of it.",
         "midnight_oil":      "Ten late nights in the chamber. …the quiet hours are ours.",
@@ -130,8 +130,17 @@ public enum PatronLines {
         "reforged":          "…you came back. Good.",
 
         // Orin — the Navigator: calm, exact, reads commitment as a course held.
-        "true_north":        "Every enabled line stayed within sight of its fixed star. Your bearing is true.",
-        "held_course":       "Twenty-four active weeks under one banner. The wake behind you does not bend.",
-        "polaris":           "Dose, working line, and regional strength converge. You have found Polaris.",
+        "baseline":          "Two true departures on one phase. Passage one now has a frozen line.",
+        "first_bearing":     "Four Active Weeks. The first Passage has found its bearing.",
+        "first_watch":       "Passage one has made Landfall. The first voyage is yours.",
+        "trim_the_sails":    "The second departure is charted. Trim the sails for what follows.",
+        "steady_hand":       "Passage two has reached its midpoint. The needle is steady in your hand.",
+        "set_the_course":    "A second Landfall. The Passage is proven from departure to shore.",
+        "cross_bearing":     "Three voyages behind you; Passage four now has its crossing line.",
+        "true_north":        "Passage four has reached its bearing. Your direction is true.",
+        "held_course":       "Four Passages complete. Weather changed; your direction did not.",
+        "master_of_seasons": "Seven voyages behind you. The eighth departure belongs to every season.",
+        "polaris":           "Passage eight has found Polaris.",
+        "great_circle":      "Eight Passages complete. The voyage closes into one great circle.",
     ]
 }

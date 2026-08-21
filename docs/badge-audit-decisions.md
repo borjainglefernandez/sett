@@ -12,7 +12,7 @@ plan-relative v5 wording (`max(4, 2 x plan)`), which was farmable: `planTarget(a
 date argument, so dropping the plan from 4 days to 2 mid-flight halved the requirement. Same wk-2
 landing, no dependency on plan history. Expected: wk 2.
 
-**Lossless** (Luma, bronze) — ACCEPTED as proposed. Expected: wk 5.
+**Cycle Closed** (Luma, bronze) — ACCEPTED as proposed. Expected: wk 5.
 
 **Chain Reaction** (Zyn, silver) — ACCEPTED with corrected wording
 > "Get every routine in your split rising at once — each one's latest session beating its own last,
@@ -28,7 +28,7 @@ exercise — individual lifts may fall. Expected: mo 4.
 
 ## Reworked
 
-**Bounce Back** (Zyn, silver) — REWORKED at Borja's direction
+**Building Charge** (Zyn, silver) — REWORKED at Borja's direction
 > "After a light week, come straight back — hit your planned sessions at your normal volume within
 > two weeks."
 - Dip: a TRAINED week at <= 75% of the trailing 8-week median (never an absent week).
@@ -71,12 +71,12 @@ Each carries how it is measured and whether its reference bar is FROZEN (capture
 | **The Great Circle** | 106 | none | Log 96 training weeks inside phases you held for 20 weeks or longer. | This one is pure counting, no comparisons: you declare a training phase (like bulking, cutting, or maintaining), and once you've held that same declared phase for 20 weeks or more in a row (short gaps allowed), every week inside it banks toward a lifetime total of 96 weeks. |
 | **Peak Week** | 13 | moving | Move 25% more weight in one week than your typical training week. | Compares one big week against your own recent normal: the app looks at your last dozen or so weeks of real training, finds both the middle value and the average of how much weight you moved, and you pass if one week beats the middle value by 25% and is at least as high as the average. This keeps recalculating based on your most recent training. |
 | **Steady Hand** | 16 | frozen | Hold your top-set weights on all but one muscle group for 8 straight weeks. | When you declare a training phase, the app locks in your current top-set weight for each muscle group at that moment. For the next eight weeks running, you pass each week if all but one muscle group is still at or above that locked-in weight (with a bit more slack if you've declared a cutting phase). |
-| **Perfect Form** | 22 | none | Go 6 weeks adding at most one new lift, training at least 12 you already know. | Pure counting, no comparisons to your own history: over six weeks running, you can add at most one exercise you've never done before, while training at least 12 exercises you already know, at least twice a week. |
-| **Second Wind** | 25 | frozen | Slip 7% off your peak training power, then climb back past it. | The app tracks your all-time-best overall training-output score. If that score drops to 93% or less of its peak, the badge arms and locks in that peak as your target. You pass when a later week's score genuinely beats — not just reaches — that locked-in target. |
+| **Complete Formation** | 22 | none | Go 6 weeks adding at most one new lift, training at least 12 you already know. | Pure counting, no comparisons to your own history: over six weeks running, you can add at most one exercise you've never done before, while training at least 12 exercises you already know, at least twice a week. |
+| **Rising Current** | 25 | frozen | Slip 7% off your peak training power, then climb back past it. | The app tracks your all-time-best overall training-output score. If that score drops to 93% or less of its peak, the badge arms and locks in that peak as your target. You pass when a later week's score genuinely beats — not just reaches — that locked-in target. |
 | **Nothing Goes Cold** | 40 | none | Go 20 weeks without letting any muscle group sit a fortnight untouched. | For every muscle group, the app just watches the calendar: as long as you give each group real work at least once every two weeks, you're fine. Keep that up for every group, for 20 weeks running, and you pass. No comparison to your own averages — just a fixed two-week clock per group. |
 | **Bottomless** | 54 | none | Train 20 different lifts on 8 separate days each. | Pure counting, no comparison to your own averages: log at least 20 different exercises, each on at least eight separate days over your training life, spread across your main muscle groups. |
-| **Phoenix** | 58 | frozen | Fall 12% off your peak training power, then climb past it. | Same idea as a comeback badge: your all-time-best overall training-output score has to fall to 88% or less of its peak, which locks in that peak as your target. You pass only when a later week's score genuinely climbs back past that locked-in number. |
-| **Still Thunder** | 68 | frozen | Reclaim three separate 5% dips with most workouts improving through each climb. | Same comeback idea as Second Wind, but three separate times over your training life: your all-time-best score has to dip by 5% (locking in that peak as the target each time), then you climb back to beat it. During each climb, at least 70% of your individual workouts also need to be real improvements over your own recent norms, not just the final number. |
+| **Storm Unbound** | 58 | frozen | Fall 12% off your peak training power, then climb past it. | Same idea as a comeback badge: your all-time-best overall training-output score has to fall to 88% or less of its peak, which locks in that peak as your target. You pass only when a later week's score genuinely climbs back past that locked-in number. |
+| **Still Thunder** | 68 | frozen | Reclaim three separate 5% dips with most workouts improving through each climb. | Same comeback idea as Rising Current, but three separate times over your training life: your all-time-best score has to dip by 5% (locking in that peak as the target each time), then you climb back to beat it. During each climb, at least 70% of your individual workouts also need to be real improvements over your own recent norms, not just the final number. |
 | **The Keystone** | 74 | moving | Hit every muscle group's weekly set range in 8 of 12 weeks, with the quarter no lighter than usual. | Two things both have to hold. First, in eight of twelve weeks running, every muscle group's weekly work has to land inside a healthy range — a fixed range, not compared to your own history. Second, your total weight moved across the full twelve weeks has to be at least twelve times your typical week, where 'typical' is the middle value of your last several months of training and keeps recalculating as you go. |
 
 ### Two design cautions raised

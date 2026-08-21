@@ -20,7 +20,7 @@ or Gemini credits were used.
   pier blocks below the springline.
 - Bottomless now says **six thin courses plus one ornamented outer rim**, with the rim
   named as course seven and no extra center bezel.
-- In the Zone now requires **eight equal-height jointed brick courses** and explicitly
+- Quarry in Balance now requires **eight equal-height jointed brick courses** and explicitly
   forbids a separate plinth, cap strip, foot rail, or ninth band.
 - Orin's Form I prompt now treats “bronze” as rarity only, never cloak color; it locks
   the cloak to near-black navy, the compass to saturated art gold, and the backdrop to

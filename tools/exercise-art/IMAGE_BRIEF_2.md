@@ -88,11 +88,11 @@ by a patron (tonal flavor only) and fills a real gap in the ladder. Assets: `Bad
 | `Badge_twenty_ton_day` | Twenty-Ton Day · silver · Barok | 20,000 lb in one session | a mountain pressing down on a bowing scale-beam |
 | `Badge_ten_million` | Ten Million · **legendary** · Barok | 10M lifetime lb | a titan-atlas hoisting a barbell strung with planets |
 | `Badge_triple_threat` | Triple Threat · silver · Vego | 3 PRs in one session | three stacked ceiling-bars each shattered by an arrow |
-| `Badge_perfect_form` | Perfect Form · gold · Vego | every working set beats last time | a flawless symmetrical crest, uncracked, mirror-clean |
+| `Badge_perfect_form` | Complete Formation · gold · Vego | every working set beats last time | a flawless symmetrical crest, uncracked, mirror-clean |
 | `Badge_dawn_patrol` | Dawn Patrol · bronze · Gosi | train before 6am | a sunrise cresting over crossed dumbbells |
 | `Badge_midnight_oil` | Midnight Oil · bronze · Zyn | train after 10pm | a lit lamp/torch behind a slim crescent moon |
 | `Badge_full_arsenal` | Full Arsenal · gold · Gosi | every major muscle group in one week | a radiating fan of gym implements (bar, bell, cable, handle) |
-| `Badge_in_the_zone` | In the Zone · gold · Barok | all muscle groups in their sweet-spot volume in one week | a target whose rings all glow, the bullseye molten gold — ties to the volume-landmarks feature |
+| `Badge_in_the_zone` | Quarry in Balance · gold · Barok | all muscle groups in their sweet-spot volume in one week | a target whose rings all glow, the bullseye molten gold — ties to the volume-landmarks feature |
 | `Badge_rival_slayer` | Rival Slayer · gold · Vego | out-climb a Vexeth form | a gold blade cleaving a shattered dark star (the rival implied — keep crimson to a faint ember, gold dominant) |
 | `Badge_singularity_witness` | Singularity Witnessed · **legendary** · system | face Vexeth's final form | a gold-white event-horizon ring / accretion sigil — awe, not menace (YOUR badge, so gold not crimson) |
 

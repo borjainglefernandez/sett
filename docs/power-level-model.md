@@ -56,7 +56,7 @@ effective Vexeth PL = form base × 1.005^(active-week equivalents)
 - A form must remain active for at least 21 days and eight qualifying session-days before it can be beaten.
 - Beating Form I or II reveals the next form at `1.12 × current user PL`.
 - Beating Form III freezes a visible defeated state and immediately counts the cycle victory.
-- The first rebirth waits until all Vego Gold objectives are complete: Scanner-Breaker, Power-to-Weight, and Rival Slayer.
+- The first rebirth waits until all Vego Gold objectives are complete: Scanner-Breaker, Tip the Scales, and Rival Slayer.
 - Rebirth starts the next Form I at `1.25 × current user PL`, rounded up to the next hundred. For example, 11,500 returns as 14,400.
 - Rebirth resets only the rivalry state. User forms, badges, records, streak history, and workout history remain intact.
 

@@ -9,7 +9,7 @@ import Foundation
 /// makes them idempotent and fully retroactive for existing users.
 public enum PatronUnlocks {
 
-    /// The canonical badge→patron partition, exhaustive over the live 77-badge
+    /// The canonical badge→patron partition, exhaustive over the live badge
     /// catalog. Every badge key appears in exactly one domain; this table is
     /// the single source of truth, and the tests hold it against the config so
     /// a badge rename breaks a test, not the feature. Keys retired from the live
@@ -40,14 +40,13 @@ public enum PatronUnlocks {
                   "bounce_back", "chain_reaction", "undercurrent",
                   "second_wind", "hidden_reserve", "unbowed",
                   "phoenix", "still_thunder", "greencrown"],
-        .orin:   ["true_north", "held_course", "polaris"],
+        .orin:   ["baseline", "first_bearing", "first_watch",
+                  "trim_the_sails", "steady_hand", "set_the_course",
+                  "cross_bearing", "true_north", "held_course",
+                  "master_of_seasons", "polaris", "great_circle"],
     ]
 
-    static let stagedDomains: [CharacterKey: Set<String>] = [
-        .orin: ["baseline", "first_bearing", "first_watch", "trim_the_sails",
-                "steady_hand", "set_the_course", "cross_bearing",
-                "master_of_seasons", "great_circle"],
-    ]
+    static let stagedDomains: [CharacterKey: Set<String>] = [:]
 
     /// Badge keys RETIRED from the live catalog, kept mapped to the patron they woke.
     ///
@@ -99,9 +98,7 @@ public enum PatronUnlocks {
         .luma:   [["even_trace"], ["verified_hypothesis"], ["rested_edge"]],
         .gosi:   [["many_angles"], ["full_arsenal"], ["bottomless"]],
         .zyn:    [["bounce_back"], ["second_wind"], ["phoenix"]],
-        .orin:   [["trim_the_sails", "steady_hand", "set_the_course"],
-                  ["cross_bearing", "true_north", "held_course"],
-                  ["master_of_seasons", "polaris", "great_circle"]],
+        .orin:   [["trim_the_sails"], ["cross_bearing"], ["master_of_seasons"]],
     ]
 
     /// The patron whose domain contains `key`, or nil for unknown keys.
@@ -152,7 +149,7 @@ public enum PatronUnlocks {
         case .torren: "Set a goal and hit it — your first goal badge wakes Torren."
         case .luma:    "Let recovery power a lift — your first recovery badge wakes Luma."
         case .zyn:    "Come back stronger — your first comeback badge wakes Zyn."
-        case .orin:   "Hold the course — your first phase-discipline badge wakes Orin."
+        case .orin:   "Choose Bulk, Maintain, or Cut — your first Passage badge wakes Orin."
         }
     }
 }

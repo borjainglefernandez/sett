@@ -40,8 +40,11 @@ struct PatronUnlocksTests {
         "bounce_back", "chain_reaction", "undercurrent",
         "second_wind", "hidden_reserve", "unbowed",
         "phoenix", "still_thunder", "greencrown",
-        // orin — phase discipline
-        "true_north", "held_course", "polaris",
+        // orin — course sessions, weeks and seasons
+        "baseline", "first_bearing", "first_watch",
+        "trim_the_sails", "steady_hand", "set_the_course",
+        "cross_bearing", "true_north", "held_course",
+        "master_of_seasons", "polaris", "great_circle",
     ]
 
     @Test("Vego is awake with no badges at all")
@@ -82,8 +85,7 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: key) != nil,
                     "badge key \(key) fell out of the partition")
         }
-        // The live catalog includes Orin's first three phase contracts and Barok's
-        // complete three-payout ladder.
+        // Every patron now has at least one complete three-payout ladder live.
         #expect(PatronUnlocks.unlockedPatrons(badgeKeys: Self.canonicalKeys)
                 == Set(CharacterKey.allCases))
     }
@@ -97,15 +99,15 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
-        #expect(config.badges.count == 77)
+        #expect(config.badges.count == 86)
         #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
         #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
-                == [.bronze: 17, .silver: 19, .gold: 22, .legendary: 19])
+                == [.bronze: 20, .silver: 22, .gold: 23, .legendary: 21])
         let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
                                         by: \.character).mapValues(\.count)
         #expect(bronzeByPatron == [
             .vego: 1, .barok: 3, .nyra: 3, .torren: 1,
-            .luma: 3, .gosi: 3, .zyn: 3,
+            .luma: 3, .gosi: 3, .zyn: 3, .orin: 3,
         ])
     }
 
@@ -157,13 +159,18 @@ struct PatronUnlocksTests {
                 == .base)
     }
 
-    @Test("Staged Orin badge keys already resolve to the portrait/runtime identity")
-    func stagedOrinKeysResolve() {
+    @Test("Orin's form ladder follows Passage departures")
+    func orinFormRungsFollowPassageDepartures() {
         #expect(PatronUnlocks.patron(forBadgeKey: "baseline") == .orin)
         #expect(PatronUnlocks.unlockedPatrons(badgeKeys: ["baseline"]) == [.vego, .orin])
-        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["steady_hand"]) == .ascendant)
-        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["true_north"]) == .radiant)
-        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["polaris"]) == .zenith)
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["trim_the_sails"])
+                == .ascendant)
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["cross_bearing"])
+                == .radiant)
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["master_of_seasons"])
+                == .zenith)
+        #expect(PatronUnlocks.formTier(for: .orin, badgeKeys: ["polaris"])
+                == .base)
     }
 
     @Test("Locked-card copy exists for every patron")

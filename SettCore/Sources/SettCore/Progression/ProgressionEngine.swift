@@ -1269,7 +1269,7 @@ private struct BadgeEvaluator {
         case "scanner_breaker":
             return scannerBreaker(def)
         case "power_to_weight":
-            return powerToWeight(def)
+            return tipTheScalesState(def).grant
         case "heavy_day":
             return heavyDayState(def).grant
         case "twice_struck", "new_seam", "in_the_zone", "keystone":
@@ -1336,12 +1336,12 @@ private struct BadgeEvaluator {
             }
         case "raised_bar":
             return raisedBarState(def).grant
-        case "true_north":
-            return trueNorthState(def).grant
-        case "held_course":
-            return heldCourseState(def).grant
-        case "polaris":
-            return polarisState(def).grant
+        case "baseline", "trim_the_sails", "cross_bearing", "master_of_seasons":
+            return orinPassageState(def, stage: .departure).grant
+        case "first_bearing", "steady_hand", "true_north", "polaris":
+            return orinPassageState(def, stage: .bearing).grant
+        case "first_watch", "set_the_course", "held_course", "great_circle":
+            return orinPassageState(def, stage: .landfall).grant
         case "range_warden":
             return rangeWardenState(def).grant
         case "rival_slayer":
@@ -1378,8 +1378,7 @@ private struct BadgeEvaluator {
             let history = Double(loggedWeekCount(upTo: asOf)) / Double(def.params["historyWeeks"] ?? 8)
             return BadgeProgress(fraction: min(power, history))
         case "power_to_weight":
-            let gate = Double(loggedWeekCount(upTo: asOf)) / Double(def.params["historyWeeks"] ?? 8)
-            return BadgeProgress(fraction: min(bestPowerToWeightRatio() / targetPowerToWeight(def), gate))
+            return BadgeProgress(fraction: tipTheScalesState(def).progress)
         case "rival_slayer":
             let cycles = input.rivalCyclesCompleted
             if cycles >= (def.params["cycles"] ?? 1) { return BadgeProgress(fraction: 1) }
@@ -1457,12 +1456,15 @@ private struct BadgeEvaluator {
             return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "raised_bar":
             return BadgeProgress(fraction: raisedBarState(def).progress)
-        case "true_north":
-            return BadgeProgress(fraction: trueNorthState(def).progress)
-        case "held_course":
-            return BadgeProgress(fraction: heldCourseState(def).progress)
-        case "polaris":
-            return BadgeProgress(fraction: polarisState(def).progress)
+        case "baseline", "trim_the_sails", "cross_bearing", "master_of_seasons":
+            let state = orinPassageState(def, stage: .departure)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "first_bearing", "steady_hand", "true_north", "polaris":
+            let state = orinPassageState(def, stage: .bearing)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "first_watch", "set_the_course", "held_course", "great_circle":
+            let state = orinPassageState(def, stage: .landfall)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "range_warden":
             return BadgeProgress(fraction: rangeWardenState(def).progress)
         // Remaining event-only feats are intentionally binary.
@@ -1560,38 +1562,84 @@ private struct BadgeEvaluator {
         return nil
     }
 
-    private func targetPowerToWeight(_ def: ProgressionConfig.BadgeDef) -> Double {
-        Double(def.params["ratioTenths"] ?? 70) / 10
-    }
+    /// Tip the Scales freezes one global Strength Score baseline after eight logged
+    /// weeks and recent evidence in every CURRENTLY enabled strength region, then
+    /// rewards a ten-percent rise. Bodyweight is deliberately irrelevant. The same
+    /// six-region normalization as the live Strength Score keeps a one-region lifter
+    /// comparable with a six-region lifter, while disabled regions never contribute
+    /// a zero or block the baseline.
+    private func tipTheScalesState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let historyWeeks = max(1, def.params["historyWeeks"] ?? 8)
+        let coverageDays = max(1, def.params["baselineWindowDays"] ?? 28)
+        let minRegionDays = max(1, def.params["minRegionDays"] ?? 2)
+        let improvement = Double(max(1, def.params["improvementPercent"] ?? 10)) / 100
+        let enabled = Set(input.trackedMuscleGroups.compactMap {
+            ProgressionEngine.strengthBucketIndex(for: $0)
+        })
+        guard !enabled.isEmpty else { return ContractState(grant: nil, progress: 0) }
 
-    private func bodyweight(at date: Date) -> Int? {
-        input.workouts
-            .filter { $0.startedAt <= date && $0.bodyweightGrams != nil }
-            .max { $0.startedAt < $1.startedAt }?.bodyweightGrams
-    }
-
-    private func bestPowerToWeightRatio() -> Double {
-        plBreakdowns.reduce(into: 0.0) { best, eval in
-            guard let grams = bodyweight(at: eval.date), grams > 0 else { return }
-            let bodyweightLb = Units.pounds(fromGrams: grams)
-            guard bodyweightLb > 0 else { return }
-            best = max(best, eval.b.ssLb / bodyweightLb)
+        func strengthScore(at date: Date) -> Double? {
+            let start = calendar.date(
+                byAdding: .day, value: -config.powerLevel.strengthWindowDays, to: date) ?? date
+            var best = Array(repeating: 0, count: ProgressionEngine.strengthBuckets.count)
+            for record in analysis.effectiveSets {
+                guard record.sample.completedAt > start,
+                      record.sample.completedAt <= date,
+                      let verifiedAt = record.verifiedAt, verifiedAt <= date,
+                      let bucket = ProgressionEngine.strengthBucketIndex(
+                        for: record.sample.muscle),
+                      enabled.contains(bucket) else { continue }
+                best[bucket] = max(best[bucket], record.e1RMGrams)
+            }
+            guard enabled.allSatisfy({ best[$0] > 0 }) else { return nil }
+            let observed = enabled.reduce(0.0) {
+                $0 + Units.pounds(fromGrams: best[$1])
+            }
+            return observed * Double(ProgressionEngine.strengthBuckets.count)
+                / Double(enabled.count)
         }
-    }
 
-    private func powerToWeight(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let target = targetPowerToWeight(def)
-        for eval in plBreakdowns {
-            guard meetsHistoryGate(def, at: eval.date),
-                  let grams = bodyweight(at: eval.date), grams > 0 else { continue }
-            let ratio = eval.b.ssLb / Units.pounds(fromGrams: grams)
-            if ratio >= target {
-                return BadgeGrant(key: def.key, earnedAt: eval.date,
-                                  valueSnapshot: Int((ratio * 10).rounded()),
-                                  workoutID: nil, exerciseID: nil)
+        func hasRecentCoverage(at date: Date) -> Bool {
+            let start = calendar.date(byAdding: .day, value: -coverageDays, to: date) ?? date
+            var daysByBucket: [Int: Set<Int>] = [:]
+            for record in analysis.effectiveSets {
+                guard record.sample.completedAt > start,
+                      record.sample.completedAt <= date,
+                      let verifiedAt = record.verifiedAt, verifiedAt <= date,
+                      let bucket = ProgressionEngine.strengthBucketIndex(
+                        for: record.sample.muscle),
+                      enabled.contains(bucket) else { continue }
+                daysByBucket[bucket, default: []].insert(
+                    calendar.dateKey(for: record.sample.completedAt))
+            }
+            return enabled.allSatisfy {
+                (daysByBucket[$0]?.count ?? 0) >= minRegionDays
             }
         }
-        return nil
+
+        let gateProgress = min(1,
+            Double(loggedWeekCount(upTo: asOf)) / Double(historyWeeks))
+        guard let baselineEval = plBreakdowns.first(where: {
+            meetsHistoryGate(def, at: $0.date) && hasRecentCoverage(at: $0.date)
+        }), let baseline = strengthScore(at: baselineEval.date), baseline > 0 else {
+            return ContractState(grant: nil, progress: 0.5 * gateProgress)
+        }
+
+        let target = baseline * (1 + improvement)
+        var best = baseline
+        for eval in plBreakdowns where eval.date > baselineEval.date {
+            guard let current = strengthScore(at: eval.date) else { continue }
+            best = max(best, current)
+            if current + 0.000_001 >= target {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: eval.date,
+                                      valueSnapshot: Int((current / baseline * 100).rounded()),
+                                      workoutID: nil, exerciseID: nil),
+                    progress: 1)
+            }
+        }
+        let gainProgress = max(0, min(1, (best / baseline - 1) / improvement))
+        return ContractState(grant: nil, progress: min(0.99, 0.5 + 0.5 * gainProgress))
     }
 
     // MARK: Barok — volume
@@ -2010,314 +2058,362 @@ private struct BadgeEvaluator {
         return ContractState(grant: nil, progress: min(1, bestProgress))
     }
 
-    /// True North — enabled strength regions are measured against references frozen
-    /// before each 24-week voyage. Two declared vacation weeks can shield misses.
-    private func trueNorthState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let windowWeeks = max(1, def.params["windowWeeks"] ?? 24)
-        let weeksRequired = max(1, def.params["weeksRequired"] ?? 20)
-        let shields = max(0, def.params["shieldWeeks"] ?? 2)
-        let referenceDays = max(1, def.params["referenceDays"] ?? 90)
-        let holdFraction = Double(def.params["holdPercent"] ?? 90) / 100
-        let weeks = completedWeekVolumes()
-        guard !weeks.isEmpty else { return ContractState(grant: nil, progress: 0) }
-        var best = min(1, Double(weeks.count) / Double(windowWeeks)) * 0.25
-        guard weeks.count >= windowWeeks else {
-            return ContractState(grant: nil, progress: best)
-        }
-        for endIndex in (windowWeeks - 1)..<weeks.count {
-            let startIndex = endIndex - windowWeeks + 1
-            let start = weeks[startIndex].interval.start
-            let end = weeks[endIndex].interval.end
-            let required = requiredStrengthBuckets(in: DateInterval(start: start, end: end))
-            guard !required.isEmpty,
-                  let referenceStart = calendar.date(byAdding: .day, value: -referenceDays,
-                                                     to: start) else { continue }
-            let reference = bucketBestE1RM(in: DateInterval(start: referenceStart, end: start))
-            let covered = required.filter { (reference[$0] ?? 0) > 0 }
-            let referenceProgress = Double(covered.count) / Double(required.count)
-            guard covered.count == required.count else {
-                best = max(best, referenceProgress * 0.5)
-                continue
-            }
-            var passes = 0
-            var shielded = 0
-            for week in weeks[startIndex...endIndex] {
-                let weekly = bucketBestE1RM(in: week.interval)
-                let holds = required.allSatisfy {
-                    Double(weekly[$0] ?? 0) >= Double(reference[$0] ?? 0) * holdFraction
-                }
-                if holds {
-                    passes += 1
-                } else if weekIsVacation(week), shielded < shields {
-                    shielded += 1
-                }
-            }
-            let credited = passes + shielded
-            best = max(best, min(referenceProgress,
-                                 Double(credited) / Double(weeksRequired)))
-            if credited >= weeksRequired {
-                return ContractState(
-                    grant: BadgeGrant(key: def.key, earnedAt: weeks[endIndex].lastDate,
-                                      valueSnapshot: passes,
-                                      workoutID: weeks[endIndex].workoutID),
-                    progress: 1)
-            }
-        }
-        return ContractState(grant: nil, progress: min(1, best))
+    // MARK: Orin — eight-week Passages with phase-specific Landfalls
+
+    private enum OrinPassageStage {
+        case departure, bearing, landfall
     }
 
-    private struct PhaseChapter {
+    private struct OrinStrengthReference {
+        let bucket: Int
+        let score: Int
+        let observedAt: Date
+        let workoutID: UUID
+    }
+
+    private struct OrinActiveWeekEvidence {
+        let ordinal: Int
+        let finalSession: ProgressionEngine.Session
+    }
+
+    private struct OrinLandfallEvidence {
+        let passage: Int
         let phase: TrainingPhase
-        let weeks: [WeekVolume]
+        let week: OrinActiveWeekEvidence
+        let strengthRatio: Double
     }
 
-    /// Active weeks stay in one chapter until a workout is stamped with a different
-    /// phase. Empty and declared-vacation weeks pause the active-week count; they do
-    /// not manufacture tenure and they do not rewrite the phase of surrounding work.
-    private func phaseChapters() -> [PhaseChapter] {
-        let weeks = completedWeekVolumes()
-        var chapters: [PhaseChapter] = []
-        var currentPhase: TrainingPhase?
-        var currentWeeks: [WeekVolume] = []
-        func flush() {
-            if let phase = currentPhase, !currentWeeks.isEmpty {
-                chapters.append(PhaseChapter(phase: phase, weeks: currentWeeks))
+    private struct OrinPassageAttempt {
+        let passage: Int
+        let phase: TrainingPhase
+        var seedSessions: [ProgressionEngine.Session]
+        var departure: ProgressionEngine.Session?
+        var references: [UUID: OrinStrengthReference]
+        var daysByWeek: [Int: Set<Int>]
+        var latestSessionByWeek: [Int: ProgressionEngine.Session]
+        var activeWeeks: [OrinActiveWeekEvidence]
+        var lastCheckedWeekCount: Int
+        var isInHeadwinds: Bool
+    }
+
+    private struct OrinPassageLedger {
+        let departures: [Int: ProgressionEngine.Session]
+        let bearings: [Int: OrinActiveWeekEvidence]
+        let landfalls: [Int: OrinLandfallEvidence]
+        let completedPassages: Int
+        let currentPassage: Int
+        let currentPhase: TrainingPhase?
+        let currentSeedSessions: Int
+        let currentActiveWeeks: Int
+        let currentLastCheck: Int
+        let currentHeadwinds: Bool
+    }
+
+    /// The current enabled strength scope, collapsed to the same six equal regions
+    /// used by Strength Score. Disabled regions are absent immediately and therefore
+    /// cannot lower Orin's trend; exercises in newly enabled regions begin neutral.
+    private var orinEnabledStrengthBuckets: Set<Int> {
+        Set(input.trackedMuscleGroups.compactMap {
+            ProgressionEngine.strengthBucketIndex(for: $0)
+        })
+    }
+
+    /// Freeze the most recent verified, like-for-like performance for each exercise
+    /// inside the configured lookback. New exercises after departure never enter the
+    /// frozen roster, so changing machines or swapping a Smith squat for a barbell
+    /// squat cannot manufacture global improvement.
+    private func orinStrengthReferences(at date: Date) -> [UUID: OrinStrengthReference] {
+        let windowStart = calendar.date(
+            byAdding: .day, value: -config.orinPassage.trendWindowDays, to: date) ?? date
+        let enabled = orinEnabledStrengthBuckets
+        var references: [UUID: OrinStrengthReference] = [:]
+
+        for record in analysis.effectiveSets {
+            guard record.sample.completedAt >= windowStart,
+                  record.sample.completedAt <= date,
+                  let verifiedAt = record.verifiedAt, verifiedAt <= date,
+                  let bucket = ProgressionEngine.strengthBucketIndex(
+                    for: record.sample.muscle),
+                  enabled.contains(bucket) else { continue }
+            let exerciseID = record.sample.exerciseID
+            if let existing = references[exerciseID],
+               existing.workoutID == record.sample.workoutID {
+                references[exerciseID] = OrinStrengthReference(
+                    bucket: existing.bucket,
+                    score: max(existing.score, record.e1RMGrams),
+                    observedAt: max(existing.observedAt, record.sample.completedAt),
+                    workoutID: existing.workoutID)
+            } else if references[exerciseID] == nil
+                        || record.sample.completedAt > references[exerciseID]!.observedAt {
+                references[exerciseID] = OrinStrengthReference(
+                    bucket: bucket, score: record.e1RMGrams,
+                    observedAt: record.sample.completedAt,
+                    workoutID: record.sample.workoutID)
             }
-            currentPhase = nil
-            currentWeeks = []
         }
-        for week in weeks {
-            let ordinal = ProgressionEngine.weekOrdinal(week.interval.start, calendar: calendar)
-            let phases = Set((qualPerWeek[ordinal] ?? []).map { $0.workout.phase })
-            guard phases.count == 1, let phase = phases.first else {
-                if phases.count > 1 { flush() }
+        return references
+    }
+
+    /// Overall Strength Trend is an equal-weight average of enabled strength regions.
+    /// Inside a region, each frozen exercise is compared only with its own latest
+    /// verified performance. Unrepeated readings carry forward neutrally, new
+    /// exercises are ignored, and disabled regions are excluded.
+    private func orinStrengthTrend(
+        references: [UUID: OrinStrengthReference],
+        after departure: Date,
+        through checkpoint: Date
+    ) -> (ratio: Double, repeatedExercises: Int) {
+        let enabled = orinEnabledStrengthBuckets
+        guard !enabled.isEmpty else { return (0, 0) }
+        let frozenIDs = Set(references.keys)
+        var latest: [UUID: OrinStrengthReference] = [:]
+
+        for record in analysis.effectiveSets {
+            let exerciseID = record.sample.exerciseID
+            guard frozenIDs.contains(exerciseID),
+                  record.sample.completedAt > departure,
+                  record.sample.completedAt <= checkpoint,
+                  let verifiedAt = record.verifiedAt, verifiedAt <= checkpoint,
+                  let reference = references[exerciseID] else { continue }
+            if let existing = latest[exerciseID],
+               existing.workoutID == record.sample.workoutID {
+                latest[exerciseID] = OrinStrengthReference(
+                    bucket: reference.bucket,
+                    score: max(existing.score, record.e1RMGrams),
+                    observedAt: max(existing.observedAt, record.sample.completedAt),
+                    workoutID: existing.workoutID)
+            } else if latest[exerciseID] == nil
+                        || record.sample.completedAt > latest[exerciseID]!.observedAt {
+                latest[exerciseID] = OrinStrengthReference(
+                    bucket: reference.bucket, score: record.e1RMGrams,
+                    observedAt: record.sample.completedAt,
+                    workoutID: record.sample.workoutID)
+            }
+        }
+
+        var regionRatios: [Double] = []
+        for bucket in enabled.sorted() {
+            let bucketReferences = references.filter { $0.value.bucket == bucket }
+            guard !bucketReferences.isEmpty else {
+                regionRatios.append(1)
                 continue
             }
-            if currentPhase != nil, currentPhase != phase { flush() }
-            currentPhase = phase
-            currentWeeks.append(week)
+            let ratios = bucketReferences.compactMap { exerciseID, reference -> Double? in
+                guard reference.score > 0 else { return nil }
+                let current = latest[exerciseID]?.score ?? reference.score
+                return Double(current) / Double(reference.score)
+            }
+            regionRatios.append(ratios.isEmpty
+                ? 1 : ratios.reduce(0, +) / Double(ratios.count))
         }
-        flush()
-        return chapters
+        guard !regionRatios.isEmpty else { return (0, latest.count) }
+        return (regionRatios.reduce(0, +) / Double(regionRatios.count), latest.count)
     }
 
-    private func medianBucketDose(over weeks: [WeekVolume],
-                                  required: Set<Int>) -> [Int: Double] {
-        var result: [Int: Double] = [:]
-        for bucket in required {
-            result[bucket] = median(weeks.map { Double(bucketSetCounts(in: $0.interval)[bucket] ?? 0) })
+    private func orinLandfallFloor(for phase: TrainingPhase) -> Double {
+        let percent: Int
+        switch phase {
+        case .bulking: percent = config.orinPassage.bulkFloorPercent
+        case .maintaining: percent = config.orinPassage.maintainFloorPercent
+        case .cutting: percent = config.orinPassage.cutFloorPercent
         }
-        return result
+        return Double(percent) / 100
     }
 
-    private func doseHolds(phase: TrainingPhase, current: [Int: Int],
-                           baseline: [Int: Double], required: Set<Int>,
-                           def: ProgressionConfig.BadgeDef) -> Bool {
-        required.allSatisfy { bucket in
-            guard let reference = baseline[bucket], reference > 0 else { return false }
-            let ratio = Double(current[bucket] ?? 0) / reference * 100
-            switch phase {
-            case .cutting:
-                return ratio >= Double(def.params["cutFloorPercent"] ?? 80)
-            case .maintaining:
-                return ratio >= Double(def.params["maintainFloorPercent"] ?? 80)
-                    && ratio <= Double(def.params["maintainCeilingPercent"] ?? 120)
-            case .bulking:
-                return ratio >= Double(def.params["bulkFloorPercent"] ?? 100)
-            }
-        }
-    }
+    /// Replays immutable workout-phase stamps into sequential Passages. A phase
+    /// change recharts only the unfinished Passage. Completed Passages and already
+    /// reached departure/bearing badges remain banked. Active Weeks require two
+    /// qualifying days and a calendar week can never credit twice, so doubles and
+    /// extra sets cannot accelerate the ladder.
+    private func orinPassageLedger() -> OrinPassageLedger {
+        let rules = config.orinPassage
+        var departures: [Int: ProgressionEngine.Session] = [:]
+        var bearings: [Int: OrinActiveWeekEvidence] = [:]
+        var landfalls: [Int: OrinLandfallEvidence] = [:]
+        var completedPassages = 0
+        var creditedWeekOrdinals: Set<Int> = []
+        var attempt: OrinPassageAttempt?
 
-    /// Held Course — after every enabled strength region has an eight-active-week
-    /// baseline, hold one phase for 24 active weeks and keep at least 16 on dose.
-    private func heldCourseState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let baselineWeeks = max(1, def.params["baselineActiveWeeks"] ?? 8)
-        let chapterWeeks = max(1, def.params["chapterWeeks"] ?? 24)
-        let keelWeeks = max(1, def.params["keelWeeks"] ?? 16)
-        let maxConsecutive = max(0, def.params["maxConsecutiveMisses"] ?? 1)
-        var best = 0.0
-        for chapter in phaseChapters() {
-            guard chapter.weeks.count > baselineWeeks else {
-                best = max(best, Double(chapter.weeks.count)
-                    / Double(baselineWeeks + chapterWeeks) * 0.25)
-                continue
+        func newAttempt(_ session: ProgressionEngine.Session,
+                        passage: Int) -> OrinPassageAttempt {
+            OrinPassageAttempt(
+                passage: passage, phase: session.workout.phase,
+                seedSessions: [session], departure: nil, references: [:],
+                daysByWeek: [:], latestSessionByWeek: [:], activeWeeks: [],
+                lastCheckedWeekCount: 0, isInHeadwinds: false)
+        }
+
+        for session in qualifying where !session.workout.isCasual {
+            if attempt == nil {
+                attempt = newAttempt(session, passage: completedPassages + 1)
+            } else if attempt!.phase != session.workout.phase {
+                attempt = newAttempt(session, passage: completedPassages + 1)
+            } else if attempt!.departure == nil {
+                attempt!.seedSessions.append(session)
             }
-            let baselineRows = Array(chapter.weeks.prefix(baselineWeeks))
-            let chapterInterval = DateInterval(start: baselineRows.first!.interval.start,
-                                               end: chapter.weeks.last!.interval.end)
-            let required = requiredStrengthBuckets(in: chapterInterval)
-            guard !required.isEmpty else { continue }
-            let baseline = medianBucketDose(over: baselineRows, required: required)
-            let referenceCoverage = Double(required.filter { (baseline[$0] ?? 0) > 0 }.count)
-                / Double(required.count)
-            guard referenceCoverage >= 1 else {
-                best = max(best, referenceCoverage * 0.25)
-                continue
-            }
-            let trial = Array(chapter.weeks.dropFirst(baselineWeeks))
-            let latest = Array(trial.suffix(min(chapterWeeks, trial.count)))
-            var latestPasses = 0
-            var latestConsecutive = 0
-            var latestValid = true
-            for week in latest {
-                let pass = doseHolds(phase: chapter.phase,
-                                     current: bucketSetCounts(in: week.interval),
-                                     baseline: baseline, required: required, def: def)
-                if pass {
-                    latestPasses += 1
-                    latestConsecutive = 0
-                } else {
-                    latestConsecutive += 1
-                    if latestConsecutive > maxConsecutive { latestValid = false }
+
+            guard var current = attempt else { continue }
+            if current.departure == nil,
+               current.seedSessions.count >= rules.baselineSessions {
+                current.departure = session
+                current.references = orinStrengthReferences(at: session.endedAt)
+                if departures[current.passage] == nil {
+                    departures[current.passage] = session
                 }
+                // The two departure workouts can make the first Active Week when
+                // they occurred on distinct days inside the same calendar week.
+                for seed in current.seedSessions {
+                    let ordinal = ProgressionEngine.weekOrdinal(
+                        seed.workout.startedAt, calendar: calendar)
+                    current.daysByWeek[ordinal, default: []].insert(seed.dayKey)
+                    current.latestSessionByWeek[ordinal] = seed
+                }
+            } else if current.departure != nil {
+                let ordinal = ProgressionEngine.weekOrdinal(
+                    session.workout.startedAt, calendar: calendar)
+                current.daysByWeek[ordinal, default: []].insert(session.dayKey)
+                current.latestSessionByWeek[ordinal] = session
             }
-            let liveProgress = min(Double(latest.count) / Double(chapterWeeks),
-                                   Double(latestPasses) / Double(keelWeeks))
-            best = max(best, latestValid ? liveProgress : liveProgress * 0.75)
 
-            guard trial.count >= chapterWeeks else { continue }
-            for endIndex in (chapterWeeks - 1)..<trial.count {
-                let startIndex = endIndex - chapterWeeks + 1
-                var passes = 0
-                var misses = 0
-                var valid = true
-                for week in trial[startIndex...endIndex] {
-                    if doseHolds(phase: chapter.phase,
-                                 current: bucketSetCounts(in: week.interval),
-                                 baseline: baseline, required: required, def: def) {
-                        passes += 1
-                        misses = 0
-                    } else {
-                        misses += 1
-                        if misses > maxConsecutive { valid = false; break }
+            if current.departure != nil {
+                let eligibleOrdinals = current.daysByWeek.keys.sorted().filter { ordinal in
+                    !creditedWeekOrdinals.contains(ordinal)
+                        && (current.daysByWeek[ordinal]?.count ?? 0) >= rules.minActiveDays
+                }
+                for ordinal in eligibleOrdinals {
+                    guard let finalSession = current.latestSessionByWeek[ordinal] else { continue }
+                    let week = OrinActiveWeekEvidence(ordinal: ordinal,
+                                                     finalSession: finalSession)
+                    current.activeWeeks.append(week)
+                    creditedWeekOrdinals.insert(ordinal)
+
+                    if current.activeWeeks.count >= rules.bearingWeeks,
+                       bearings[current.passage] == nil {
+                        bearings[current.passage] = current.activeWeeks[rules.bearingWeeks - 1]
                     }
-                }
-                if valid, passes >= keelWeeks {
-                    let week = trial[endIndex]
-                    return ContractState(
-                        grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
-                                          valueSnapshot: passes, workoutID: week.workoutID),
-                        progress: 1)
-                }
-            }
-        }
-        return ContractState(grant: nil, progress: min(1, best))
-    }
 
-    private func bucketMedianE1RM(in interval: DateInterval) -> [Int: Double] {
-        let grouped = Dictionary(grouping: verifiedRecords(in: interval)) { record in
-            ProgressionEngine.strengthBucketIndex(for: record.sample.muscle)
-        }
-        var result: [Int: Double] = [:]
-        for (bucket, records) in grouped {
-            guard let bucket else { continue }
-            result[bucket] = median(records.map { Double($0.e1RMGrams) })
-        }
-        return result
-    }
-
-    private func frozenQuarterDose(reference: DateInterval,
-                                   required: Set<Int>) -> [Int: Double] {
-        let starts = ProgressionEngine.weekStarts(
-            from: reference.start, upToWeekContaining: reference.end,
-            calendar: calendar, includeFinal: false)
-        let rows = starts.compactMap { start -> WeekVolume? in
-            guard let interval = weekInterval(containing: start) else { return nil }
-            return WeekVolume(interval: interval,
-                              tonnage: Double(verifiedTonnageGrams(in: interval)),
-                              effectiveSetCount: 0,
-                              loggedWorkoutCount: 0,
-                              qualifyingDayCount: 0,
-                              restedWorkoutCount: 0,
-                              lastDate: interval.end, workoutID: nil)
-        }
-        return medianBucketDose(over: rows, required: required)
-    }
-
-    /// Polaris — a 44-active-week phase window, with the dose, working-weight, and
-    /// regional-strength references frozen every 13 active weeks. Forty must pass,
-    /// at most four may miss, and misses cannot be consecutive.
-    private func polarisState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
-        let baselineWeeks = max(1, def.params["baselineActiveWeeks"] ?? 12)
-        let windowWeeks = max(1, def.params["windowWeeks"] ?? 44)
-        let weeksRequired = max(1, def.params["weeksRequired"] ?? 40)
-        let shieldWeeks = max(0, def.params["shieldWeeks"] ?? 4)
-        let referenceDays = max(1, def.params["referenceDays"] ?? 90)
-        let quarterWeeks = max(1, def.params["quarterWeeks"] ?? 13)
-        let strengthFloor = Double(def.params["strengthHoldPercent"] ?? 90) / 100
-        let workingFloor = Double(def.params["workingHoldPercent"] ?? 90) / 100
-        let doseFloor = Double(def.params["doseFloorPercent"] ?? 80) / 100
-        let doseCeiling = Double(def.params["doseCeilingPercent"] ?? 120) / 100
-        var best = 0.0
-
-        for chapter in phaseChapters() {
-            guard chapter.weeks.count > baselineWeeks else { continue }
-            let trial = Array(chapter.weeks.dropFirst(baselineWeeks))
-            let liveCount = min(windowWeeks, trial.count)
-            best = max(best, Double(liveCount) / Double(windowWeeks) * 0.25)
-            guard trial.count >= windowWeeks else { continue }
-
-            for endIndex in (windowWeeks - 1)..<trial.count {
-                let startIndex = endIndex - windowWeeks + 1
-                let candidate = Array(trial[startIndex...endIndex])
-                let candidateInterval = DateInterval(start: candidate.first!.interval.start,
-                                                     end: candidate.last!.interval.end)
-                let required = requiredStrengthBuckets(in: candidateInterval)
-                guard !required.isEmpty else { continue }
-                var passes = 0
-                var failures = 0
-                var consecutiveFailures = 0
-                var valid = true
-
-                for localIndex in candidate.indices {
-                    let quarterIndex = localIndex / quarterWeeks
-                    let quarterStartIndex = quarterIndex * quarterWeeks
-                    let quarterStart = candidate[quarterStartIndex].interval.start
-                    guard let referenceStart = calendar.date(byAdding: .day,
-                        value: -referenceDays, to: quarterStart) else { valid = false; break }
-                    let referenceInterval = DateInterval(start: referenceStart, end: quarterStart)
-                    let referenceBest = bucketBestE1RM(in: referenceInterval)
-                    let referenceWorking = bucketMedianE1RM(in: referenceInterval)
-                    let referenceDose = frozenQuarterDose(reference: referenceInterval,
-                                                          required: required)
-                    let week = candidate[localIndex]
-                    let weeklyBest = bucketBestE1RM(in: week.interval)
-                    let weeklyWorking = bucketMedianE1RM(in: week.interval)
-                    let weeklyDose = bucketSetCounts(in: week.interval)
-                    let holds = required.allSatisfy { bucket in
-                        guard let bestReference = referenceBest[bucket], bestReference > 0,
-                              let workingReference = referenceWorking[bucket], workingReference > 0,
-                              let doseReference = referenceDose[bucket], doseReference > 0 else {
-                            return false
-                        }
-                        let doseRatio = Double(weeklyDose[bucket] ?? 0) / doseReference
-                        return Double(weeklyBest[bucket] ?? 0) >= Double(bestReference) * strengthFloor
-                            && (weeklyWorking[bucket] ?? 0) >= workingReference * workingFloor
-                            && doseRatio >= doseFloor && doseRatio <= doseCeiling
-                    }
-                    if holds {
-                        passes += 1
-                        consecutiveFailures = 0
-                    } else {
-                        failures += 1
-                        consecutiveFailures += 1
-                        if failures > shieldWeeks || consecutiveFailures > 1 {
-                            valid = false
+                    let count = current.activeWeeks.count
+                    let shouldCheck = count >= rules.landfallWeeks
+                        && (count - rules.landfallWeeks).isMultiple(of: rules.retryWeeks)
+                    if shouldCheck, let departure = current.departure {
+                        current.lastCheckedWeekCount = count
+                        let trend = orinStrengthTrend(
+                            references: current.references,
+                            after: departure.endedAt,
+                            through: week.finalSession.endedAt)
+                        let passes = trend.repeatedExercises >= rules.minRepeatedExercises
+                            && trend.ratio + 0.000_000_1 >= orinLandfallFloor(for: current.phase)
+                        if passes {
+                            let evidence = OrinLandfallEvidence(
+                                passage: current.passage, phase: current.phase,
+                                week: week, strengthRatio: trend.ratio)
+                            landfalls[current.passage] = evidence
+                            completedPassages += 1
+                            attempt = nil
                             break
                         }
+                        current.isInHeadwinds = true
                     }
                 }
-                best = max(best, Double(passes) / Double(weeksRequired))
-                if valid, passes >= weeksRequired {
-                    let week = candidate.last!
-                    return ContractState(
-                        grant: BadgeGrant(key: def.key, earnedAt: week.lastDate,
-                                          valueSnapshot: passes, workoutID: week.workoutID),
-                        progress: 1)
-                }
+            }
+
+            if attempt != nil { attempt = current }
+        }
+
+        return OrinPassageLedger(
+            departures: departures, bearings: bearings, landfalls: landfalls,
+            completedPassages: completedPassages,
+            currentPassage: completedPassages + 1,
+            currentPhase: attempt?.phase,
+            currentSeedSessions: attempt?.seedSessions.count ?? 0,
+            currentActiveWeeks: attempt?.activeWeeks.count ?? 0,
+            currentLastCheck: attempt?.lastCheckedWeekCount ?? 0,
+            currentHeadwinds: attempt?.isInHeadwinds ?? false)
+    }
+
+    private func orinPassageState(_ def: ProgressionConfig.BadgeDef,
+                                  stage: OrinPassageStage) -> ZynCounterState {
+        let targetPassage = max(1, def.params["passage"] ?? 1)
+        let rules = config.orinPassage
+        let ledger = orinPassageLedger()
+
+        switch stage {
+        case .departure:
+            if let session = ledger.departures[targetPassage] {
+                return ZynCounterState(
+                    grant: BadgeGrant(key: def.key, earnedAt: session.endedAt,
+                                      valueSnapshot: targetPassage,
+                                      workoutID: session.workout.id),
+                    progress: 1,
+                    label: "Passage \(targetPassage) departure set")
+            }
+        case .bearing:
+            if let week = ledger.bearings[targetPassage] {
+                return ZynCounterState(
+                    grant: BadgeGrant(key: def.key,
+                                      earnedAt: week.finalSession.endedAt,
+                                      valueSnapshot: rules.bearingWeeks,
+                                      workoutID: week.finalSession.workout.id),
+                    progress: 1,
+                    label: "Passage \(targetPassage) bearing reached")
+            }
+        case .landfall:
+            if let landfall = ledger.landfalls[targetPassage] {
+                let percent = Int((landfall.strengthRatio * 100).rounded())
+                return ZynCounterState(
+                    grant: BadgeGrant(key: def.key,
+                                      earnedAt: landfall.week.finalSession.endedAt,
+                                      valueSnapshot: landfall.passage,
+                                      workoutID: landfall.week.finalSession.workout.id),
+                    progress: 1,
+                    label: "\(landfall.phase.title) Landfall · \(percent)% strength")
             }
         }
-        return ContractState(grant: nil, progress: min(1, best))
+
+        if ledger.currentPassage < targetPassage {
+            let priorNeeded = max(1, targetPassage - 1)
+            return ZynCounterState(
+                grant: nil,
+                progress: min(0.99,
+                    Double(ledger.completedPassages) / Double(priorNeeded)),
+                label: "\(ledger.completedPassages) of \(targetPassage - 1) prior Passages")
+        }
+
+        if ledger.currentPassage == targetPassage {
+            switch stage {
+            case .departure:
+                let count = min(rules.baselineSessions, ledger.currentSeedSessions)
+                return ZynCounterState(
+                    grant: nil,
+                    progress: Double(count) / Double(rules.baselineSessions),
+                    label: "\(count) of \(rules.baselineSessions) departure workouts")
+            case .bearing:
+                let count = min(rules.bearingWeeks, ledger.currentActiveWeeks)
+                return ZynCounterState(
+                    grant: nil,
+                    progress: Double(count) / Double(rules.bearingWeeks),
+                    label: "\(count) of \(rules.bearingWeeks) Active Weeks")
+            case .landfall:
+                if ledger.currentHeadwinds {
+                    let next = max(rules.landfallWeeks,
+                                   ledger.currentLastCheck + rules.retryWeeks)
+                    let remaining = max(0, next - ledger.currentActiveWeeks)
+                    return ZynCounterState(
+                        grant: nil, progress: 0.99,
+                        label: "Headwinds · recheck in \(remaining) Active Week\(remaining == 1 ? "" : "s")")
+                }
+                let count = min(rules.landfallWeeks, ledger.currentActiveWeeks)
+                return ZynCounterState(
+                    grant: nil,
+                    progress: Double(count) / Double(rules.landfallWeeks),
+                    label: "\(count) of \(rules.landfallWeeks) Active Weeks")
+            }
+        }
+
+        // A later Passage can only exist after this stage was reached; this protects
+        // the UI from a malformed historical import without inventing a new date.
+        return ZynCounterState(grant: nil, progress: 0.99,
+                               label: "Passage \(targetPassage) recorded")
     }
 
     private struct MonthSlice {
@@ -3691,7 +3787,7 @@ private struct BadgeEvaluator {
             label: "\(target) coverage \(target == 1 ? "block" : "blocks")")
     }
 
-    /// In the Zone — a single ISO week where the requested number of USER-ENABLED
+    /// Quarry in Balance — a single ISO week where the requested number of USER-ENABLED
     /// groups land inside their productive bands. A six-group setup is judged on six;
     /// a ten-group setup must land eight. Recently disabled groups remain in scope for
     /// 28 days through `requiredGroups`, preventing configure-collect-revert farming.

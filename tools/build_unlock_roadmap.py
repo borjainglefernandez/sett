@@ -60,7 +60,7 @@ PATRONS = [
     {"name": "Luma Q.", "key": "luma", "title": "Luma Q., the Genius Engineer", "domain": "recovery", "realm": "The Stillwater", "accent": "#63E0C8"},
     {"name": "Gosi", "key": "gosi", "title": "Gosi, the Bottomless", "domain": "variety / breadth", "realm": "The Arsenal Vault", "accent": "#7FE3FF"},
     {"name": "Zyn", "key": "zyn", "title": "Zyn, the Hidden-Power Kid", "domain": "momentum / comeback", "realm": "The Ashreturn", "accent": "#8E86FF"},
-    {"name": "Orin", "key": "orin", "title": "Orin, the Compass", "domain": "phase discipline", "realm": "The Meridian", "accent": "#64D2FF"},
+    {"name": "Orin", "key": "orin", "title": "Orin, the Compass", "domain": "phase Passages / global strength", "realm": "The Meridian", "accent": "#64D2FF"},
 ]
 PATRON_BY_NAME = {p["name"]: p for p in PATRONS}
 
@@ -140,10 +140,10 @@ RETUNE_REMEDIATIONS = {
     },
     "true_north": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 32-36",
-        "problem": "Twenty-two straight weeks with one shield is below the reference absence rate and can silently reset every region.",
-        "proposal": "Evaluate enabled strength regions for 20 of 24 weeks, allow 2 shields, and freeze each region's 90-day reference at window start.",
-        "validation": "Show one row per region plus shield state; one absence per 12 should pass.",
+        "eta": "wk 29-33",
+        "problem": "Frozen strength references, region receipts and shield accounting made the old scouter difficult to understand and sensitive to exercise rotation.",
+        "proposal": "Reach the 4-Active-Week Bearing Check of Passage 4. An Active Week is always two qualifying days under the Passage phase.",
+        "validation": "No formal workout plan, exercise roster, volume target or per-region pass is required; one calendar week can credit once.",
     },
     "unbowed": {
         "decision": "IMPLEMENTED",
@@ -154,10 +154,10 @@ RETUNE_REMEDIATIONS = {
     },
     "held_course": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 36-42",
-        "problem": "Phase tenure and region-target evidence become evaluable on different dates, so one percentage hides the true start and blocker.",
-        "proposal": "Open only after all enabled-region baselines exist; count 24 active phase weeks, 16 target-complete, with no 2 consecutive misses.",
-        "validation": "Show tenure, target-week and gap-safety sub-bars; warn before phase reset.",
+        "eta": "wk 33-39",
+        "problem": "The old contract combined a baseline gate, phase tenure, region targets and a consecutive-miss rule in one opaque ring.",
+        "proposal": "Complete Passage 4 at Landfall: Bulk reaches 101% of departure Strength Trend, Maintain retains 99%, or Cut retains 95%.",
+        "validation": "A miss enters Headwinds and retries every two Active Weeks; changing phase recharts only the unfinished Passage.",
     },
     "clockspire_engine": {
         "decision": "IMPLEMENTED",
@@ -182,10 +182,10 @@ RETUNE_REMEDIATIONS = {
     },
     "polaris": {
         "decision": "IMPLEMENTED",
-        "eta": "wk 62-70",
-        "problem": "Forty-four perfect weeks with only two gaps is brittle, starts only after baselines exist, and gives no useful partial receipt.",
-        "proposal": "Require 40 of 44 weeks after all enabled baselines exist, allow 4 shields with no back-to-back misses, and freeze references quarterly.",
-        "validation": "Expose three axis receipts plus a shield ledger; reference absences should pass.",
+        "eta": "wk 62-68",
+        "problem": "Quarterly references plus dose, working-weight, strength and shield checks made the scouter harder to explain than Orin's full ladder.",
+        "proposal": "Reach the 4-Active-Week Bearing Check of Passage 8, after seven complete Passages and its two-workout departure.",
+        "validation": "The final form still precedes the scouter; skipped weeks pause and same-day doubles or extra sets cannot accelerate it.",
     },
     "range_warden": {
         "decision": "IMPLEMENTED",
@@ -247,8 +247,8 @@ RETUNE_REMEDIATIONS = {
         "decision": "PENDING",
         "eta": "mo 6-10",
         "problem": "Live code counts any 10 goals, allowing a batch of easy frequency goals to farm Gold.",
-        "proposal": "Count 7 qualifying called shots across >=4 exercises, capped at 2 per calendar month.",
-        "validation": "Frequency goals contribute zero; batch declarations cannot compress the four-month floor.",
+        "proposal": "Count 10 qualifying called shots across >=4 exercises. Every valid call counts; use the larger threshold instead of a monthly cap.",
+        "validation": "Frequency goals contribute zero, every legitimate call remains visible, and the Gold landing still follows both Silver rewards.",
     },
     "rested_edge": {
         "decision": "IMPLEMENTED",
@@ -332,7 +332,7 @@ JOURNEY_REALMS = [
 ]
 
 SPECIAL_REALMS = [
-    ("Shattered Chamber", ASSETS / "Realm_shattered_chamber.imageset" / "art.png", "Phoenix - reclaim a 7% drawdown", "~mo 13"),
+    ("Shattered Chamber", ASSETS / "Realm_shattered_chamber.imageset" / "art.png", "Storm Unbound - reclaim a 7% drawdown", "~mo 13"),
     ("Crimson Court", ASSETS / "Realm_crimson_court.imageset" / "art.png", "Vexeth cycle 2", "mo 8-12"),
     ("High Orbit", ASSETS / "Realm_high_orbit.imageset" / "art.png", "ZENITH - PL 15,000", "mo 6-12"),
     ("Year One", ASSETS / "Realm_year_one.imageset" / "art.png", "365 days after first scan", "day 365"),
@@ -464,18 +464,24 @@ def enrich_audit(rows: list[dict]) -> list[dict]:
     zyn_weeks = {"quiet_answer", "chain_reaction", "hidden_reserve", "still_thunder"}
     zyn_blocks = {"live_current", "undercurrent", "unbowed", "greencrown"}
     zyn_simplified = zyn_sessions | zyn_weeks | zyn_blocks
+    orin_departures = {"baseline", "trim_the_sails", "cross_bearing", "master_of_seasons"}
+    orin_bearings = {"first_bearing", "steady_hand", "true_north", "polaris"}
+    orin_landfalls = {"first_watch", "set_the_course", "held_course", "great_circle"}
+    orin_simplified = orin_departures | orin_bearings | orin_landfalls
     enriched = []
     for source in rows:
         row = dict(source)
         # The catalog's older confidence grades describe Nyra's superseded plan,
         # volume, shield, and timing contracts. Her live three-counter ladder has
         # deterministic reference pacing and no longer inherits those warnings.
-        row["confidence"] = "high" if row["key"] in nyra_simplified | gosi_simplified | zyn_simplified else confidence[row["key"]]
+        row["confidence"] = "high" if row["key"] in nyra_simplified | gosi_simplified | zyn_simplified | orin_simplified else confidence[row["key"]]
         row["runtime"] = "LIVE" if row["key"] in live_keys else "STAGED"
-        if row["key"] in nyra_presence | gosi_arsenal | gosi_coverage | zyn_sessions | zyn_weeks:
+        if row["key"] in nyra_presence | gosi_arsenal | gosi_coverage | zyn_sessions | zyn_weeks | orin_departures:
             row["complexity"] = "SIMPLE"
-        elif row["key"] in nyra_rhythm | nyra_reliability | gosi_blocks | zyn_blocks:
+        elif row["key"] in nyra_rhythm | nyra_reliability | gosi_blocks | zyn_blocks | orin_bearings:
             row["complexity"] = "ROLLING"
+        elif row["key"] in orin_landfalls:
+            row["complexity"] = "COMPOUND"
         else:
             row["complexity"] = progress_complexity(row)
         row["disposition"] = audit_disposition(row, row["confidence"])
@@ -862,8 +868,9 @@ def draw_default_page(c: canvas.Canvas, live_badges: int) -> None:
     c.setFont("DIN", 16)
     c.setFillColor(INK)
     c.drawString(38, 174, "V5.1 IS THE INTENDED 96-BADGE ROADMAP")
+    attention_count = len(json.loads(CONFIG.read_text()).get("badgeAttention", {}))
     draw_text(c,
-              f"The runtime now contains {live_badges} earnable badges. Barok's and Nyra's complete 12-badge ladders are live; the other {96 - live_badges} roadmap badges remain staged. Badge Lab flags 9 remaining contract mismatches.",
+              f"The runtime now contains {live_badges} earnable badges. Barok, Nyra, Luma, Gosi, Zyn, and Orin have complete 12-badge ladders; the other {96 - live_badges} roadmap badges remain staged. Badge Lab flags {attention_count} remaining contract mismatches.",
               38, 151, 458, font="SF", size=8.6, leading=11.1, color=MUTED, max_lines=7)
 
 
@@ -962,7 +969,7 @@ def draw_special_realms_page(c: canvas.Canvas) -> None:
     c.drawString(38, 162, "+ 4 SPECIAL REALMS")
     c.setFont("Mono", 6.2)
     c.setFillColor(CYAN_CORE)
-    c.drawString(38, 117, "SETT CATALOG V5.1 / ART VERIFIED THROUGH PASS 5 / AUG 05 2026")
+    c.drawString(38, 117, "SETT CATALOG V5.1 / PASS 5 + BADGE REFRESH VERIFIED / AUG 20 2026")
     c.setFillColor(MUTED)
     c.drawString(38, 94, "BADGE-LEVEL DETAIL: docs/badge-unlock-chart.md")
     draw_text(c, "Domain realms and their four states appear inside each patron's visual ladder.",
@@ -1056,7 +1063,7 @@ def draw_rules_page(c: canvas.Canvas, rows: list[dict], rows_by_patron: dict[str
     c.drawString(24, 74, "F = FORM / S = SCOUTER / R = REALM / NUMBERS ARE EXPECTED WEEKS")
     draw_text(c, "Starter exception: Vego Form I and the bronze/iron working instrument ship on day zero. New Ceiling and Clean Break certify those slots; all later Vego rewards and every other patron reward pay new art normally.",
               24, 65, 492, font="SF", size=7.0, leading=8.5, color=GREEN, max_lines=3)
-    draw_text(c, "Reference lifter: intermediate, 4 days/week, one missed week per 12, zero imported history. Group-based badges cap their asks to user-enabled groups; a disabled group remains in scope for 28 days.",
+    draw_text(c, "Reference lifter: intermediate, 4 days/week, one missed week per 12, zero imported history. Every fixed group ask caps to enabled scope. Barok and Orin exclude disabled groups immediately; Gosi keeps a 28-day anti-toggle window.",
               24, 39, 492, font="SF", size=6.7, leading=8.1, color=MUTED, max_lines=3)
 
 
@@ -1212,6 +1219,64 @@ def draw_power_formula_page(c: canvas.Canvas) -> None:
               38, 231, 462, font="SF", size=8.4, leading=10.7, color=INK, max_lines=6)
     draw_text(c, "Result: lateral raises and normal high-rep accessories count fully; push-ups, pull-ups, dips, and long calisthenics sets keep moving the volume lane; ultra-high reps cannot masquerade as maximal strength or linearly farm PL. Raw workout tonnage still records the actual reps.",
               38, 164, 462, font="SF", size=8.1, leading=10.3, color=MUTED, max_lines=7)
+
+
+def draw_orin_passage_page(c: canvas.Canvas) -> None:
+    bg = realm_asset("orin", "sovereign")
+    full_background(c, bg, darken=0.84, position=(0.54, 0.49))
+    page_header(c, "Orin mechanics / exact contract", "HOW A PASSAGE WORKS",
+                "No workout plan required. Maintain is a complete course.", accent=CYAN)
+
+    stages = [
+        ("baseline", "01 / DEPARTURE", "2 qualifying workouts", "Freeze one global Strength Trend under Bulk, Maintain, or Cut."),
+        ("first_bearing", "02 / BEARING", "4 Active Weeks", "Each Active Week has qualifying workouts on 2 different days under that phase."),
+        ("first_watch", "03 / LANDFALL", "8 Active Weeks", "Pass the phase-specific strength check; otherwise continue through Headwinds."),
+    ]
+    card_w, gap = 156, 12
+    for idx, (key, title, count, body) in enumerate(stages):
+        x = 24 + idx * (card_w + gap)
+        rounded_panel(c, x, 586, card_w, 246, fill=CARD, stroke=CYAN, radius=14)
+        draw_contain_image(c, badge_asset(key), x + 24, 682, 108, 108)
+        c.setFont("DIN", 12.2)
+        c.setFillColor(CYAN_CORE)
+        c.drawString(x + 10, 658, title)
+        c.setFont("Mono", 6.4)
+        c.setFillColor(GOLD_PALE)
+        c.drawString(x + 10, 641, count.upper())
+        draw_text(c, body, x + 10, 620, card_w - 20, font="SF", size=7.3,
+                  leading=9.0, color=INK, max_lines=4)
+
+    eyebrow(c, "The three Landfall readings", 24, 552, GOLD_PALE, 7)
+    phase_cards = [
+        ("BULK", "101%", "Improve overall strength by at least 1%.", GOLD),
+        ("MAINTAIN", "99%", "Retain at least 99% of departure strength.", CYAN),
+        ("CUT", "95%", "Retain at least 95% while reducing.", GREEN),
+    ]
+    for idx, (phase, target, body, color) in enumerate(phase_cards):
+        x = 24 + idx * (card_w + gap)
+        rounded_panel(c, x, 398, card_w, 130, fill=VOID, stroke=color, radius=12, alpha=0.94)
+        c.setFont("DIN", 13)
+        c.setFillColor(color)
+        c.drawString(x + 12, 496, phase)
+        c.setFont("DIN", 27)
+        c.setFillColor(INK)
+        c.drawString(x + 12, 458, target)
+        draw_text(c, body, x + 12, 438, card_w - 24, font="SF", size=7.3,
+                  leading=8.9, color=MUTED, max_lines=3)
+
+    rounded_panel(c, 24, 234, 492, 138, fill=CARD_2, stroke=HexColor("#9D8CFF"), radius=14)
+    c.setFont("DIN", 16)
+    c.setFillColor(HexColor("#B9AFFF"))
+    c.drawString(38, 338, "HEADWINDS DOES NOT RESET THE VOYAGE")
+    draw_text(c, "If the week-8 strength reading misses, the same Passage stays open and checks again after every 2 additional Active Weeks. A missed calendar week simply pauses. Switching Bulk / Maintain / Cut recharts only the unfinished Passage from a fresh two-workout baseline; completed Passages and earned stages remain.",
+              38, 312, 462, font="SF", size=8.1, leading=10.2, color=INK, max_lines=7)
+
+    rounded_panel(c, 24, 78, 492, 128, fill=VOID, stroke=CYAN, radius=14, alpha=0.94)
+    c.setFont("DIN", 14)
+    c.setFillColor(CYAN_CORE)
+    c.drawString(38, 174, "GLOBAL STRENGTH TREND / FARM DEFENSE")
+    draw_text(c, "Enabled strength regions receive equal weight; disabled regions are excluded. Each frozen exercise is compared only with itself, unrepeated readings stay neutral, and a newly substituted exercise starts neutral. One calendar week can credit once. Extra sets, same-day doubles, routine edits, and heavier exercise substitutions cannot accelerate the clock.",
+              38, 150, 462, font="SF", size=7.8, leading=9.8, color=MUTED, max_lines=7)
 
 
 def stage_reward_rows(patron_rows: list[dict], tier: str) -> tuple[dict, dict, dict]:
@@ -1383,7 +1448,7 @@ def draw_badge_audit_summary_page(c: canvas.Canvas, audit_rows: list[dict]) -> N
     rounded_panel(c, 24, 390, 492, 144, fill=CARD, stroke=GREEN, radius=14)
     eyebrow(c, "Rules fixed in this pass", 38, 508, GREEN, 7)
     fixes = [
-        f"Peak Week, New Seam and Atlas Month now use exercise-relative work per set: {dispositions['REPAIRED']} repaired contracts total.",
+        f"Six complete character ladders now use simple, shared counters; {dispositions['REPAIRED']} audited contracts are repaired in total.",
         "Luma uses Rested Workouts (exact 2-15-day gap), Recovery Weeks and user-marked Recovery Cycles; full weeks off can be deliberate deloads.",
         "Every group-based badge uses enabled groups/regions, capped to the enabled count, with a 28-day anti-toggle grace.",
         "High-rep sets up to 100 remain valid; strength caps at 12 and PL-volume tapers after 30.",
@@ -1649,8 +1714,13 @@ def build() -> Path:
                         if RETUNE_REMEDIATIONS[row["key"]].get("decision") == "IMPLEMENTED"]
     attention_rows = [row for row in remediation_rows
                       if RETUNE_REMEDIATIONS[row["key"]].get("decision", "PENDING") != "IMPLEMENTED"]
-    if len(implemented_rows) != 24 or len(attention_rows) != 9:
-        raise RuntimeError("Expected 24 implemented and 9 attention remediation badges")
+    configured_attention = set(json.loads(CONFIG.read_text()).get("badgeAttention", {}))
+    remediation_attention = {row["key"] for row in attention_rows}
+    if remediation_attention != configured_attention:
+        raise RuntimeError(
+            "Roadmap and Badge Lab attention queues differ: "
+            f"roadmap={sorted(remediation_attention)}, "
+            f"config={sorted(configured_attention)}")
     rows_by_patron: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         rows_by_patron[row["patron"]].append(row)
@@ -1713,6 +1783,10 @@ def build() -> Path:
 
     draw_power_formula_page(c)
     footer(c, page_no, "SETT / POWER-LEVEL FORMULA")
+    c.showPage(); page_no += 1
+
+    draw_orin_passage_page(c)
+    footer(c, page_no, "SETT / ORIN PASSAGE MECHANICS")
     c.showPage(); page_no += 1
 
     draw_badge_audit_summary_page(c, rows)

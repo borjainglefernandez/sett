@@ -72,6 +72,24 @@ public struct ProgressionConfig {
         /// five named forms were consumed in the first four days. 0 disables the ramp.
         public let openingRampDays: Int
     }
+    public struct OrinPassage: Sendable {
+        /// Two qualifying workouts freeze a Passage departure. Formal routines are
+        /// never required; every workout already carries the user's broad phase.
+        public let baselineSessions: Int
+        /// One Active Week can be banked per calendar week after this many distinct
+        /// qualifying training days under the same phase.
+        public let minActiveDays: Int
+        public let bearingWeeks: Int
+        public let landfallWeeks: Int
+        /// A missed Landfall does not reset the Passage. Sett checks again after this
+        /// many additional Active Weeks while the same phase is held.
+        public let retryWeeks: Int
+        public let trendWindowDays: Int
+        public let minRepeatedExercises: Int
+        public let bulkFloorPercent: Int
+        public let maintainFloorPercent: Int
+        public let cutFloorPercent: Int
+    }
     public struct BadgeDef: Sendable, Hashable {
         public let key: String
         public let name: String
@@ -94,6 +112,7 @@ public struct ProgressionConfig {
     public let qualifyingWorkout: QualifyingWorkout
     public let e1rm: E1RM
     public let powerLevel: PowerLevel
+    public let orinPassage: OrinPassage
     public let badges: [BadgeDef]
     /// Staged catalog entries that remain intentionally non-earnable. The app
     /// surfaces these in Badge Lab with the blocker and proposed replacement rather
@@ -154,6 +173,22 @@ public struct ProgressionConfig {
             streakMinDaysPerWeek: pl["streakMinDaysPerWeek"] as? Int ?? 2,
             restedSurgeMultiplier: pl["restedSurgeMultiplier"] as? Double ?? 1.25,
             openingRampDays: max(0, pl["openingRampDays"] as? Int ?? 12)
+        )
+
+        let passage = json["orinPassage"] as? [String: Any] ?? [:]
+        self.orinPassage = OrinPassage(
+            baselineSessions: max(1, passage["baselineSessions"] as? Int ?? 2),
+            minActiveDays: max(1, passage["minActiveDays"] as? Int ?? 2),
+            bearingWeeks: max(1, passage["bearingWeeks"] as? Int ?? 4),
+            landfallWeeks: max(1, passage["landfallWeeks"] as? Int ?? 8),
+            retryWeeks: max(1, passage["retryWeeks"] as? Int ?? 2),
+            trendWindowDays: max(1, passage["trendWindowDays"] as? Int ?? 90),
+            minRepeatedExercises: max(1,
+                passage["minRepeatedExercises"] as? Int ?? 1),
+            bulkFloorPercent: max(1, passage["bulkFloorPercent"] as? Int ?? 101),
+            maintainFloorPercent: max(1,
+                passage["maintainFloorPercent"] as? Int ?? 99),
+            cutFloorPercent: max(1, passage["cutFloorPercent"] as? Int ?? 95)
         )
 
         var defs: [BadgeDef] = []

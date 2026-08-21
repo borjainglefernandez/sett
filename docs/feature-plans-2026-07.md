@@ -309,7 +309,7 @@ BadgeAward ledger, recomputed like `PatronUnlocks`, retroactive, PERMANENT via
 high-water mark (`max(rarityAtGrant, currentRarity)` — hang rarityAtGrant on the
 existing `BadgeAward.catalogVersion` with a version→rarity table), and MONOTONE:
 a gold lights bronze + silver, so nobody is gated on a skipped rung (this is also
-what makes Zyn's miss-a-week Bounce Back safely skippable).
+what makes Zyn's miss-a-week Building Charge safely skippable).
 
 ### What each tier pays (the Forms ladder — Borja's design)
 
@@ -330,7 +330,7 @@ phase-agnostically so **no tier ever requires changing your body** (mental-healt
 law, Borja's constraint): every phase is measured against its OWN promise, maintaining
 is a first-class path to Final Form, no badge rewards weight-change magnitude/speed,
 the cut trophy (Ceiling Defense) is an opportunistic ALTERNATE gold, and Orin's voice
-never mentions the body. Ladder: Baseline (B) → Set the Course (S) → Held Course (G,
+never mentions the body. Ladder: Baseline (B) → Passage Proven (S) → Held Course (G,
 any phase) / Ceiling Defense (G-alt) → Master of Seasons (L). Plumbing: thread
 `phaseRaw` into `WorkoutSample`.
 

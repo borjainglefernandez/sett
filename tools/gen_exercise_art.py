@@ -359,8 +359,9 @@ BADGE_PROMPTS = {
         "for the twelve ticks, and keep every tick bold enough to survive thumbnail size"
     ),
     "Badge_serial_achiever": (
-        "Serial Achiever, gold rarity with Torren as tonal patron: a compact stack of ten struck "
-        "target-rings, with the top target crowned, symbolizing ten goals hit"
+        "Serial Achiever, gold rarity with Torren as tonal patron: a compact ascending stack of "
+        "struck target-rings with the top target crowned, symbolizing repeated qualifying calls. "
+        "The stack is symbolic rather than a literal adjustable count"
     ),
     "Badge_recovery_protocol": (
         "Recovery Protocol, gold rarity with Luma as tonal patron: a crescent moon cradling a "
@@ -409,7 +410,7 @@ NEW_BADGE_PROMPTS = {
         "shared rising arrow; use restrained brushed-steel and silver internal relief cues"
     ),
     "Badge_perfect_form": (
-        "Perfect Form, gold rarity with Vego as tonal patron: a flawless symmetrical crest "
+        "Complete Formation, gold rarity with Vego as tonal patron: a flawless symmetrical crest "
         "with mirrored wings and a precise central axis, polished, perfectly balanced, "
         "uncracked, and mirror-clean"
     ),
@@ -427,7 +428,7 @@ NEW_BADGE_PROMPTS = {
         "pulley, and single-grip machine handle — unified at their bases like one heraldic arsenal"
     ),
     "Badge_in_the_zone": (
-        "In the Zone, gold rarity with Barok as tonal patron: a single bold target with all "
+        "Quarry in Balance, gold rarity with Barok as tonal patron: a single bold target with all "
         "concentric rings visibly energized and glowing, its bullseye the hottest molten-gold "
         "point; keep every ring thick and readable at forty pixels"
     ),
@@ -462,7 +463,7 @@ BADGE_PROMPTS.update(NEW_BADGE_PROMPTS)
 BADGE_PROMPTS_V3 = {
     # --- Vego ---------------------------------------------------------------
     "Badge_power_to_weight": (
-        "Power-to-Weight, gold rarity with Vego as tonal patron: a heraldic balance-scale "
+        "Tip the Scales, gold rarity with Vego as tonal patron: a heraldic balance-scale "
         "whose left pan holds one small faceless standing human pictogram and whose right "
         "pan holds a towering stack of weight plates, the small human side driving decisively "
         "DOWNWARD while the huge plate side lifts, symbolizing strength far exceeding one's "
@@ -529,17 +530,17 @@ BADGE_PROMPTS_V3 = {
     # --- Gosi ---------------------------------------------------------------
     "Badge_bottomless": (
         "Bottomless, LEGENDARY rarity with Gosi as tonal patron: a circular well-mouth seen "
-        "from directly above, descending through EXACTLY SEVEN gold ring courses total: SIX "
-        "thin concentric courses plus ONE wide ornamented outer rim, with the rim counted as "
-        "course seven, all separated by broad near-black annular gaps, "
+        "from directly above, descending through many nested gold courses toward one tiny "
+        "brilliant point at impossible depth, all separated by broad near-black annular gaps, "
         "ringed at the rim by a crown of many small distinct gym-implement silhouettes, "
         "symbolizing a well of mastery that never runs dry; use a contained prismatic edge accent"
     ),
     # --- Zyn ----------------------------------------------------------------
     "Badge_bounce_back": (
-        "Bounce Back, bronze rarity with Zyn as tonal patron: one thick arrow tracing a sharp V "
-        "— plunging down, then rebounding higher than where it began — with a small spark struck "
-        "at the turning point, symbolizing an immediate answer to one missed week"
+        "Building Charge, silver rarity with Zyn as tonal patron: one compact upright electric-cyan "
+        "lightning core held inside three bold ascending induction arcs, the lowest arc dim and the "
+        "highest bright, visibly accumulating power upward; use restrained brushed-steel and silver "
+        "internal relief, with no valley, falling stroke, horizon, ash, setback, or outer frame"
     ),
     "Badge_momentum": (
         "Momentum, silver rarity with Zyn as tonal patron: EXACTLY FIVE stacked chevrons "
@@ -548,12 +549,13 @@ BADGE_PROMPTS_V3 = {
         "brushed-steel and silver internal relief cues, never an outer app-icon frame"
     ),
     "Badge_second_wind": (
-        "Second Wind, gold rarity with Zyn as tonal patron: a rising power-curve that dips below "
-        "a thin horizontal high-water line and then climbs back up through and above it, with a "
-        "flame reigniting exactly at the crossing point, symbolizing a slump reclaimed"
+        "Rising Current, gold rarity with Zyn as tonal patron: one uninterrupted broad current "
+        "sweeping from lower-left to upper-right in three ascending wave-crests, with a molten-gold "
+        "outer flow and one electric-cyan core, always rising and never breaking; no dip, valley, "
+        "horizon, former-peak line, recovery arrow, figure, text, or outer frame"
     ),
     "Badge_phoenix": (
-        "Phoenix, LEGENDARY rarity with Zyn as tonal patron: one heraldic phoenix rising with "
+        "Storm Unbound, LEGENDARY rarity with Zyn as tonal patron: one heraldic phoenix rising with "
         "wings spread from a compact bed of embers, its upward sweep breaking cleanly through a "
         "thin horizontal former-peak line above it, symbolizing a deep fall answered by "
         "surpassing the old summit; use a contained prismatic edge accent"
@@ -588,7 +590,7 @@ BADGE_PROMPTS_V3 = {
         "earlier legendary-framed design now that the badge is gold"
     ),
     "Badge_perfect_form": (
-        "Perfect Form, silver rarity with Gosi as tonal patron: a flawless symmetrical crest "
+        "Complete Formation, silver rarity with Gosi as tonal patron: a flawless symmetrical crest "
         "with mirrored wings and a precise central axis, polished, perfectly balanced, uncracked "
         "and mirror-clean; use restrained brushed-steel and silver internal relief cues; this "
         "REPLACES the earlier gold design now that the badge is a Gosi silver"
@@ -611,7 +613,7 @@ MANIFEST_SIGIL_PROMPTS = {
     'Badge_limit_break': 'An engraved gauge ring of molten gold burst wide open at its crown so the ring reads as a broken C rather than a closed circle, EXACTLY FIVE radial fracture lines escaping the gap with flame pressing through; the flame is the locked electric-cyan-blue accent (#64D2FF with a #7FE3FF near-white core) and molten gold (#FFD60A) stays the dominant mass — no mid-blue, no violet, no blue-dominant emblem; with restrained brushed-steel and silver internal relief cues.',
     'Badge_singularity_witness': 'EXACTLY THREE concentric engraved rings of molten gold collapsing inward toward one single bright point of flame at the center; the flame is the locked electric-cyan-blue accent (#64D2FF with a #7FE3FF near-white core) while molten gold (#FFD60A) stays the dominant mass — no mid-blue, no violet, no blue-dominant emblem; with a contained prismatic edge accent.',
     'Badge_six_crowns': "EXACTLY SIX slender engraved crown-line arcs of molten gold rising side by side from one flat engraved base band to form a single wide crown silhouette, with one flame burning at the crown's center; NO head, NO figure, NO face. The flame is the locked electric-cyan-blue accent (#64D2FF with a #7FE3FF near-white core) and molten gold (#FFD60A) stays the dominant mass — no mid-blue, no violet, no blue-dominant emblem; with a contained prismatic edge accent.",
-    'Badge_ember_dynasty': 'A tall engraved high-backed throne silhouette in molten gold bearing EXACTLY EIGHT small flame marks descending its spine like a lineage column, with ONE larger near-white-cored flame seated at its heart above them; the seat is EMPTY — NO figure, NO body, NO face. The flames are the locked electric-cyan-blue accent (#64D2FF with #7FE3FF near-white cores) while molten gold (#FFD60A) stays the dominant mass — no mid-blue, no violet, no blue-dominant emblem; with a contained prismatic edge accent.',
+    'Badge_ember_dynasty': 'A tall engraved high-backed throne silhouette in molten gold bearing a long lineage of recurring small flame marks descending its spine, with ONE larger near-white-cored flame seated at its heart above them; the seat is EMPTY — NO figure, NO body, NO face. The flames are the locked electric-cyan-blue accent (#64D2FF with #7FE3FF near-white cores) while molten gold (#FFD60A) stays the dominant mass — no literal count, mid-blue, violet, or blue-dominant emblem; with a contained prismatic edge accent.',
     'Badge_heavy_day': 'A single colossal granite block split clean by ONE downward wedge stroke, with EXACTLY ONE deep engraved fissure running its full height.',
     'Badge_twice_struck': 'EXACTLY THREE upright granite pillars standing in a row, each pillar bearing EXACTLY TWO mirrored chisel-strike bursts on its flanks, with ONE quarry wedge resting at the base of the center pillar.',
     'Badge_standing_stone': 'ONE lone weathered menhir standing on a stepped plinth, ringed by EXACTLY FOUR small engraved base stones, one for each held week.',
@@ -642,11 +644,11 @@ MANIFEST_SIGIL_PROMPTS = {
     'Badge_under_the_call': 'Under the Call, silver rarity with Torren as tonal patron: a thick anvil-block bearing EXACTLY TEN bold tally notches beneath one fine hovering crosshair, symbolizing ten heavy days worked while the call stood; use restrained brushed-steel and silver internal relief cues, never an outer app-icon frame.',
     'Badge_spread_shot': 'Spread Shot, gold rarity with Torren as tonal patron: EXACTLY FOUR small target rings arranged at the four compass points around one central crosshair, each ring pierced by its own short bolt, symbolizing called shots landed across the whole body, rendered in plain molten gold.',
     'Badge_raised_bar': 'Raise the Bar, gold rarity with Torren as tonal patron: a horizontal bar set EXACTLY ONE rung higher on a vertical notched upright, with a taut plumb-line hanging perfectly straight beside it, symbolizing a self-raised standard held true, rendered in plain molten gold.',
-    'Badge_serial_achiever': 'Serial Achiever, gold rarity with Torren as tonal patron: a compact ascending stack of EXACTLY EIGHT struck target-rings with the topmost ring crowned, symbolizing eight called shots delivered across the months, rendered in plain molten gold.',
+    'Badge_serial_achiever': 'Serial Achiever, gold rarity with Torren as tonal patron: a compact ascending stack of struck target-rings with the topmost ring crowned, symbolizing repeated qualifying calls. The stack is symbolic rather than a literal adjustable count, rendered in plain molten gold.',
     'Badge_called_shot': 'Called Shot, LEGENDARY rarity with Torren as tonal patron: one grand master-reticle built as a five-lobed star frame — EXACTLY FIVE bold sight-blades jutting outward at equal spacing so the outer silhouette reads as a five-pointed star rather than a plain circle — every blade aiming inward at a single arrow seated upright in the center, with a contained prismatic edge accent along the outer blades.',
     'Badge_deadeye': 'Deadeye, LEGENDARY rarity with Torren as tonal patron: a round engraved lens-and-reticle emblem — a flat instrument lens whose center is a fine crosshair with EXACTLY FOUR inward range-ticks — crossed by ONE clean diagonal fracture line across the glass; strictly a lens instrument, NOT an eye, eyelid, brow, pupil, or any part of a face, with a contained prismatic edge accent along the lens rim.',
     'Badge_range_warden': 'Range Warden, LEGENDARY rarity with Torren as tonal patron: a high mesa watch-beacon crowned by one wide horizon arc bearing EXACTLY SIX small target pips, symbolizing every range of the body watched and won across the seasons, with a contained prismatic edge accent tracing the horizon arc.',
-    'Badge_lossless': 'Lossless, bronze rarity with Luma as tonal patron: EXACTLY TWO identical bold power-arcs mirrored perfectly above and below one thin calm horizontal rest-line, symbolizing strength carried across rest with nothing lost',
+    'Badge_lossless': 'Cycle Closed, bronze rarity with Luma as tonal patron: EXACTLY TWO identical bold power-arcs mirrored perfectly above and below one thin calm horizontal rest-line, symbolizing strength carried across rest with nothing lost',
     'Badge_duty_cycle': 'Duty Cycle, bronze rarity with Luma as tonal patron: one bold engraved square-wave built from EXACTLY FOUR solid rectangular blocks alternating above and below a straight baseline like thick battlement crenellations, every corner hard and right-angled with no smooth curves anywhere, symbolizing work and rest alternating in engineered rhythm',
     'Badge_even_trace': 'Even Trace, silver rarity with Luma as tonal patron: one engraved oscilloscope trace crossing EXACTLY SIX identical evenly spaced peaks all of the same height, running inside a narrow corridor formed by EXACTLY TWO thin parallel band-lines above and below it, with restrained brushed-steel and silver internal relief cues on the bands, never an outer app-icon frame',
     'Badge_steady_state': 'Steady State, silver rarity with Luma as tonal patron: an engraved wave that begins as EXACTLY THREE tall ragged peaks on the left and settles into one perfectly flat unbroken line across the right two-thirds of the emblem, with restrained brushed-steel and silver internal relief cues along the settled line, never an outer app-icon frame',
@@ -667,7 +669,7 @@ MANIFEST_SIGIL_PROMPTS = {
     'Badge_momentum': 'A single forward-swept lightning bolt cut into EXACTLY FOUR ascending chevron segments, each segment engraved slightly deeper than the last, climbing left-to-right like a stair of storms.',
     'Badge_quiet_answer': 'EXACTLY TWO slender engraved bolts at the center, stacked VERTICALLY head to tail rather than in any left-to-right stair, the lower one fractured mid-shaft and the upper one whole and rising past it, with EXACTLY THREE faint echo strokes trailing the risen bolt.',
     'Badge_live_current': "A closed engraved circuit ring with EXACTLY FOUR small lightning-bud nodes set at even intervals around it, every node lit and budding OUTWARD from the ring while the current visibly runs one direction around it, the ring's center left open and empty — a closed loop, never a left-to-right stair.",
-    'Badge_bounce_back': 'A deep engraved ash valley with NO horizon or peak line: the descending stroke crumbles into drifting ash flecks at the valley floor while the ascending stroke leaves as ONE clean unbroken bolt that crests only slightly above where it entered, rendered with restrained brushed-steel and silver internal relief cues.',
+    'Badge_bounce_back': 'One compact upright electric-cyan lightning core held inside three bold ascending induction arcs, the lowest arc dim and the highest bright, visibly accumulating power upward; restrained brushed-steel and silver internal relief, with NO valley, falling stroke, horizon, ash, setback, figure, text, or outer frame.',
     'Badge_chain_reaction': 'EXACTLY THREE thick vertical pillars standing on ONE shared engraved current bar, each pillar crowned by its own lit bolt and the current visibly leaping from pillar to pillar along the bar so all THREE crowns burn at once — a standing triad on a base bar, never a diagonal stair and never parallel free-floating bolts, detailed with restrained brushed-steel and silver internal relief cues.',
     'Badge_undercurrent': 'A wide braided river of EXACTLY SIX thin current lines all flowing one direction beneath a single calm engraved surface line, worked in restrained brushed-steel and silver internal relief cues.',
     'Badge_hidden_reserve': 'A near-black stone core CLEAVED into two visibly separated halves that pull apart — an off-round broken-wedge silhouette, never an intact disc or sphere — the gap between them revealing a dense coiled charge of plain molten gold, with EXACTLY FOUR hairline fissures glowing outward from the seam.',
@@ -678,14 +680,14 @@ MANIFEST_SIGIL_PROMPTS = {
     'Badge_first_bearing': 'An engraved hand-bearing compass sighting down one straight course line toward a small horizon star, EXACTLY TWO waypoint notches marked along the line.',
     'Badge_first_watch': 'A watch-lantern hung from a curved meridian arc, EXACTLY SIX evenly spaced watch-notches engraved along the arc beneath it.',
     'Badge_trim_the_sails': 'A taut triangular sail bisected by a vertical meridian line, its trailing edge trimmed to EXACTLY FOUR guide-notches, rendered with restrained brushed-steel and silver internal relief cues.',
-    'Badge_steady_hand': 'An outstretched engraved gauntlet — a flat heraldic gauntlet alone, NO figure, NO body, NO face — balancing a level compass needle perfectly parallel to a horizon rule, EXACTLY EIGHT calm ripple lines beneath, with restrained brushed-steel and silver internal relief cues.',
+    'Badge_steady_hand': 'A bold bodiless navigation gyroscope: TWO thick interlocking brushed-silver stabilizer rings around ONE level compass needle locked through a bright electric-cyan pivot, with one tiny restrained gold north pin. Broad separated masses that remain legible at 40x40; NO hand, ripples, grey stripe field, figure, text, or outer frame.',
     'Badge_set_the_course': "A pair of navigator's dividers stepped wide open across one straight graduated course-rule, both legs locked at a fixed span from a single hinge stud, EXACTLY SEVEN engraved graduation marks struck along the rule between their points, with restrained brushed-steel and silver internal relief cues.",
     'Badge_cross_bearing': 'EXACTLY TWO molten-gold sight-lines crossing at a single raised pivot star above a quartered compass rose.',
     'Badge_true_north': 'A molten-gold compass needle locked hard on a small raised north star while EXACTLY FOUR engraved storm-swirl lines break around it.',
     'Badge_held_course': 'An unbroken molten-gold wake line running dead straight across EXACTLY FIVE curved engraved meridian arcs toward a distant fixed star.',
-    'Badge_master_of_seasons': 'A great annual ring of EXACTLY TWELVE engraved meridian segments closing into one complete circle around a central compass rose, finished with a contained prismatic edge accent.',
-    'Badge_polaris': 'A single crowned north star at the apex of EXACTLY THREE converging engraved instrument arcs — a sail line, a needle, and a meridian — with a contained prismatic edge accent.',
-    'Badge_great_circle': "One vast engraved great-circle band sweeping on a bold tilted diagonal across the field, passing a small globe of nested meridian rings held low against its underside, EXACTLY NINE graduation marks struck along the band's sweep, with a contained prismatic edge accent.",
+    'Badge_master_of_seasons': 'A large annual navigator seal filling the frame: EXACTLY TWELVE thick engraved meridian segments close into one complete gold-and-silver ring around a bold central compass rose, each segment carrying a small cyan seasonal point, with a contained cool prismatic edge accent and deep near-black separation for 40x40 legibility.',
+    'Badge_polaris': 'One large crowned eight-point north star with an electric-cyan core dominates the frame while EXACTLY THREE thick engraved navigation arcs converge beneath it — sail line, needle path, and meridian — finished with a contained cool prismatic edge accent; heroic at 40x40, no text or outer frame.',
+    'Badge_great_circle': "A vast luminous celestial globe filling most of the frame, crossed by ONE massive tilted great-circle band bearing EXACTLY NINE bold graduation marks, with nested gold meridians, a cyan polar core, sparse contained star points, and a dramatic cool prismatic edge accent; cosmic depth and final-badge awe, no text or outer frame.",
 }
 BADGE_PROMPTS.update(MANIFEST_SIGIL_PROMPTS)
 
@@ -884,15 +886,15 @@ AUDIT_BADGE_OVERRIDES = {
     "Badge_peak_week": "Peak Week, silver rarity: one stone gantry crane with two legs and a top beam hoisting EXACTLY ONE massive quarry block on one taut vertical chain above a clear terrace bench line. Silver relief is internal to the stone and metal. NO bar chart, columns, graph, extra blocks, figure, text, or outer frame.",
     "Badge_steady_flame": "Steady Flame, silver rarity: EXACTLY NINE small tallied flames arranged along one shallow curved arc, all feeding ONE tall unwavering central flame. Restrained brushed-steel relief only inside the symbol. No four-flame row, no outer frame, no text.",
     "Badge_marksman": "Marksman, silver rarity: one longbow drawn to full anchor with one arrow, the arrow passing through ONE floating reticle ring. The reticle is a single ring, not a concentric bullseye target. Restrained brushed-steel relief; no extra target, no second arrow, no figure, no text, no outer frame.",
-    "Badge_power_to_weight": "Power-to-Weight, gold rarity: one plain balance scale. The low pan holds EXACTLY ONE electric-cyan flame; the high pan holds ONE carved stone monolith. NO human figure, body, face, hand, stack of plates, weight plates, or extra objects. Plain molten gold, no outer frame.",
-    "Badge_six_crowns": "Six Crowns, legendary rarity: EXACTLY SIX slender gold crown-line arcs, three on the left and three on the right of ONE central electric-cyan flame; the center is not a seventh tall arc. Add a contained prismatic edge accent only along the crown silhouette. No head, figure, text, or outer frame.",
-    "Badge_ember_dynasty": "Ember Dynasty, legendary rarity: one empty high-backed gold throne silhouette with a heart flame, and EXACTLY EIGHT small cyan flames descending in a single spine column between the heart flame and the seat. Count exactly eight; no seventh or ninth. Add a contained prismatic edge accent only on the silhouette. No person, body, face, text, or outer frame.",
-    "Badge_in_the_zone": "In the Zone, gold rarity: one mason square and one hanging plumb line over a balanced stack of EXACTLY EIGHT brick courses of EQUAL HEIGHT. Each of all eight courses contains clearly visible vertical mortar joints and is the same full height. The bottom course is a normal jointed course, NOT a thin plinth. NO separate base plinth, cap strip, foot rail, ninth band, text, or outer frame. Plain gold.",
+    "Badge_power_to_weight": "Tip the Scales, gold rarity: one plain balance scale. The low pan holds EXACTLY ONE electric-cyan flame; the high pan holds ONE carved stone monolith. NO human figure, body, face, hand, stack of plates, weight plates, or extra objects. Plain molten gold, no outer frame.",
+    "Badge_six_crowns": "Every Crown, legendary rarity: EXACTLY SIX slender gold crown-line arcs, three on the left and three on the right of ONE central electric-cyan flame; the center is not a seventh tall arc. Add a contained prismatic edge accent only along the crown silhouette. No head, figure, text, or outer frame.",
+    "Badge_ember_dynasty": "Ember Dynasty, legendary rarity: one empty high-backed gold throne silhouette with a heart flame and a long lineage of recurring small cyan flames descending its spine. The flame row is symbolic rather than a literal adjustable count. Add a contained prismatic edge accent only on the silhouette. No person, body, face, text, or outer frame.",
+    "Badge_in_the_zone": "Quarry in Balance, gold rarity: one mason square and one hanging plumb line over a balanced stack of EXACTLY EIGHT brick courses of EQUAL HEIGHT. Each of all eight courses contains clearly visible vertical mortar joints and is the same full height. The bottom course is a normal jointed course, NOT a thin plinth. NO separate base plinth, cap strip, foot rail, ninth band, text, or outer frame. Plain gold.",
     "Badge_keystone": "Keystone, legendary rarity: one monumental stone arch made from EXACTLY SIX wedge-shaped voussoirs on the left and EXACTLY SIX matching wedge-shaped voussoirs on the right, plus ONE distinct central keystone at the crown: 6 + 6 + 1 = EXACTLY THIRTEEN arch stones total. Add a contained cool prismatic edge accent only. No jamb blocks, plinth blocks, extra stones, text, or frame.",
     "Badge_rival_slayer": "Rival Slayer, legendary rarity: a straight double-edged ceremonial blade pointing down, with ONE electric-cyan flame burning on the blade spine. The surrounding Vexeth silhouette is near-black and silver. NO red, orange, crimson, lava cracks, curved sabre, second blade, figure details, text, or outer frame; add only a contained prismatic edge accent.",
     "Badge_momentum": "Momentum, bronze rarity: ONE forward-swept lightning bolt cut into EXACTLY FOUR ascending chevron segments that remain one connected bolt. Plain bronze material only. NO five free-standing bars, no silver band, no extra chevron, no text, no outer frame.",
-    "Badge_bounce_back": "Bounce Back, silver rarity: one deep engraved ash valley with no horizon or peak line; the descending stroke crumbles into ash flecks at the valley floor while the ascending stroke leaves as ONE clean unbroken bolt that crests slightly above its entry. Use restrained brushed-steel and silver internal relief. No gold, no extra bolts, no figure, text, or outer frame.",
-    "Badge_first_watch": "First Watch, bronze rarity: one compact watchtower lantern sigil with EXACTLY SIX evenly spaced notches on its lower band. Count six, not seven. No extra ticks, numerals, letters, text, or frame.",
+    "Badge_bounce_back": "Building Charge, silver rarity: one compact upright electric-cyan lightning core held inside THREE bold ascending induction arcs, the lowest dim and the highest bright, visibly accumulating power upward. Use restrained brushed-steel and silver internal relief. NO valley, falling stroke, horizon, ash, setback, figure, text, or outer frame.",
+    "Badge_first_watch": "First Landfall, bronze rarity: one compact watchtower lantern sigil with EXACTLY SIX evenly spaced notches on its lower band. Count six, not seven. No extra ticks, numerals, letters, text, or frame.",
     "Badge_first_bearing": "First Bearing, bronze rarity: an instrument-only hand-bearing compass, shown as a compact compass housing with a single straight bearing line aimed at one small horizon star and EXACTLY TWO notches on the housing. NO human hand, fingers, arm, glove, dividers, calipers, figure, text, or numerals.",
     "Badge_clean_break": "Clean Break, gold rarity: one tall gold monolith split by one steep diagonal cut. The upper block is visibly shifted laterally to the right so the two halves are plainly offset, not stacked in line; one cyan seam burns along the cut. No blade, figure, text, or outer frame.",
     "Badge_limit_break": "Limit Break, gold rarity: one broken gauge ring with EXACTLY FIVE distinct fracture lines escaping the opening. Count five; no sixth line, no extra shards, text, or outer frame.",
@@ -907,15 +909,15 @@ AUDIT_BADGE_OVERRIDES = {
     "Badge_full_circle": "Full Circle, gold rarity: EXACTLY SIX straight carved slabs arranged into one closed hexagonal circle. The pieces are slabs, not beads or round links. No extra segments, text, or decorative outer ring.",
     "Badge_quiet_answer": "Quiet Answer, gold rarity: one vertical lightning bolt with the lower bolt fractured at mid-shaft while the upper bolt remains a single whole piece. No extra bolts, text, or frame.",
     "Badge_chamber_resident": "Chamber Resident, gold rarity: ONE open vaulted chamber door with a steady cyan flame on a pedestal inside. The CURVED ARCH RING contains EXACTLY SEVEN stones TOTAL: ONE blazing keystone at dead-center crown plus SIX wedge-shaped voussoirs, THREE on the left and THREE mirrored on the right. Count 3 + 1 + 3 = 7. Every one of those seven stones is isolated by one thick dark mortar seam. Below the springline there are ZERO masonry jamb blocks, pier blocks, plinth blocks, or extra stones; use plain dark wooden door leaves only. No eighth arch stone, person, body, face, hand, text, or outer frame.",
-    "Badge_bottomless": "Bottomless, legendary rarity: a bare circular well-shaft seen from directly above, built from EXACTLY SEVEN gold ring courses TOTAL stepping inward and down to ONE small brilliant cyan center mote. Counting outward from that mote: SIX thin concentric gold ring courses, then ONE wide ornamented outer rim as course seven. The ornamented rim IS ONE OF THE SEVEN, not an eighth course. Separate every course with a broad near-black annular gap; no faint extra hairline ring around the center mote. Empty near-black field around it: NO armaments, gym implements, weights, wreath, orbiting objects, text, or frame. Thin cool cyan-to-lavender prismatic accent on the outermost rim only.",
+    "Badge_bottomless": "Bottomless, legendary rarity: a bare circular well-shaft seen from directly above, descending through many nested gold courses toward ONE small brilliant cyan center mote at impossible depth. Separate the courses with broad near-black annular gaps. The rings symbolize depth and are NOT a literal Arsenal Mark count. Empty near-black field: NO armaments, gym implements, weights, wreath, orbiting objects, text, or frame. Thin cool cyan-to-lavender prismatic accent on the outermost rim only.",
     "Badge_many_angles": "Every Angle, silver rarity: ONE target-stone at the bottom vertex of a bold upward-opening V. THREE separate arrows run along the left arm and THREE separate arrows run along the right arm; every arrow has its own shaft, fletching, and visible arrowhead, and all SIX arrowheads are buried in the single target-stone. Never stack several fletchings on one shaft. Arrowheads and shafts use brushed-steel/silver relief with restrained gold trim. No extra arrows, wheel, text, or frame.",
     "Badge_no_weak_link": "No Weak Link, silver rarity: one closed hexagonal chain made from EXACTLY SIX stout links. All six links have the SAME size and SAME bar thickness and alternate orientation so the chain closes with six and only six. NO small connector links and no thin links. Link bodies use brushed-steel/silver relief with restrained gold trim. No text or outer frame.",
     "Badge_greencrown": "Greencrown, legendary rarity: one visibly charred ash-line trunk regrowing into a broad canopy of EXACTLY NINE separate forward-swept lightning-bolt leaves: FOUR leaves on the left half, FOUR on the right half, and ONE at the crown. New growth is electric cyan, old trunk stays charred near-black with gold engraving. Thin cool prismatic edge only, no rainbow, extra leaves, text, face, or frame.",
     "Badge_kept_year": "The Kept Year, legendary rarity: one annular seal-ring with EXACTLY TWELVE flame-tipped teeth, one tooth at each hour position of a twelve-hour dial, 30 degrees apart, twelve and no more. Center holds ONE upright key on a keyhole plate. It is a seal, not a clock: no hands, numerals, letters, or extra gear teeth. Thin cool prismatic accent on the outer rim only.",
     "Badge_rested_edge": "Equilibrium, legendary rarity: a perfectly level two-pan beam balance. The left pan holds ONE small cyan flame; the right pan holds ONE crescent moon; both pans hang at exactly equal height. The straight beam is horizontal and receives one thin cool cyan-to-lavender prismatic edge accent. NO sword, blade, scimitar, whetstone, stars, figure, hand, text, or outer frame.",
-    "Badge_set_the_course": "Set the Course, silver rarity: ONE ship's wheel fused into ONE compass rose, its rim lashed to a fixed open meridian arc by EXACTLY SEVEN distinct engraved lashings. Place the lashings at seven visibly separated positions along the arc. Main body is brushed steel and silver relief with restrained gold trim. NO drafting dividers, calipers, ruler, hand, text, numerals, or outer frame.",
-    "Badge_phoenix": "Phoenix, legendary rarity: an ABSTRACT bolt-winged ember rising from a small bed of ash and breaking through one former-peak line. It is a geometric flame-and-lightning symbol only, with NO bird head, beak, eye, face, creature, body, hand, or feathers. Use one hairline cool cyan-to-lavender edge accent only; NO rainbow, spectral band, red, orange, pink, magenta, text, or frame.",
-    "Badge_steady_hand": "Steady Hand, silver rarity: a BODILESS level compass needle floating perfectly parallel to one straight horizon rule above a low engraved plinth. Beneath the rule are EXACTLY EIGHT calm separate ripple lines arranged as FOUR on the left and FOUR on the right. Main instrument and ripples use brushed-steel/silver relief with restrained gold trim. NO hand, fingers, palm, glove, gauntlet, arm, figure, face, text, or frame.",
+    "Badge_set_the_course": "Passage Proven, silver rarity: ONE ship's wheel fused into ONE compass rose, its rim lashed to a fixed open meridian arc by EXACTLY SEVEN distinct engraved lashings. Place the lashings at seven visibly separated positions along the arc. Main body is brushed steel and silver relief with restrained gold trim. NO drafting dividers, calipers, ruler, hand, text, numerals, or outer frame.",
+    "Badge_phoenix": "Storm Unbound, legendary rarity: an ABSTRACT bolt-winged ember rising from a small bed of ash and breaking through one former-peak line. It is a geometric flame-and-lightning symbol only, with NO bird head, beak, eye, face, creature, body, hand, or feathers. Use one hairline cool cyan-to-lavender edge accent only; NO rainbow, spectral band, red, orange, pink, magenta, text, or frame.",
+    "Badge_steady_hand": "Steady Hand, silver rarity: a bold BODILESS navigation gyroscope with TWO thick interlocking brushed-silver stabilizer rings around ONE level compass needle locked through a bright electric-cyan pivot, plus one tiny restrained gold north pin. Broad separated masses legible at 40x40. NO hand, ripples, grey stripe field, figure, face, text, or outer frame.",
     "Badge_range_warden": "Range Warden, legendary rarity: one high mesa watch-beacon crowned by a SINGLE wide horizon arc. Put EXACTLY SIX target pips on that one arc: THREE on the left half and THREE on the right half, with no apex pip. No second or inner arc. Thin cool prismatic accent on the horizon arc only; no extra pips, text, or frame.",
     "Badge_still_thunder": "Still Thunder, legendary rarity: one still engraved storm sphere containing EXACTLY SEVEN separate quiet lightning filaments spaced around the interior. Every filament curves inward and leaves a clearly visible dark gap between its root and the sphere wall; none touches the wall. Thin cool prismatic outer edge only; no eighth filament, rainbow, text, or frame.",
     "Badge_perpetual_motion": "Perpetual Motion, legendary rarity: one side-view waterwheel standing in one broad calm water channel. The wheel has EXACTLY TWELVE porthole paddles at 30-degree positions, including one full moon and one new moon within those twelve; no additional discs or paddles. Heavy axle hub remains clear. Thin cool prismatic accent on the wheel rim only; no outer frame or text.",
@@ -929,7 +931,10 @@ AUDIT_BADGE_OVERRIDES = {
     "Badge_clockspire_engine": "The Clockspire Engine, legendary rarity: EXACTLY THREE and only three interlocked toothed gear-rings around ONE free central cyan flame. Ring one bears a stair-step glyph, ring two a pendulum glyph, ring three a filled-gauge glyph. The flame is not enclosed by a fourth gear and there is no large outer gear ring. Thin cool prismatic accent on the outermost teeth only; no text or numerals.",
     "Badge_master_of_arms": "Master of Arms, legendary rarity: ONE large round shield with a small well-mouth boss. Behind it cross EXACTLY FOUR distinct complete armaments: ONE sword, ONE hammer, ONE bow with no arrow, and ONE plain staff with no blade. Only short tips project beyond the shield. Thin cool prismatic accent on shield rim only; no fifth weapon, text, or frame.",
     "Badge_full_arsenal": "Full Arsenal, gold rarity: EXACTLY SIX unmistakably different armaments standing upright shoulder-to-shoulder in ONE straight wall-rack on a single thick shelf, with one small open well-mouth in the shelf. Smooth engraved-relief painted sigil matching the rest of the badge set: clean cel-shaded curves and facets, NOT hard pixel art, no stair-stepped 1px outline. Plain molten gold, no extra weapon, text, or frame.",
-    "Badge_second_wind": "Second Wind, gold rarity: one rising bolt dips below ONE thin horizon line, returns through it, and ends above it; the bolt's crest breaks into EXACTLY FIVE separate radiant sparks arranged as TWO on the left, TWO on the right, and ONE directly above. No sixth spark, extra bolt, figure, text, or frame.",
+    "Badge_second_wind": "Rising Current, gold rarity: ONE uninterrupted broad current sweeps from lower-left to upper-right in THREE ascending wave-crests, with a molten-gold outer flow and ONE electric-cyan core, always rising and never breaking. NO dip, valley, horizon, former-peak line, recovery arrow, figure, text, or outer frame.",
+    "Badge_master_of_seasons": "Master of Seasons, legendary rarity: a large annual navigator seal filling the frame. EXACTLY TWELVE thick engraved gold-and-silver meridian segments close into ONE ring around a bold compass rose, each segment carrying a small cyan seasonal point. Add a contained cool prismatic edge and deep near-black separation for 40x40 legibility. No text or outer frame.",
+    "Badge_polaris": "Polaris, legendary rarity: ONE large crowned eight-point north star with an electric-cyan core dominates the frame while EXACTLY THREE thick engraved navigation arcs converge beneath it: sail line, needle path, and meridian. Add a contained cool prismatic edge; heroic at 40x40, no text or outer frame.",
+    "Badge_great_circle": "The Great Circle, legendary rarity: a vast luminous celestial globe filling most of the frame, crossed by ONE massive tilted great-circle band bearing EXACTLY NINE bold graduation marks. Add nested gold meridians, a cyan polar core, sparse contained star points, cosmic depth, and a dramatic cool prismatic edge accent. No text or outer frame.",
     "Badge_twice_struck": "Twice Struck, bronze rarity: EXACTLY THREE upright granite pillars in one row. EACH pillar has EXACTLY TWO impact bursts total: ONE burst on its left flank and ONE mirrored burst on its right flank, at the same height. Thus six bursts total across three pillars. ONE quarry wedge rests at the center pillar's base. No second burst pair, text, or frame.",
     "Badge_held_course": "Held Course, gold rarity: one bold unbroken molten-gold wake line running straight across EXACTLY FIVE thick curved meridian arcs toward one fixed star. Increase line and arc mass so the emblem remains strong at 40x40. No extra arc, text, or frame.",
 }

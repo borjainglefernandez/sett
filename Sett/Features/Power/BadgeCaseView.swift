@@ -32,19 +32,19 @@ struct BadgeSigilView: View {
     /// immutable avoids constructing/probing a `UIImage` from every badge cell on
     /// every SwiftUI body evaluation. Unknown imported keys still get a safe medal.
     private static let commissionedArtKeys: Set<String> = [
-        "atlas_age", "atlas_month", "bottomless", "bounce_back", "bullseye", "called_shot",
+        "atlas_age", "atlas_month", "baseline", "bottomless", "bounce_back", "bullseye", "called_shot",
         "chain_reaction", "chamber_resident", "clockspire_engine", "clockwork", "dawn_patrol",
         "deload_discipline", "duty_cycle", "even_trace", "explorer", "full_circle",
-        "bedrock", "full_arsenal", "full_spectrum", "goal_getter", "heavy_day", "held_course",
+        "bedrock", "cross_bearing", "first_bearing", "first_watch", "full_arsenal", "full_spectrum", "goal_getter", "great_circle", "heavy_day", "held_course",
         "greencrown", "hidden_reserve", "high_bench",
         "even_burn", "ignition", "in_the_zone",
         "limit_break", "marksman", "midnight_oil", "million_pound_club",
-        "kept_year", "keystone", "live_current", "long_vigil", "many_angles", "master_of_arms", "momentum", "new_ceiling", "new_seam", "no_cold_corners", "no_weak_link", "peak_week", "perfect_form", "phoenix", "pilot_light",
+        "kept_year", "keystone", "live_current", "long_vigil", "many_angles", "master_of_arms", "master_of_seasons", "momentum", "new_ceiling", "new_seam", "no_cold_corners", "no_weak_link", "peak_week", "perfect_form", "phoenix", "pilot_light",
         "polaris",
         "lossless", "perpetual_motion", "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
         "raised_bar", "range_warden", "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
         "quiet_answer", "singularity_witness", "steady_flame", "still_thunder", "surge_rider", "ten_million",
-        "standing_stone", "steady_state", "the_ascent", "triple_threat", "true_north", "twenty_ton_day",
+        "set_the_course", "standing_stone", "steady_hand", "steady_state", "the_ascent", "trim_the_sails", "triple_threat", "true_north", "twenty_ton_day",
         "twice_struck", "unbowed", "unbroken_cadence", "unbroken_year",
         "undercurrent", "undimmed", "unified_theory", "verified_hypothesis", "controlled_descent",
         "well_tended", "wellspring_eternal",
@@ -681,7 +681,7 @@ private struct BadgeAttentionSheet: View {
     }
 }
 
-// MARK: - Criteria copy (all 58 badge keys in progression_config.json)
+// MARK: - Criteria copy (every live badge key in progression_config.json)
 
 /// Short human-readable earn criteria, shown on locked badges and detail sheets.
 func criteriaText(for key: String) -> String {
@@ -690,7 +690,7 @@ func criteriaText(for key: String) -> String {
     case "limit_break": "Reach 10 verified PRs"
     case "triple_threat": "Verified PRs in 3 muscle categories in one week"
     case "scanner_breaker": "After 8 logged weeks, push Power Level past 9,000"
-    case "power_to_weight": "After 8 logged weeks, build Strength Score to 7× a logged bodyweight"
+    case "power_to_weight": "After 8 logged weeks and 2 recent training days in every enabled strength region, freeze your global Strength Score baseline and raise it 10%"
     case "rival_slayer": "Out-power Vexeth in Form III and close your first rival cycle"
     case "singularity_witness": "Beat Vexeth's Form III twice, completing two full cycles"
     case "heavy_day": "After 10 qualifying workouts, beat your best workout productivity on exercises established in those workouts"
@@ -700,7 +700,7 @@ func criteriaText(for key: String) -> String {
     case "new_seam": "Bank 8 Balanced Cycles; each is 14 days where every enabled group gets 2+ working sets on 2 days"
     case "bedrock": "Bank 16 Solid Weeks with 2+ training days and at least 80% of your usual working-set count"
     case "high_bench": "After 16 logged weeks, complete 28 days at 5% above usual work per set on established exercises and at least 80% of usual sets"
-    case "in_the_zone": "Bank 14 Balanced Cycles; cycles accumulate and missed cycles do not reset progress"
+    case "in_the_zone": "Bank 14 Balanced Cycles; each gives every enabled group 2+ working sets on 2 days inside the same 14 days, and misses never reset progress"
     case "the_ascent": "Bank 30 Solid Weeks; each week can add only one credit and doing extra work never adds extra credits"
     case "atlas_month": "After 48 logged weeks, beat your frozen best 28-day productivity record by 5% on established exercises"
     case "keystone": "Bank 36 Balanced Cycles across every currently enabled group"
@@ -722,7 +722,7 @@ func criteriaText(for key: String) -> String {
     case "serial_achiever": "Complete 10 goals"
     case "called_shot": "Complete 5 above-your-best PR goals spanning 3 strength areas"
     case "surge_rider": "Complete 5 Rested Workouts: the first 25-minute, 8-set qualifying workout of a local day, 2–15 calendar days after the previous qualifying workout"
-    case "lossless": "Complete 1 Recovery Cycle: after 4 Recovery Weeks, mark a deload week in Settings; train at 60% or less of baseline or take the full week off, then make an 80%+ Recovery Week within 2 weeks"
+    case "lossless": "Close 1 Recovery Cycle: after 4 Recovery Weeks, mark a deload week in Settings; train at 60% or less of baseline or take the full week off, then make an 80%+ Recovery Week within 2 weeks"
     case "duty_cycle": "Bank 7 Recovery Weeks: qualifying workouts on 2 days, including 1 Rested Workout"
     case "even_trace": "Complete 20 Rested Workouts; each must be the first qualifying workout of a day and 2–15 days after the previous qualifying workout"
     case "deload_discipline": "Complete 2 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
@@ -736,7 +736,7 @@ func criteriaText(for key: String) -> String {
     case "well_tended": "Bank 1 fixed 4-week Coverage Block with 3 Complete Coverage Weeks"
     case "many_angles": "Earn 120 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
     case "no_weak_link": "Bank 11 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
-    case "perfect_form": "Bank 4 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks"
+    case "perfect_form": "Bank 4 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks across every enabled group"
     case "full_arsenal": "Earn 280 Arsenal Marks; each mark is 2+ effective sets on the same exercise on 2 distinct days"
     case "full_spectrum": "Bank 26 Complete Coverage Weeks: train on 2 qualifying days and give every enabled group 2+ set-credits"
     case "no_cold_corners": "Bank 8 fixed 4-week Coverage Blocks; each needs 3 Complete Coverage Weeks"
@@ -746,20 +746,29 @@ func criteriaText(for key: String) -> String {
     case "momentum": "Bank 4 Forward Sessions: in a 25-minute, 8-set workout, average at least 0% change across 2+ repeated exercises versus their own prior best sets; each exercise is capped at +/-5%"
     case "quiet_answer": "Bank 3 Forward Weeks; each completed week needs 2+ judgeable workouts and at least 1 Forward Session"
     case "live_current": "Bank 1 Current Block: 3 Forward Weeks inside a fixed 4-week block"
-    case "bounce_back": "Bank 28 Forward Sessions; missed or changing sessions never erase progress"
+    case "bounce_back": "Bank 28 Forward Sessions; each compares repeated exercises only with themselves, and missed or changed workouts never erase progress"
     case "chain_reaction": "Bank 10 Forward Weeks; missed weeks add nothing and never reset the counter"
     case "undercurrent": "Bank 4 Current Blocks; each fixed 4-week block needs 3 Forward Weeks"
-    case "second_wind": "Bank 72 Forward Sessions"
+    case "second_wind": "Bank 72 Forward Sessions; each needs a non-negative overall change across at least 2 repeated exercises"
     case "hidden_reserve": "Bank 26 Forward Weeks"
     case "unbowed": "Bank 9 Current Blocks; failed blocks add nothing and erase nothing"
-    case "phoenix": "Bank 176 Forward Sessions"
+    case "phoenix": "Bank 176 Forward Sessions; new exercises are neutral and same-day doubles cannot add credit"
     case "still_thunder": "Bank 54 Forward Weeks"
     case "greencrown": "Bank 20 Current Blocks; each fixed 4-week block needs 3 Forward Weeks"
     case "raised_bar": "After 16 logged weeks, set weekly volume 10% above a frozen 8-week norm and hit it in 8 of the next 10 weeks"
-    case "true_north": "Hold every enabled strength region above 90% of its frozen 90-day reference in 20 of 24 weeks; 2 declared vacations may shield misses"
-    case "held_course": "After 8 baseline weeks, hold one phase for 24 active weeks with 16 on-dose weeks and no back-to-back misses"
+    case "baseline": "Complete 2 qualifying workouts under one Bulk, Maintain, or Cut phase to freeze Passage 1's global Strength Trend baseline"
+    case "first_bearing": "Reach 4 Active Weeks in Passage 1; an Active Week has qualifying workouts on 2 different days under the same phase"
+    case "first_watch": "Reach Passage 1 Landfall after 8 Active Weeks: Bulk needs 101% strength, Maintain 99%, and Cut 95%; a miss retries every 2 Active Weeks without resetting"
+    case "trim_the_sails": "After Passage 1, complete 2 qualifying workouts under one phase to freeze Passage 2's global Strength Trend baseline"
+    case "steady_hand": "Reach 4 Active Weeks in Passage 2 without switching its Bulk, Maintain, or Cut phase"
+    case "set_the_course": "Complete Passage 2 at its 8-Active-Week Landfall; missed weeks pause and a missed strength check retries every 2 Active Weeks"
+    case "cross_bearing": "After 3 completed Passages, complete 2 qualifying workouts under one phase to freeze Passage 4's baseline"
+    case "true_north": "Reach 4 Active Weeks in Passage 4 without switching its phase"
+    case "held_course": "Complete Passage 4 at Landfall: Bulk 101%, Maintain 99%, or Cut 95% of its frozen global Strength Trend"
+    case "master_of_seasons": "After 7 completed Passages, complete 2 qualifying workouts under one phase to freeze Passage 8's baseline"
     case "clockspire_engine": "Bank 15 Rhythm Blocks; each needs at least 3 Active Weeks out of 4"
-    case "polaris": "In one phase, pass dose, working-weight, and regional-strength checks in 40 of 44 active weeks, with quarterly frozen references and no back-to-back misses"
+    case "polaris": "Reach 4 Active Weeks in Passage 8 without switching its phase"
+    case "great_circle": "Complete Passage 8 at Landfall; a failed week-8 strength check enters Headwinds and retries every 2 Active Weeks without erasing progress"
     case "range_warden": "Across 24 months, train under called targets in 18 months, cover every enabled strength region, and land 3 calls within 5%"
     case "unified_theory": "Complete 8 Recovery Cycles: 4 Recovery Weeks, a marked deload at 0–60% of baseline, then an 80%+ Recovery Week within 2 weeks"
     case "perpetual_motion": "Bank 80 Recovery Weeks: train on 2 days and begin at least 1 workout after a full rest day"
@@ -777,7 +786,7 @@ func crypticHint(for key: String) -> String {
     case "limit_break": "Shatter ten ceilings."
     case "triple_threat": "Records across the body in one week."
     case "scanner_breaker": "Climb past what the scouter can hold."
-    case "power_to_weight": "Make your frame lighter than its power."
+    case "power_to_weight": "Tip an honest baseline with strength earned across your enabled frame."
     case "rival_slayer": "Force the Crimson to change."
     case "singularity_witness": "Make the final star begin again."
     case "heavy_day": "Move more than any day before it."
@@ -787,7 +796,7 @@ func crypticHint(for key: String) -> String {
     case "new_seam": "Find more work inside the same stone."
     case "bedrock": "Lay one solid week upon another."
     case "high_bench": "Raise the whole month from the same stone."
-    case "in_the_zone": "A week in perfect balance — none starved, none drowned."
+    case "in_the_zone": "Set every enabled stone into one balanced quarry."
     case "the_ascent": "Climb by weeks, never by excess."
     case "atlas_month": "Raise your greatest month without breaking recovery."
     case "keystone": "Lock every enabled stone into the arch, cycle after cycle."
@@ -808,7 +817,7 @@ func crypticHint(for key: String) -> String {
     case "serial_achiever": "Ten promises kept."
     case "called_shot": "Call the impossible across the whole body."
     case "surge_rider": "Let rest crest into work, again and again."
-    case "lossless": "Choose the descent—or complete stillness—then return with the signal intact."
+    case "lossless": "Choose the descent—or complete stillness—then close the cycle clean."
     case "duty_cycle": "Let work and rest share the circuit."
     case "even_trace": "Make rested work repeat like a clean waveform."
     case "deload_discipline": "Name the low tide yourself, then return."
@@ -822,7 +831,7 @@ func crypticHint(for key: String) -> String {
     case "well_tended": "Let most weeks in one full turn nourish the whole garden."
     case "many_angles": "Keep returning until every angle feels familiar."
     case "no_weak_link": "Let no enabled link go unfed."
-    case "perfect_form": "Make complete coverage a rhythm, not a perfect streak."
+    case "perfect_form": "Let every enabled front lock into one complete formation."
     case "full_arsenal": "Return to the whole armory until every tool feels used."
     case "full_spectrum": "Carry complete coverage through half a year."
     case "no_cold_corners": "Keep every corner warm, block after block."
@@ -830,20 +839,29 @@ func crypticHint(for key: String) -> String {
     case "momentum": "Let repeated work begin to move as one."
     case "quiet_answer": "Let one forward week answer another."
     case "live_current": "Keep most weeks in one full turn moving forward."
-    case "bounce_back": "Return to the work and keep meeting it."
+    case "bounce_back": "Let familiar work gather charge, session by session."
     case "chain_reaction": "Bank enough forward weeks to make a chain."
     case "undercurrent": "Let the current survive one block after another."
-    case "second_wind": "Find the next reserve inside familiar work."
+    case "second_wind": "Keep the current rising through familiar work."
     case "hidden_reserve": "Keep the quiet pressure alive for half a year."
     case "unbowed": "Let failed weeks pass without surrendering the current."
-    case "phoenix": "Return forward until the old ashes fall away."
+    case "phoenix": "Carry the current until no storm can bind it."
     case "still_thunder": "Let a year of forward weeks speak softly."
     case "greencrown": "Make the burned ground carry a lasting current."
     case "raised_bar": "Name a higher standard, then make it ordinary."
-    case "true_north": "Keep every enabled line fixed on its star."
-    case "held_course": "One banner. A long wake. Never drift twice."
+    case "baseline": "Give the needle its first true line."
+    case "first_bearing": "Hold the first Passage until its midpoint comes into view."
+    case "first_watch": "Bring the first Passage safely to land."
+    case "trim_the_sails": "Chart the departure of a second Passage."
+    case "steady_hand": "Hold the second Passage steady to its midpoint."
+    case "set_the_course": "Prove a second Passage from departure to landfall."
+    case "cross_bearing": "Let three completed voyages establish a fourth."
+    case "true_north": "Find the midpoint of the fourth Passage."
+    case "held_course": "Bring the fourth Passage to land without losing its purpose."
+    case "master_of_seasons": "Let seven completed Passages open the eighth."
     case "clockspire_engine": "Bank enough four-week rhythms to wake the Engine."
-    case "polaris": "Bring all three instruments onto the fixed star."
+    case "polaris": "Let the eighth Passage find its fixed star."
+    case "great_circle": "Close eight full Passages into one endless line."
     case "range_warden": "Keep the range, cover every front, and land clean."
     case "unified_theory": "Complete the recovery experiment, cycle after cycle."
     case "perpetual_motion": "Keep the machine moving by knowing when to rest."

@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "effectiveSet": {
     "minReps": 1,
     "maxReps": 100,
@@ -34,6 +34,18 @@
     "restedSurgeMultiplier": 1.25,
     "openingRampDays": 12
   },
+  "orinPassage": {
+    "baselineSessions": 2,
+    "minActiveDays": 2,
+    "bearingWeeks": 4,
+    "landfallWeeks": 8,
+    "retryWeeks": 2,
+    "trendWindowDays": 90,
+    "minRepeatedExercises": 1,
+    "bulkFloorPercent": 101,
+    "maintainFloorPercent": 99,
+    "cutFloorPercent": 95
+  },
   "badges": {
     "new_ceiling": {
       "name": "New Ceiling",
@@ -61,11 +73,13 @@
       "historyWeeks": 8
     },
     "power_to_weight": {
-      "name": "Power-to-Weight",
+      "name": "Tip the Scales",
       "rarity": "gold",
       "character": "vego",
-      "ratioTenths": 70,
-      "historyWeeks": 8
+      "historyWeeks": 8,
+      "baselineWindowDays": 28,
+      "minRegionDays": 2,
+      "improvementPercent": 10
     },
     "rival_slayer": {
       "name": "Rival Slayer",
@@ -149,7 +163,7 @@
       "setFloorPercent": 80
     },
     "in_the_zone": {
-      "name": "In the Zone",
+      "name": "Quarry in Balance",
       "rarity": "gold",
       "character": "barok",
       "historyWeeks": 2,
@@ -330,7 +344,7 @@
       "threshold": 5
     },
     "lossless": {
-      "name": "Lossless",
+      "name": "Cycle Closed",
       "rarity": "bronze",
       "character": "luma",
       "threshold": 1,
@@ -444,7 +458,7 @@
       "trainingDays": 2
     },
     "perfect_form": {
-      "name": "Perfect Form",
+      "name": "Complete Formation",
       "rarity": "silver",
       "character": "gosi",
       "threshold": 4,
@@ -539,7 +553,7 @@
       "forwardWeeksRequired": 3
     },
     "bounce_back": {
-      "name": "Bounce Back",
+      "name": "Building Charge",
       "rarity": "silver",
       "character": "zyn",
       "threshold": 28,
@@ -572,7 +586,7 @@
       "forwardWeeksRequired": 3
     },
     "second_wind": {
-      "name": "Second Wind",
+      "name": "Rising Current",
       "rarity": "gold",
       "character": "zyn",
       "threshold": 72,
@@ -605,7 +619,7 @@
       "forwardWeeksRequired": 3
     },
     "phoenix": {
-      "name": "Phoenix",
+      "name": "Storm Unbound",
       "rarity": "legendary",
       "character": "zyn",
       "threshold": 176,
@@ -637,6 +651,78 @@
       "blockWeeks": 4,
       "forwardWeeksRequired": 3
     },
+    "baseline": {
+      "name": "Baseline",
+      "rarity": "bronze",
+      "character": "orin",
+      "passage": 1
+    },
+    "first_bearing": {
+      "name": "First Bearing",
+      "rarity": "bronze",
+      "character": "orin",
+      "passage": 1
+    },
+    "first_watch": {
+      "name": "First Landfall",
+      "rarity": "bronze",
+      "character": "orin",
+      "passage": 1
+    },
+    "trim_the_sails": {
+      "name": "Trim the Sails",
+      "rarity": "silver",
+      "character": "orin",
+      "passage": 2
+    },
+    "steady_hand": {
+      "name": "Steady Hand",
+      "rarity": "silver",
+      "character": "orin",
+      "passage": 2
+    },
+    "set_the_course": {
+      "name": "Passage Proven",
+      "rarity": "silver",
+      "character": "orin",
+      "passage": 2
+    },
+    "cross_bearing": {
+      "name": "Cross-Bearing",
+      "rarity": "gold",
+      "character": "orin",
+      "passage": 4
+    },
+    "true_north": {
+      "name": "True North",
+      "rarity": "gold",
+      "character": "orin",
+      "passage": 4
+    },
+    "held_course": {
+      "name": "Held Course",
+      "rarity": "gold",
+      "character": "orin",
+      "passage": 4
+    },
+    "master_of_seasons": {
+      "name": "Master of Seasons",
+      "rarity": "legendary",
+      "character": "orin",
+      "passage": 8
+    },
+    "polaris": {
+      "name": "Polaris",
+      "rarity": "legendary",
+      "character": "orin",
+      "passage": 8
+    },
+    "great_circle": {
+      "name": "The Great Circle",
+      "rarity": "legendary",
+      "character": "orin",
+      "passage": 8
+    },
     "raised_bar": {
       "name": "Raise the Bar",
       "rarity": "gold",
@@ -647,29 +733,6 @@
       "hitWeeks": 8,
       "windowWeeks": 10
     },
-    "true_north": {
-      "name": "True North",
-      "rarity": "gold",
-      "character": "orin",
-      "windowWeeks": 24,
-      "weeksRequired": 20,
-      "shieldWeeks": 2,
-      "referenceDays": 90,
-      "holdPercent": 90
-    },
-    "held_course": {
-      "name": "Held Course",
-      "rarity": "gold",
-      "character": "orin",
-      "baselineActiveWeeks": 8,
-      "chapterWeeks": 24,
-      "keelWeeks": 16,
-      "maxConsecutiveMisses": 1,
-      "cutFloorPercent": 80,
-      "maintainFloorPercent": 80,
-      "maintainCeilingPercent": 120,
-      "bulkFloorPercent": 100
-    },
     "clockspire_engine": {
       "name": "The Clockspire Engine",
       "rarity": "legendary",
@@ -678,21 +741,6 @@
       "weeksPerBlock": 4,
       "activeWeeksPerBlock": 3,
       "rhythmBlocks": 15
-    },
-    "polaris": {
-      "name": "Polaris",
-      "rarity": "legendary",
-      "character": "orin",
-      "baselineActiveWeeks": 12,
-      "windowWeeks": 44,
-      "weeksRequired": 40,
-      "shieldWeeks": 4,
-      "referenceDays": 90,
-      "quarterWeeks": 13,
-      "strengthHoldPercent": 90,
-      "workingHoldPercent": 90,
-      "doseFloorPercent": 80,
-      "doseCeilingPercent": 120
     },
     "range_warden": {
       "name": "Range Warden",
@@ -735,7 +783,7 @@
       "status": "NEXT — GOAL FARM",
       "eta": "mo 6-10",
       "problem": "Live code counts any 10 completed goals, including quickly repeated frequency goals, instead of sustained called-shot craft.",
-      "proposedFix": "Count 7 qualifying called shots across at least 4 exercises, with no more than 2 counted in one calendar month."
+      "proposedFix": "Count 10 qualifying called shots across at least 4 exercises. Every valid call counts; use the larger threshold instead of a monthly cap."
     },
     "called_shot": {
       "name": "Called Shot",

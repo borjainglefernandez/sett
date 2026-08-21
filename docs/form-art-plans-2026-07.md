@@ -66,7 +66,7 @@ High-resolution pixel art on a coarse 128-256 pixel grid upscaled with crisp nea
 ```
 - **Asset** — key `CharacterVegoForm2`: add to a new PATRON_PROMPTS dict in gen_exercise_art.py, run `python3 Tools/gen_exercise_art.py only CharacterVegoForm2`, extend prep_art_assets.py `asset_name()` to pass `Character*` keys through unprefixed, then `ART_SRC=Tools/exercise-art python3 Tools/prep_art_assets.py`.
 
-## Form III — "WHITEFLAME" (unlocked by Scanner-Breaker, Rival Slayer or Power-to-Weight, gold)
+## Form III — "WHITEFLAME" (unlocked by Scanner-Breaker, Rival Slayer or Tip the Scales, gold)
 - **Concept** — Dramatic transformation by compression: the fire stops raging and starts pressurizing — shorter, denser, blue-white at the core. His shoulders bear pauldrons of cooled ember: cracked black volcanic stone split by molten-gold fissures (the Form_base ember, worn as armor). Menace becomes gravity.
 - **Pose + framing** — Same crossed-arm frontal bust; the silhouette widens at the shoulders from the pauldrons.
 - **Costume + material shift** — Gold tier: harness plus matte cracked-ember stone pauldrons veined with molten gold #FFD34D; the crown-line hardens into a floating gold circlet.
@@ -119,7 +119,7 @@ High-resolution pixel art drawn on a ~200px grid and upscaled to 512x512 with ne
 ```
 - **Asset** — `CharacterBarokForm2`: add key to gen_exercise_art.py, `python3 Tools/gen_exercise_art.py only CharacterBarokForm2`, then `ART_SRC=Tools/exercise-art python3 Tools/prep_art_assets.py` (extend asset_name() so `Character*` keys keep their name instead of gaining ExArt_).
 
-## Form III — "Shoulders become cliff-faces; a summit halo" (unlocked by In the Zone, gold)
+## Form III — "Shoulders become cliff-faces; a summit halo" (unlocked by Quarry in Balance, gold)
 - **Concept** — Dramatic transformation: the shoulders erupt into sheer vertical cliff-faces that bleed past both frame edges, and a stepped cyan halo ring hangs behind the head like a summit crown. The sternum cracks open into a molten caldera — the chest focal grows, per the Vexeth ladder.
 - **Pose + framing** — Frontal and symmetric; head now reads small against the widened massif. Figure bleeds off left/right edges, still cropped mid-abs.
 - **Costume + material shift** — Gold tier: the lava itself is his molten gold — the caldera and crack network burn brighter and wider; rock stays black, never gilded.
@@ -370,7 +370,7 @@ Its anchors define the ladder: mask + eye slit, cyan-edged hair spikes, scarf, g
 Bronze/iron reads in the raw dark armor with plain silver-gray trim — contained menace, Vexeth-Form-1 tier.
 **Asset** — existing `CharacterZyn` imageset, untouched.
 
-## Form II — "Power leaks — hair lifts at the tips" (unlocked by Bounce Back, silver)
+## Form II — "Power leaks — hair lifts at the tips" (unlocked by Building Charge, silver)
 - **Concept** — Focused power-up: the same coiled kid, but the power is escaping at the seams. Hair tips lift and ignite cyan-white; short arcs snap off the spike ends and armor edges. Still grounded, still humanoid — Vexeth-Form-1→2 restraint.
 - **Pose + framing** — Same slight 3/4 turn, head now lifting toward the viewer, fists clenched low; centered bust, ~85% fill, bottom-cropped.
 - **Costume + material shift** — Silver tier: armor trim brightens to restrained brushed-steel internal relief; gem settings gain thin steel bezels. No gold beyond the one slash.
@@ -383,7 +383,7 @@ High-resolution pixel art, 128-256px grid upscaled nearest-neighbor to 512x512, 
 
 - **Asset** — key `CharacterZynForm2`; add the key to the portrait prompt dict in gen_exercise_art.py, then generate via `python3 Tools/gen_exercise_art.py only CharacterZynForm2`; import: extend `asset_name()` in prep_art_assets.py to pass `Character*` through un-prefixed, then `ART_SRC=Tools/exercise-art python3 Tools/prep_art_assets.py`.
 
-## Form III — "Steady arcs of quiet lightning" (unlocked by Second Wind, gold)
+## Form III — "Steady arcs of quiet lightning" (unlocked by Rising Current, gold)
 - **Concept** — Dramatic transformation: the power has stabilized. Hair stands fully risen; calm, continuous cyan lightning arcs bridge spike-to-spike and shoulder-to-shoulder. He goes frontal and symmetric for the first time — quiet certainty, not rage.
 - **Pose + framing** — Fully frontal, symmetric, arms at sides slightly flexed; scarf ribbons float weightless upward on both sides; bust ~90% fill, bottom-cropped.
 - **Costume + material shift** — Gold tier: the slash motif matures into a single molten-gold crescent etched across the torso armor along the existing lower-left-to-upper-right diagonal; gem bezels stay steel — gold appears nowhere else, and gold never enters the aura.
@@ -396,7 +396,7 @@ High-resolution pixel art, 128-256px grid upscaled nearest-neighbor to 512x512, 
 
 - **Asset** — key `CharacterZynForm3`; add the key to the portrait prompt dict in gen_exercise_art.py, then generate via `python3 Tools/gen_exercise_art.py only CharacterZynForm3`; same import run as Form 2 (Character* pass-through), verify `CharacterZynForm3.imageset` lands in Assets.xcassets.
 
-## Final Form — "UNLEASHED — the small frame, the immense aura, the hidden power revealed" (unlocked by Phoenix, legendary)
+## Final Form — "UNLEASHED — the small frame, the immense aura, the hidden power revealed" (unlocked by Storm Unbound, legendary)
 - **Concept** — Mythic apex by inversion: the figure gets SMALLER in frame while the aura becomes an event — a colossal phoenix of wind and lightning whose wings are the old vortex torn open. Silhouette-level change carried entirely by the aura, Vexeth-Form-3 style; the kid at the center is calm, arms loose.
 - **Pose + framing** — Frontal symmetric waist-up figure occupying only ~40% of canvas width, centered; the phoenix aura fills the frame edge-to-edge and bleeds past it; still bottom-cropped, no feet.
 - **Costume + material shift** — Legendary/prismatic: contained prismatic near-white edge accent on the aura-wing rims only; armor unchanged; gold motif reborn as a thin rising trail of gold #FFD34D ember-sparks (the Ashreturn), never orange or red, climbing the old slash diagonal.
@@ -435,7 +435,7 @@ High-resolution pixel art drawn on a coarse 128-256px grid, upscaled with crisp 
 ```
 - **Asset** — key `CharacterOrin` → add the key to the character-portrait prompt dict in `Tools/gen_exercise_art.py`, run `python3 Tools/gen_exercise_art.py only CharacterOrin`, then run `ART_SRC=Tools/exercise-art python3 Tools/prep_art_assets.py` (extend `asset_name()` so `Character*` keys keep their name instead of landing as `ExArt_CharacterOrin`).
 
-## Form II — "The needle stops wavering; the cloak stills" (unlocked by Set the Course, silver/steel)
+## Form II — "The needle stops wavering; the cloak stills" (unlocked by Passage Proven, silver/steel)
 - **Concept** — The focused power-up expressed as *subtraction of motion*: the frayed hem falls dead still, folds hang vertical, and the needle locks. Escalation is certainty, not size.
 - **Pose + framing** — Identical stance, ~85% of canvas; compass lid now open, dial visible.
 - **Costume + material shift** — Steel tier: restrained brushed-steel clasps and thin silver relief along the cloak edges.
