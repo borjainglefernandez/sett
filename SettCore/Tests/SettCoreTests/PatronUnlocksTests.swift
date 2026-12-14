@@ -10,8 +10,10 @@ struct PatronUnlocksTests {
     /// silently locking a patron forever.
     private static let canonicalKeys: [String] = [
         // vego — PRs, relative strength and rival milestones
-        "new_ceiling", "limit_break", "triple_threat", "scanner_breaker", "power_to_weight",
-        "rival_slayer", "singularity_witness",
+        "new_ceiling", "clean_break", "ember_vigil",
+        "triple_threat", "forge_ladder", "limit_break",
+        "scanner_breaker", "rival_slayer", "power_to_weight",
+        "singularity_witness", "six_crowns", "ember_dynasty",
         // barok — productive capacity, balance and solid weeks
         "heavy_day", "twice_struck", "standing_stone",
         "peak_week", "new_seam", "bedrock",
@@ -23,8 +25,10 @@ struct PatronUnlocksTests {
         "chamber_resident", "undimmed", "unbroken_cadence",
         "kept_year", "clockspire_engine", "unbroken_year",
         // torren — goals
-        "goal_getter", "marksman", "bullseye", "serial_achiever", "called_shot",
-        "raised_bar", "range_warden",
+        "goal_getter", "take_aim", "standing_orders",
+        "marksman", "bullseye", "under_the_call",
+        "spread_shot", "raised_bar", "serial_achiever",
+        "called_shot", "deadeye", "range_warden",
         // luma — recovery
         "surge_rider", "lossless", "duty_cycle",
         "even_trace", "deload_discipline", "steady_state",
@@ -99,16 +103,52 @@ struct PatronUnlocksTests {
             #expect(PatronUnlocks.patron(forBadgeKey: def.key) != nil,
                     "config badge \(def.key) has no patron domain")
         }
-        #expect(config.badges.count == 86)
+        #expect(config.badges.count == 96)
         #expect(Set(config.badges.map(\.key)) == Set(Self.canonicalKeys))
         #expect(Dictionary(grouping: config.badges, by: \.rarity).mapValues(\.count)
-                == [.bronze: 20, .silver: 22, .gold: 23, .legendary: 21])
+                == [.bronze: 24, .silver: 24, .gold: 24, .legendary: 24])
         let bronzeByPatron = Dictionary(grouping: config.badges.filter { $0.rarity == .bronze },
                                         by: \.character).mapValues(\.count)
         #expect(bronzeByPatron == [
-            .vego: 1, .barok: 3, .nyra: 3, .torren: 1,
+            .vego: 3, .barok: 3, .nyra: 3, .torren: 3,
             .luma: 3, .gosi: 3, .zyn: 3, .orin: 3,
         ])
+    }
+
+    @Test("Every patron has one Form, Scouter, and realm badge in every band")
+    func rewardGridIsComplete() throws {
+        let config = try ProgressionConfig.load()
+        let live = Set(config.badges.map(\.key))
+        var seen: Set<String> = []
+        for patron in CharacterKey.allCases {
+            for rarity in BadgeRarity.allCases {
+                for track in PatronUnlocks.RewardTrack.allCases {
+                    let key = PatronUnlocks.badgeKey(for: patron, rarity: rarity, track: track)
+                    #expect(key != nil, "missing \(patron) \(rarity) \(track) reward")
+                    if let key {
+                        #expect(live.contains(key))
+                        #expect(PatronUnlocks.patron(forBadgeKey: key) == patron)
+                        #expect(PatronUnlocks.rewardRarity(forBadgeKey: key) == rarity)
+                        #expect(PatronUnlocks.rewardTrack(forBadgeKey: key) == track)
+                        #expect(seen.insert(key).inserted, "reward badge \(key) appears twice")
+                    }
+                }
+            }
+        }
+        #expect(seen.count == 96)
+    }
+
+    @Test("Scouter chassis and material advance only on Scouter badges")
+    func scouterLadderUsesExactBadges() {
+        #expect(PatronUnlocks.scouterCharacter(for: .torren, badgeKeys: [String]()) == .vego)
+        #expect(PatronUnlocks.scouterRarity(for: .torren, badgeKeys: [String]()) == nil)
+        #expect(PatronUnlocks.scouterCharacter(for: .torren, badgeKeys: ["take_aim"]) == .torren)
+        #expect(PatronUnlocks.scouterRarity(for: .torren, badgeKeys: ["take_aim"]) == .bronze)
+        #expect(PatronUnlocks.scouterRarity(for: .torren,
+                                                    badgeKeys: ["take_aim", "bullseye",
+                                                                "raised_bar", "deadeye"])
+                == .legendary)
+        #expect(PatronUnlocks.scouterRarity(for: .vego, badgeKeys: [String]()) == .bronze)
     }
 
     @Test("Nyra's form ladder ends at The Kept Year, not her realm badge")

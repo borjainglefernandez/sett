@@ -20,7 +20,7 @@
 
 Reference lifter: 4 days/week from day 1 · one missed week per 12 · zero in-app history.
 
-**⚠ NEEDS ATTENTION:** the shipped evaluator and catalog promise do not yet match, or a proposed contract still needs approval. These rows remain visible in Badge Lab and the phone roadmap until resolved.
+**Implementation status (2026-08-20):** all 96 contracts below have shipped evaluators, exact in-app progress, commissioned badge art, and a defined Form, Scouter, or realm reward. Badge Lab has no unresolved contract flags.
 
 | wk | badge | patron | tier | how you earn it | → UNLOCKS | what it looks like |
 |---|---|---|---|---|---|---|
@@ -52,7 +52,7 @@ Reference lifter: 4 days/week from day 1 · one missed week per 12 · zero in-ap
 | 9 | **Steady Flame** | Nyra Voss | silver | Bank 8 Active Weeks. Missed weeks add nothing and never erase a banked week. | **FORM II — “Seams Lit”** | Panel seams light cyan along her frame; the eyes steady |
 | 11 | **Every Angle** | Gosi | silver | Earn 120 Arsenal Marks. | **FORM II — “A Broader Grin”** | Broader, heavier, more armoured — settled in |
 | 11 | **Building Charge** | Zyn | silver | Bank 28 Forward Sessions. | **FORM II — “Power Leaks”** | His hair lifts at the tips; the air starts to move |
-| 12 ⚠ | **Marksman** | Torren Vex | silver | Hit a called target at least 3% above your best, after holding the call for 14 days and training that lift on 3 separate days. | **FORM II — “The Scar Glows”** | The scar lights faintly; the stance squares up |
+| 12 | **Marksman** | Torren Vex | silver | Hit a called target at least 3% above your best, after holding the call for 14 days and training that lift on 3 separate days. | **FORM II — “The Scar Glows”** | The scar lights faintly; the stance squares up |
 | 16 | **Deload Discipline** | Luma Q. | silver | Complete 2 Recovery Cycles. | **SCOUTER — steel frame** | brushed-steel accents worked into the frame · rounded readout lens, segmented cells |
 | 13 | **Triple Threat** | Vego | silver | Set personal records in 3 different muscle areas within one week, each beating a record that had stood for at least 4 weeks. | **FORM II — “Ember Crown”** | The flame gains a gold crown-line; the posture turns regal |
 | 13 | **Peak Week** | Barok | silver | After 6 logged weeks, average 5% more productive work per set than the previous 4 active weeks on established exercises, while completing at least 80% of the usual sets. | **FORM II — “Molten Veins”** | Cracks split the granite; something molten shows through |
@@ -72,7 +72,7 @@ Reference lifter: 4 days/week from day 1 · one missed week per 12 · zero in-ap
 | 21 | **Bedrock** | Barok | silver | Bank 16 Solid Weeks. They need not be consecutive, and a missed week never removes a banked week. | **the Atlas Quarry · STIRRED** | a titanic granite quarry, systems light; motion begins |
 | 21 | **The Long Vigil** | Nyra Voss | silver | Complete 17 Active Weeks inside any 20-week window. | **the Clockspire · STIRRED** | a clockwork tower in night mist, systems light; motion begins |
 | 21 | **Under the Call** | Torren Vex | silver | Log 16 near-max days (90%+ of your best on that lift) while a target is called on it, within any 18-week stretch. | **the Rangefinder Plateau · STIRRED** | a high granite mesa of survey pylons, systems light; motion begins |
-| 23 ⚠ | **Scanner-Breaker** | Vego | gold | Reach a Power Level of 11,500 — about six months of consistent training and steady strength gain for an intermediate lifter. | **FORM III — “Whiteflame”** | Fire compresses to blue-white; pauldrons of cooled ember |
+| 23 | **Scanner-Breaker** | Vego | gold | Reach a Power Level of 11,500 — about six months of consistent training and steady strength gain for an intermediate lifter. | **FORM III — “Whiteflame”** | Fire compresses to blue-white; pauldrons of cooled ember |
 | 27 | **Cross-Bearing** | Orin | gold | After 3 completed Passages, freeze Passage 4's departure with 2 qualifying workouts under one phase. | **FORM III — “The Compass Rose”** | A compass rose etches into the air behind him |
 | 24 | **Verified Hypothesis** | Luma Q. | gold | Complete 44 Rested Workouts. | **FORM III — “Data-Mantle”** | Her lab coat becomes a mantle of live data |
 | 33 | **Recovery Protocol** | Luma Q. | gold | Bank 30 Recovery Weeks. | **the Stillwater · SOVEREIGN** | a mirror-calm night lake ringed by labs, full glory — the flagship look |
@@ -95,7 +95,7 @@ Reference lifter: 4 days/week from day 1 · one missed week per 12 · zero in-ap
 | 36 | **The Ascent** | Barok | gold | Bank 30 Solid Weeks. One week can add only one credit, so doing extra work never speeds the counter. | **the Atlas Quarry · SOVEREIGN** | a titanic granite quarry, full glory — the flagship look |
 | 37 | **Tip the Scales** | Vego | gold | After 8 logged weeks and 2 recent training days in every enabled strength region, freeze global Strength Score and raise it 10%; bodyweight is irrelevant. | **the Ember Throne · SOVEREIGN** | a throne-hall inside a dead volcano, full glory — the flagship look |
 | 35 | **Held Course** | Orin | gold | Complete Passage 4 at Landfall: Bulk 101%, Maintain 99%, or Cut 95% of departure Strength Trend. | **the Meridian · SOVEREIGN** | a star-chart observatory plain, full glory — the flagship look |
-| 38 ⚠ | **Serial Achiever** | Torren Vex | gold | Land 10 qualifying called shots across at least 4 different lifts. Every valid call counts; there is no monthly cap. | **the Rangefinder Plateau · SOVEREIGN** | a high granite mesa of survey pylons, full glory — the flagship look |
+| 38 | **Serial Achiever** | Torren Vex | gold | Land 10 qualifying called shots across at least 4 different lifts. Every valid call counts; there is no monthly cap. | **the Rangefinder Plateau · SOVEREIGN** | a high granite mesa of survey pylons, full glory — the flagship look |
 | 57 | **The Kept Year** | Nyra Voss | legendary | Bank 52 Active Weeks. | **FORM FINAL — “Prime”** | The full lattice lit, ghosted afterimages trailing behind |
 | 53 | **Equilibrium** | Luma Q. | legendary | Complete 96 Rested Workouts. | **FORM FINAL — “Unified Theory”** | Pure luminous notation — equations drifting like snow |
 | 54 | **Bottomless** | Gosi | legendary | Earn 600 Arsenal Marks. | **FORM FINAL — “The Boundless”** | Titanic, haloed by an endless well |
@@ -103,7 +103,7 @@ Reference lifter: 4 days/week from day 1 · one missed week per 12 · zero in-ap
 | 58 | **Storm Unbound** | Zyn | legendary | Bank 176 Forward Sessions. | **FORM FINAL — “Unleashed”** | The small frame, the immense aura, finally out |
 | 60 | **Master of Seasons** | Orin | legendary | After 7 completed Passages, freeze Passage 8's departure with 2 qualifying workouts under one phase. | **FORM FINAL — “True North”** | The still point — a navigator's star-chart behind him |
 | 60 | **Singularity Witnessed** | Vego | legendary | Beat Vexeth's final form twice — let him be reborn after the first defeat and climb all three of his forms again before beating him. | **FORM FINAL — “Sovereign Flame”** | White-core fire, full regalia, a calm face — power at rest |
-| 60 ⚠ | **Called Shot** | Torren Vex | legendary | Land 6 called shots at least 5% above best, in 5 enabled strength regions — or all if fewer — each held 21 days and chased on 6 days. | **FORM FINAL — “True Sight”** | The calm marksman, wreathed in flat target-rings |
+| 60 | **Called Shot** | Torren Vex | legendary | Land 6 called shots at least 5% above best, in 5 enabled strength regions — or all if fewer — each held 21 days and chased on 6 days. | **FORM FINAL — “True Sight”** | The calm marksman, wreathed in flat target-rings |
 | 64 | **Polaris** | Orin | legendary | Reach 4 Active Weeks in Passage 8. | **SCOUTER — prismatic frame** | prismatic edge — the frame refracts light · compass-round lens, cardinal tick marks |
 | 94 | **Range Warden** | Torren Vex | legendary | Pass 18 of 24 active months under called targets, land calls in every enabled strength region, and land 3 within 5% of the call. | **the Rangefinder Plateau · ASCENDED** | a high granite mesa of survey pylons, transfigured; physics bend |
 | 68 | **Atlas Month** | Barok | legendary | At 48 logged weeks, freeze the best first-year 28-day productivity record. Beat it by 5% in a later full 28-day window on established exercises while completing at least 80% as many sets. | **FORM FINAL — “The Peak”** | A living mountain wearing a snowcap of light |

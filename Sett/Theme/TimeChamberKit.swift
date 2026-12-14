@@ -147,64 +147,113 @@ enum AuraTier: Equatable {
 
 // MARK: - Chamber backgrounds (pick your training realm)
 
-/// The selectable session backdrops — each a generated realm with its own vibe.
-/// Stored on `UserSettingsStore.chamberBackground` by `rawValue`.
-enum ChamberBackground: String, CaseIterable, Identifiable {
-    // Existing raw values are persisted on settings, routines, and workouts. Keep
-    // them stable and append new realms so old stores continue to resolve exactly
-    // as before without a data migration.
-    case nebula, white, volcanic, storm, aurora, sanctuary
-    case abyss, frostforge, verdant, barrens, obsidian
-
+/// Canonical keys survive in settings, routines and workout history. A patron
+/// state is individually equippable, even if a later state was earned first.
+struct ChamberBackground: Hashable, Identifiable, Sendable, CaseIterable, RawRepresentable {
+    let rawValue: String
+    let title: String
+    let assetName: String
+    let thumbnailAssetName: String?
+    let requirement: String?
+    let patron: CharacterKey?
+    let rarity: BadgeRarity?
     var id: String { rawValue }
 
-    var assetName: String {
-        switch self {
-        case .nebula: "TimeChamberHero"
-        case .white: "ChamberWhite"
-        case .volcanic: "ChamberVolcanic"
-        case .storm: "ChamberStorm"
-        case .aurora: "ChamberAurora"
-        case .sanctuary: "ChamberSanctuary"
-        case .abyss: "Realm_abyss"
-        case .frostforge: "Realm_frostforge"
-        case .verdant: "Realm_verdant"
-        case .barrens: "Realm_barrens"
-        case .obsidian: "Realm_obsidian"
+    private init(_ key: String, _ name: String, asset: String? = nil,
+                 requirement: String? = nil, patron: CharacterKey? = nil, rarity: BadgeRarity? = nil) {
+        rawValue = key
+        title = name
+        assetName = asset ?? "Realm_\(key)"
+        thumbnailAssetName = RealmUnlocks.free.contains(key) || RealmUnlocks.journey.contains(key)
+            ? "RealmThumb_\(key)" : nil
+        self.requirement = requirement
+        self.patron = patron
+        self.rarity = rarity
+    }
+
+    static let nebula = Self("nebula", "Nebula Void", asset: "TimeChamberHero")
+    static let white = Self("white", "White Void", asset: "ChamberWhite")
+    static let volcanic = Self("volcanic", "Volcanic Forge", asset: "ChamberVolcanic")
+    static let storm = Self("storm", "Storm Realm", asset: "ChamberStorm")
+    static let aurora = Self("aurora", "Aurora Tundra", asset: "ChamberAurora")
+    static let verdant = Self("verdant", "Verdant Ruin", requirement: "Meet your weekly streak target once.")
+    static let frostforge = Self("frostforge", "Frostforge", requirement: "Reach 2,000 PL.")
+    static let barrens = Self("barrens", "Dust Barrens", requirement: "Finish 10 workouts.")
+    static let abyss = Self("abyss", "The Abyss", requirement: "Reach 5,000 PL.")
+    static let sanctuary = Self("sanctuary", "Golden Sanctuary", asset: "ChamberSanctuary",
+                                requirement: "Reach 9,000 PL.")
+    static let obsidian = Self("obsidian", "Obsidian Sanctum", requirement: "Defeat Vexeth once.")
+
+    static let starters: [Self] = [.nebula, .white, .volcanic, .storm, .aurora]
+    static let journey: [Self] = [.verdant, .frostforge, .barrens, .abyss, .sanctuary, .obsidian]
+    static let special: [Self] = [
+        Self("shattered_chamber", "Shattered Chamber", requirement: "Earn Storm Unbound with Zyn."),
+        Self("crimson_court", "Crimson Court", requirement: "Defeat Vexeth twice."),
+        Self("high_orbit", "High Orbit", requirement: "Reach 15,000 PL."),
+        Self("year_one", "Year One", requirement: "Reach 365 days since your first scan.")
+    ]
+
+    static func realmName(for patron: CharacterKey) -> String {
+        switch patron {
+        case .vego: "Ember Throne"
+        case .barok: "Atlas Quarry"
+        case .nyra: "Clockspire"
+        case .torren: "Rangefinder Plateau"
+        case .luma: "Stillwater"
+        case .gosi: "Arsenal Vault"
+        case .zyn: "Ashreturn"
+        case .orin: "Meridian"
         }
     }
 
-    /// Small picker-specific renderings. The full realm illustrations remain in the
-    /// bundle for session backgrounds, while these prevent an 11-item strip from
-    /// decoding tens of megapixels merely to draw 54–120 point previews.
-    var thumbnailAssetName: String { "RealmThumb_\(rawValue)" }
-
-    var title: String {
-        switch self {
-        case .nebula: "Nebula Void"
-        case .white: "White Void"
-        case .volcanic: "Volcanic Forge"
-        case .storm: "Storm Realm"
-        case .aurora: "Aurora Tundra"
-        case .sanctuary: "Golden Sanctuary"
-        case .abyss: "The Abyss"
-        case .frostforge: "Frostforge"
-        case .verdant: "Verdant Ruin"
-        case .barrens: "Dust Barrens"
-        case .obsidian: "Obsidian Sanctum"
+    static let domains: [Self] = CharacterKey.allCases.flatMap { patron in
+        BadgeRarity.allCases.map { rarity in
+            let key = RealmUnlocks.domainKey(for: patron, rarity: rarity)
+            let state = key.split(separator: "_").last.map { $0.capitalized } ?? ""
+            return Self(key, "\(realmName(for: patron)) · \(state)", patron: patron, rarity: rarity)
         }
     }
+    static let allCases = starters + journey + special + domains
+    private static let byKey = Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0) })
 
-    static func resolve(_ raw: String) -> ChamberBackground {
-        ChamberBackground(rawValue: raw) ?? .nebula
+    init?(rawValue: String) {
+        guard let realm = Self.byKey[rawValue] else { return nil }
+        self = realm
     }
 
-    /// Defensive catalog check used by pickers so a missing future realm can never
-    /// render as an empty thumbnail.
+    static func resolve(_ raw: String) -> Self {
+        Self(rawValue: raw) ?? .nebula
+    }
+
+    /// Limit eligibility before looking up images. The picker should never
+    /// load all the locked full-screen illustrations on a new installation.
     var hasArt: Bool { UIImage(named: assetName) != nil }
 
-    /// Realms the user can actually pick right now — every case whose art exists.
-    static let available: [ChamberBackground] = allCases.filter(\.hasArt)
+    static func available(unlocked: Set<String>) -> [Self] {
+        allCases.filter { unlocked.contains($0.rawValue) && $0.hasArt }
+    }
+
+    var shortTitle: String {
+        if let patron, let rarity {
+            let number = switch rarity {
+            case .bronze: "I"
+            case .silver: "II"
+            case .gold: "III"
+            case .legendary: "IV"
+            }
+            return "\(patron.rawValue.capitalized) \(number)"
+        }
+        return title
+    }
+
+    func unlockHint(config: ProgressionConfig?) -> String {
+        if let patron, let rarity,
+           let key = PatronUnlocks.badgeKey(for: patron, rarity: rarity, track: .realm),
+           let badge = config?.badge(key) {
+            return "Earn \(badge.name)."
+        }
+        return requirement ?? "Available from the start."
+    }
 }
 
 // MARK: - Cosmic palette (session only)
@@ -474,12 +523,12 @@ struct SeededGen {
 struct ScouterSkin: Equatable, Sendable {
     enum Chassis: String, CaseIterable, Sendable {
         case flameCrown, endlessOrbit, loadSlab, androidShield
-        case precisionOptic, labCapsule, momentumSweep
+        case precisionOptic, labCapsule, momentumSweep, compassDial
     }
 
     enum Rail: String, CaseIterable, Sendable {
         case heatSteps, orbitPips, loadPlates, twinCalibration
-        case precisionRuler, circuitNodes, momentumSlashes
+        case precisionRuler, circuitNodes, momentumSlashes, cardinalTicks
     }
 
     let character: CharacterKey
@@ -518,9 +567,9 @@ struct ScouterSkin: Equatable, Sendable {
                                  rail: .momentumSlashes, frameWeight: 0.9,
                                  fullSegmentCount: 16, compactSegmentCount: 10,
                                  scanAngle: 7)
-    static let orin = ScouterSkin(character: .orin, chassis: .precisionOptic,
-                                  rail: .circuitNodes, frameWeight: 0.85,
-                                  fullSegmentCount: 17, compactSegmentCount: 9,
+    static let orin = ScouterSkin(character: .orin, chassis: .compassDial,
+                                  rail: .cardinalTicks, frameWeight: 1.0,
+                                  fullSegmentCount: 16, compactSegmentCount: 8,
                                   scanAngle: 0)
 
     static func skin(for character: CharacterKey) -> ScouterSkin {
@@ -539,7 +588,7 @@ struct ScouterSkin: Equatable, Sendable {
     /// Production artwork is deliberately explicit rather than assembled from the
     /// enum's raw value. A renamed character can never silently point at a missing
     /// scanner frame in the workout screen.
-    var chassisAssetName: String {
+    var chassisAssetName: String? {
         switch character {
         case .vego: "ScannerChassisVego"
         case .gosi: "ScannerChassisGosi"
@@ -548,10 +597,9 @@ struct ScouterSkin: Equatable, Sendable {
         case .torren: "ScannerChassisTorren"
         case .luma: "ScannerChassisLuma"
         case .zyn: "ScannerChassisZyn"
-        // Orin's neutral-metal production chassis is a staged appendix asset.
-        // Reuse the complete precision plate so his portrait is never paired
-        // with a missing scanner while that cosmetic asset is pending.
-        case .orin: "ScannerChassisTorren"
+        // Orin's compass chassis is native SwiftUI geometry below; it is the only
+        // scanner that does not need a raster plate.
+        case .orin: nil
         }
     }
 }
@@ -695,8 +743,9 @@ struct ScannerTelemetry: Equatable, Sendable {
     }
 }
 
-/// Eight patron identities share seven proven chassis silhouettes. They are intentionally wider than their concept-art
-/// extremes because the workout content envelope is sacred and identical for everyone.
+/// Eight patron identities use eight chassis silhouettes. They are intentionally
+/// wider than their concept-art extremes because the workout content envelope is
+/// sacred and identical for everyone.
 struct ScouterLensShape: Shape {
     var skin: ScouterSkin = .vego
 
@@ -771,6 +820,21 @@ struct ScouterLensShape: Shape {
                 point(0.95, 0.57), point(0.99, 0.76), point(0.72, 0.92),
                 point(0.13, 0.86),
             ])
+        case .compassDial:
+            path.move(to: point(0.015, 0.50))
+            path.addCurve(to: point(0.20, 0.08),
+                          control1: point(0.03, 0.24), control2: point(0.09, 0.09))
+            path.addCurve(to: point(0.80, 0.08),
+                          control1: point(0.36, 0.015), control2: point(0.64, 0.015))
+            path.addCurve(to: point(0.985, 0.50),
+                          control1: point(0.91, 0.09), control2: point(0.97, 0.24))
+            path.addCurve(to: point(0.80, 0.92),
+                          control1: point(0.97, 0.76), control2: point(0.91, 0.91))
+            path.addCurve(to: point(0.20, 0.92),
+                          control1: point(0.64, 0.985), control2: point(0.36, 0.985))
+            path.addCurve(to: point(0.015, 0.50),
+                          control1: point(0.09, 0.91), control2: point(0.03, 0.76))
+            path.closeSubpath()
         }
         return path
     }
@@ -824,18 +888,48 @@ struct ScannerPerimeterMask: Shape {
 struct ScannerChassisArtwork: View {
     let skin: ScouterSkin
     let accentColor: Color
+    var material: FrameMaterial = .iron
 
     var body: some View {
         GeometryReader { geo in
-            Image(skin.chassisAssetName)
-                .renderingMode(.original)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: geo.size.width, height: geo.size.height)
-                .brightness(-0.08)
-                .contrast(1.06)
-                .shadow(color: TimeChamber.void.opacity(0.9), radius: 2, y: 1)
-                .shadow(color: accentColor.opacity(0.14), radius: 5)
+            ZStack {
+                if let assetName = skin.chassisAssetName {
+                    Image(assetName)
+                        .renderingMode(.original)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .brightness(-0.08)
+                        .contrast(1.06)
+                    if material.scannerWashOpacity > 0 {
+                        Rectangle()
+                            .fill(material.scannerFinish)
+                            .opacity(material.scannerWashOpacity)
+                            .mask {
+                                Image(assetName)
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: geo.size.width, height: geo.size.height)
+                            }
+                            .blendMode(.screen)
+                    }
+                }
+
+                // The finish is a real unlock layer, independent of the live HUD
+                // color. Iron, steel, gold, and prismatic therefore read even when
+                // the current set changes the glass from green to amber to red.
+                ScouterLensShape(skin: skin)
+                    .stroke(material.scannerFinish,
+                            style: StrokeStyle(lineWidth: max(1.2, skin.frameWeight * 2.4),
+                                               lineCap: .square, lineJoin: .miter))
+                ScannerChassisDetailShape(skin: skin)
+                    .stroke(material.scannerFinish,
+                            style: StrokeStyle(lineWidth: max(0.8, skin.frameWeight * 1.1),
+                                               lineCap: .square, lineJoin: .miter))
+            }
+            .shadow(color: TimeChamber.void.opacity(0.9), radius: 2, y: 1)
+            .shadow(color: material.scannerGlow.opacity(0.24), radius: 5)
+            .shadow(color: accentColor.opacity(0.10), radius: 4)
         }
         .mask(ScannerPerimeterMask(layout: .full))
         .allowsHitTesting(false)
@@ -890,8 +984,64 @@ struct ScannerChassisDetailShape: Shape {
                 path.move(to: point(0.54, 0.90 - offset))
                 path.addLine(to: point(0.93, 0.76 - offset))
             }
+        case .compassDial:
+            path.addEllipse(in: rect.insetBy(dx: rect.width * 0.055,
+                                              dy: rect.height * 0.10))
+            for x in [0.50] as [CGFloat] {
+                path.move(to: point(x, 0.025)); path.addLine(to: point(x, 0.14))
+                path.move(to: point(x, 0.86)); path.addLine(to: point(x, 0.975))
+            }
+            path.move(to: point(0.015, 0.50)); path.addLine(to: point(0.13, 0.50))
+            path.move(to: point(0.87, 0.50)); path.addLine(to: point(0.985, 0.50))
+            path.move(to: point(0.18, 0.18)); path.addLine(to: point(0.28, 0.28))
+            path.move(to: point(0.82, 0.18)); path.addLine(to: point(0.72, 0.28))
+            path.move(to: point(0.18, 0.82)); path.addLine(to: point(0.28, 0.72))
+            path.move(to: point(0.82, 0.82)); path.addLine(to: point(0.72, 0.72))
         }
         return path
+    }
+}
+
+private extension FrameMaterial {
+    var scannerFinish: AnyShapeStyle {
+        switch self {
+        case .iron:
+            AnyShapeStyle(LinearGradient(
+                colors: [Color(white: 0.43), Color(white: 0.22)],
+                startPoint: .top, endPoint: .bottom))
+        case .steel:
+            AnyShapeStyle(LinearGradient(
+                colors: [Color(white: 0.82), Color(white: 0.42), Color(white: 0.72)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+        case .gold:
+            AnyShapeStyle(LinearGradient(
+                colors: [SettColor.saiyanGold, SettColor.etch, SettColor.saiyanGold],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+        case .prismatic:
+            AnyShapeStyle(AngularGradient(
+                colors: [SettColor.heroCyan, Color.white, SettColor.saiyanGold,
+                         Color(dynamicLight: 0xB794F6, dark: 0xB794F6),
+                         SettColor.heroCyan],
+                center: .center))
+        }
+    }
+
+    var scannerWashOpacity: Double {
+        switch self {
+        case .iron: 0
+        case .steel: 0.16
+        case .gold: 0.30
+        case .prismatic: 0.34
+        }
+    }
+
+    var scannerGlow: Color {
+        switch self {
+        case .iron: SettColor.iron
+        case .steel: Color(white: 0.76)
+        case .gold: SettColor.saiyanGold
+        case .prismatic: SettColor.heroCyan
+        }
     }
 }
 
@@ -1031,7 +1181,7 @@ struct ScannerTelemetryRail: View {
     private var segmentSpacing: CGFloat {
         switch skin.rail {
         case .loadPlates: layout == .full ? 3 : 2
-        case .orbitPips, .circuitNodes: layout == .full ? 4 : 3
+        case .orbitPips, .circuitNodes, .cardinalTicks: layout == .full ? 4 : 3
         default: layout == .full ? 2 : 1.5
         }
     }
@@ -1115,6 +1265,12 @@ struct ScannerTelemetryRail: View {
                 .fill(color)
                 .frame(width: marker ? (layout == .full ? 9 : 6) : (layout == .full ? 7 : 4.5),
                        height: height)
+        case .cardinalTicks:
+            Rectangle()
+                .fill(color)
+                .frame(width: marker ? (layout == .full ? 8 : 5) : (layout == .full ? 5 : 3.5),
+                       height: marker ? (layout == .full ? 8 : 5) : (layout == .full ? 5 : 3.5))
+                .rotationEffect(.degrees(index.isMultiple(of: 4) ? 0 : 45))
         }
     }
 }
@@ -1237,6 +1393,7 @@ struct ScannerReadoutScrim: View {
 struct ScouterLens: View {
     var tier: AuraTier
     var skin: ScouterSkin = .vego
+    var material: FrameMaterial = .iron
     var burstToken: Int = 0
     /// One shared, honest measurement contract. Baseline explicitly renders as
     /// calibration rather than inventing a reassuring half-full gauge.
@@ -1297,7 +1454,8 @@ struct ScouterLens: View {
             // Hardware sits below every live acquisition/strain effect. Both are
             // perimeter-masked, so the motion reads across metal without touching
             // workout controls or copy.
-            ScannerChassisArtwork(skin: skin, accentColor: tier.color)
+            ScannerChassisArtwork(skin: skin, accentColor: tier.color,
+                                  material: material)
 
             ZStack {
                 scanLines
@@ -1577,6 +1735,7 @@ struct ScouterLens: View {
 /// Home uses `HomeScouterLens` so its identity exactly matches the workout chassis.
 struct CompactScouterLens: View {
     let skin: ScouterSkin
+    var material: FrameMaterial = .iron
     let telemetry: ScannerTelemetry
     let acquiring: Bool
     let scanComplete: Bool
@@ -1622,7 +1781,7 @@ struct CompactScouterLens: View {
             .mask(ScannerPerimeterMask(layout: .compact))
 
             ScannerChassisDetailShape(skin: skin)
-                .stroke(SettColor.heroCyan.opacity(0.42),
+                .stroke(material.scannerFinish,
                         style: StrokeStyle(lineWidth: max(0.7, skin.frameWeight * 0.8),
                                            lineCap: .square, lineJoin: .miter))
                 .mask(ScannerPerimeterMask(layout: .compact))
@@ -1641,10 +1800,10 @@ struct CompactScouterLens: View {
                               targetColor: SettColor.bone)
             ScannerReadoutScrim(layout: .compact)
 
-            outline.stroke(SettColor.heroCyan.opacity(0.74),
+            outline.stroke(material.scannerFinish,
                            style: StrokeStyle(lineWidth: max(0.8, 1.15 * skin.frameWeight),
                                               lineJoin: .round))
-                .shadow(color: SettColor.heroCyan.opacity(0.25), radius: 4)
+                .shadow(color: material.scannerGlow.opacity(0.30), radius: 4)
                 .mask(ScannerPerimeterMask(layout: .compact))
             outline.stroke(SettColor.heroCyan.opacity(0.18), lineWidth: 0.7)
                 .padding(3)
@@ -1671,6 +1830,7 @@ struct CompactScouterLens: View {
 /// across surfaces while Home retains cyan instrument semantics.
 struct HomeScouterLens: View {
     let skin: ScouterSkin
+    var material: FrameMaterial = .iron
     let telemetry: ScannerTelemetry
     let acquiring: Bool
     let scanComplete: Bool
@@ -1689,7 +1849,8 @@ struct HomeScouterLens: View {
                                center: .center, startRadius: 4, endRadius: 180)
             )
 
-            ScannerChassisArtwork(skin: skin, accentColor: SettColor.heroCyan)
+            ScannerChassisArtwork(skin: skin, accentColor: SettColor.heroCyan,
+                                  material: material)
 
             GeometryReader { geo in
                 let spacing: CGFloat = max(6, geo.size.height / 18)
@@ -1732,9 +1893,10 @@ struct HomeScouterLens: View {
                               targetColor: SettColor.bone)
             ScannerReadoutScrim(layout: .full)
 
-            outline.stroke(SettColor.heroCyan.opacity(0.36),
+            outline.stroke(material.scannerFinish,
                            style: StrokeStyle(lineWidth: max(0.7, skin.frameWeight * 0.65),
                                               lineJoin: .round))
+                .opacity(0.72)
                 .mask(ScannerPerimeterMask(layout: .full))
         }
         .allowsHitTesting(false)

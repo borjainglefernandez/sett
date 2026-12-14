@@ -5,6 +5,13 @@ import UIKit
 
 @Suite("Chamber realm catalog")
 struct ChamberBackgroundTests {
+    @Test("Progress only reaches 100 percent on completion")
+    func unearnedProgress() {
+        #expect(BadgeProgress(fraction: 0).displayPercent == 0)
+        #expect(BadgeProgress(fraction: 0.999).displayPercent == 99)
+        #expect(BadgeProgress(fraction: 1).displayPercent == 100)
+    }
+
     @Test("legacy realm raw values and assets remain stable")
     func legacyRealmsRemainStable() {
         let legacy: [(String, String)] = [
@@ -49,16 +56,38 @@ struct ChamberBackgroundTests {
 
         for realm in additions {
             #expect(realm.hasArt)
-            #expect(ChamberBackground.available.contains(realm))
+            #expect(ChamberBackground.available(unlocked: [realm.rawValue]).contains(realm))
         }
     }
 
-    @Test("every realm ships a bounded picker thumbnail")
-    func realmPickerThumbnailsAreBundledAndBounded() throws {
+    @Test("All 47 backgrounds round-trip, and only five are selectable at launch")
+    func catalogAndSelection() throws {
+        let config = try ProgressionConfig.load()
+        let catalog = ChamberBackground.allCases
+        #expect(catalog.count == 47)
+        #expect(Set(catalog.map(\.rawValue)).count == 47)
+        #expect(ChamberBackground.available(unlocked: RealmUnlocks.free) == ChamberBackground.starters)
+        #expect(Set(ChamberBackground.journey.map(\.rawValue)) == RealmUnlocks.journey)
+        for realm in catalog {
+            #expect(ChamberBackground.resolve(realm.rawValue) == realm)
+            #expect(realm.hasArt, "Missing \(realm.assetName)")
+            if let patron = realm.patron, let rarity = realm.rarity {
+                let key = try #require(PatronUnlocks.badgeKey(for: patron, rarity: rarity, track: .realm))
+                let definition = try #require(config.badge(key))
+                #expect(realm.unlockHint(config: config).contains(definition.name))
+                #expect(realm.rawValue == RealmUnlocks.domainKey(for: patron, rarity: rarity))
+            } else if !RealmUnlocks.free.contains(realm.rawValue) {
+                #expect(realm.requirement != nil)
+            }
+        }
+    }
+
+    @Test("Picker thumbnails stay bounded for original and earned backgrounds")
+    @MainActor
+    func realmPickerThumbnailsAreBounded() async throws {
         for realm in ChamberBackground.allCases {
-            let image = try #require(UIImage(named: realm.thumbnailAssetName),
-                                     "Missing \(realm.thumbnailAssetName)")
-            let pixels = try #require(image.cgImage)
+            let image = await realm.pickerThumbnail()
+            let pixels = try #require(image?.cgImage, "Missing thumbnail for \(realm.rawValue)")
             #expect(max(pixels.width, pixels.height) <= 600)
         }
     }
@@ -105,10 +134,10 @@ struct RenderedAssetFootprintTests {
 
         let config = try ProgressionConfig.load()
         for definition in config.badges {
-            guard let image = UIImage(named: "Badge_\(definition.key)") else { continue }
+            let image = try #require(UIImage(named: "Badge_\(definition.key)"))
             let pixels = try #require(image.cgImage)
-            #expect(max(pixels.width, pixels.height) <= 384,
-                    "Badge_\(definition.key) is oversized")
+            #expect(pixels.width == 512 && pixels.height == 512,
+                    "Incorrect size for Badge_\(definition.key)")
         }
     }
 }

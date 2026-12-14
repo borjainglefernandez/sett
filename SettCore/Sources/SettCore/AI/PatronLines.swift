@@ -29,13 +29,18 @@ public enum PatronLines {
     private static let lines: [String: String] = [
         // Vego — the Ember Prince: proud, terse, grudging respect.
         "new_ceiling":       "A new ceiling. I expected nothing less.",
-        "limit_break":       "Ten times past your limit. It was never the ceiling holding you back. It was you.",
+        "clean_break":       "Three percent clear after four honest meetings. The issued scanner is yours in truth now.",
+        "ember_vigil":       "Three weeks, three new flames. Even one dark week could not end the vigil.",
+        "limit_break":       "Eighty limits broken across the forge. It was never the ceiling holding you back. It was you.",
         "walking_legend":    "Fifty ceilings broken. Even I have to look up now. Slightly.",
         "triple_threat":     "Records on three fronts in one week. Show-off. Continue.",
-        "scanner_breaker":   "Past nine thousand. The scanner called that impossible. The scanner was wrong.",
+        "forge_ladder":      "Six rungs carved into one lift. Now the steel belongs there.",
+        "scanner_breaker":   "Eleven thousand five hundred. The scanner called that impossible. The scanner was wrong.",
         "power_to_weight":   "Ten percent beyond the strength you froze across your enabled frame. The scales remember.",
         "rival_slayer":      "You drove the Emperor past his second form. He will not forget that. Nor will I.",
         "singularity_witness": "You forced Vexeth to begin again. Few ever have. Savor it — briefly.",
+        "six_crowns":        "Every enabled crown taken in one season. The frame can barely contain it.",
+        "ember_dynasty":     "Twelve crowned months. This is no streak. It is a dynasty.",
 
         // Barok — the Mountain: calm, earthbound, values useful work and patient capacity.
         "heavy_day":         "The same stone yielded more today. The ground felt that one.",
@@ -72,11 +77,16 @@ public enum PatronLines {
 
         // Torren Vex — the Stern Mentor: goals and adherence, spare with praise.
         "goal_getter":       "You set a mark and met it. That is the whole discipline.",
+        "take_aim":          "The target is named and the first two pursuit days are logged. Your aim is no longer vague.",
+        "standing_orders":   "Two weeks under a standing call. A target held is a target taken seriously.",
         "marksman":          "Target called, target hit. No luck in that — only intent.",
         "bullseye":          "Second call. Exact landing. You did not merely reach the mark; you owned it.",
-        "serial_achiever":   "Ten goals closed out. You finish what you start. Rare.",
-        "called_shot":       "Five shots called above your own best, across three fronts. That is not hope. That is command.",
+        "under_the_call":    "Sixteen near-max days beneath a live target. Pressure has become familiar.",
+        "spread_shot":       "Four enabled fronts, three months, every landing called first. The range is opening.",
+        "serial_achiever":   "Ten called shots across four lifts. You finish what you name. Rare.",
+        "called_shot":       "Six shots called five percent high across the enabled frame. That is not hope. That is command.",
         "raised_bar":        "You raised the standard, then lived there. That is a promise made measurable.",
+        "deadeye":           "A long-trained lift, twenty-eight days under the call, and a clean landing. Deadeye.",
         "range_warden":      "Two years on the range. Every enabled front called, three landed clean. You command the distance.",
         "by_the_book":       "Twelve sessions, each on its planned day. By the book. Good.",
         "planners_pride":    "Every planned day, four weeks straight. The plan held because you did.",

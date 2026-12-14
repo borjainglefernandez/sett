@@ -33,6 +33,7 @@ struct PowerTabView: View {
     @State private var scrollTarget: PowerSection?
     @State private var showingHowPowerWorks = false
     @State private var showingTrophyCase = false
+    @State private var selectedReward: LockedBadgePeek?
     @State private var radarShares = [Double](repeating: 0, count: PowerTabView.radarMuscles.count)
     /// Non-nil after a roster swap — keys a one-shot cyan burst on the new avatar.
     @State private var rosterBurstID: UUID?
@@ -86,6 +87,7 @@ struct PowerTabView: View {
                             }
                             hero
                                 .id(PowerSection.form)
+                            rewardProgressCard
                             characterSheetCard
                                 .id(PowerSection.sheet)
                             badgeCasePreview
@@ -142,6 +144,9 @@ struct PowerTabView: View {
             }
             .sheet(isPresented: $showingHowPowerWorks) {
                 HowPowerWorksView()
+            }
+            .sheet(item: $selectedReward) { peek in
+                LockedBadgeSheet(definition: peek.definition, progress: peek.progress)
             }
             .navigationDestination(isPresented: $showingTrophyCase) {
                 BadgeCaseView()
@@ -459,6 +464,122 @@ struct PowerTabView: View {
         }
     }
 
+    // MARK: Patron visual reward ladder
+
+    private struct RewardLane: Identifiable {
+        let track: PatronUnlocks.RewardTrack
+        let definition: ProgressionConfig.BadgeDef?
+        let progress: BadgeProgress
+        let earned: Int
+        let total: Int
+
+        var id: PatronUnlocks.RewardTrack { track }
+    }
+
+    private var rewardLanes: [RewardLane] {
+        guard let config = progression.config else { return [] }
+        let character = activeCharacter
+        let earned = earnedBadgeKeys
+        return PatronUnlocks.RewardTrack.allCases.compactMap { track in
+            let badges = PatronUnlocks.badgeKeys(for: character, track: track)
+                .compactMap(config.badge)
+            guard !badges.isEmpty else { return nil }
+            let remaining = badges.filter { !earned.contains($0.key) }
+            let next = remaining.first
+            let progress = next.flatMap { progression.snapshot?.progress(for: $0) }
+                ?? BadgeProgress(
+                    fraction: next == nil ? 1 : 0,
+                    earnedLabel: next == nil ? "All rewards claimed" : "No qualifying evidence yet")
+            return RewardLane(track: track, definition: next, progress: progress,
+                              earned: badges.count - remaining.count, total: badges.count)
+        }
+    }
+
+    private var rewardProgressCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                CardTitle("Visual Reward Ladder")
+                Spacer()
+                Text(activeCharacter.rawValue.uppercased())
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .kerning(1)
+                    .foregroundStyle(SettColor.heroCyan)
+            }
+            Text("Tap a badge to see how to earn its reward.")
+                .font(.caption)
+                .foregroundStyle(SettColor.ash)
+            ForEach(Array(rewardLanes.enumerated()), id: \.element.id) { index, lane in
+                if index > 0 { hairline }
+                rewardLaneRow(lane)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settCard()
+    }
+
+    private func rewardLaneRow(_ lane: RewardLane) -> some View {
+        Button {
+            Haptics.light()
+            if let definition = lane.definition {
+                selectedReward = LockedBadgePeek(definition: definition, progress: lane.progress)
+            } else {
+                showingTrophyCase = true
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 11) {
+                    PatronRewardPreview(
+                        character: activeCharacter,
+                        track: lane.track,
+                        rarity: lane.definition?.rarity ?? .legendary,
+                        completed: lane.definition == nil,
+                        width: 78,
+                        height: 56
+                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(lane.track.rawValue.uppercased())
+                                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                                .kerning(1.1)
+                                .foregroundStyle(SettColor.ash)
+                            Text("\(lane.earned)/\(lane.total)")
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(SettColor.iron)
+                        }
+                        Text(lane.definition?.name ?? "Ladder Complete")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SettColor.bone)
+                        if let definition = lane.definition {
+                            Text(rewardText(for: definition))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.heroCyan)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("FINAL REWARD CLAIMED")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(SettColor.saiyanGold)
+                        }
+                    }
+                    Spacer(minLength: 2)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(SettColor.iron)
+                }
+                if let definition = lane.definition {
+                    Text(criteriaText(for: definition.key))
+                        .font(.caption2)
+                        .foregroundStyle(SettColor.ash)
+                        .lineLimit(2)
+                }
+                BadgeProgressBar(progress: lane.progress, height: 7)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(lane.definition == nil ? "Opens the Trophy Case" : "Shows badge requirements and progress")
+    }
+
     // MARK: (2) Character sheet — mono stat rows + muscle radar
 
     /// PR-milestone badge keys — the snapshot exposes no raw PR count, so this
@@ -656,7 +777,7 @@ struct PowerTabView: View {
 
     private func closestMedallion(_ badge: ClosestBadge) -> some View {
         previewTrophySlot(rarity: badge.definition.rarity,
-                          label: crypticHint(for: badge.definition.key),
+                          label: badge.definition.name,
                           sealed: true) {
             ZStack {
                 Circle().fill(SettColor.card)
@@ -678,7 +799,7 @@ struct PowerTabView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sealed \(badge.definition.rarity.rawValue) badge, close to earning. \(crypticHint(for: badge.definition.key))")
+        .accessibilityLabel("Locked \(badge.definition.name), \(badge.definition.rarity.rawValue), \(badge.progress.displayPercent) percent complete")
     }
 
     /// A premiere is still glowing the next day: an award earned within 48h wears the

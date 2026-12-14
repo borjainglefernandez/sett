@@ -71,6 +71,13 @@ public extension ModelContext {
                 ?? states.sorted { $0.id.uuidString < $1.id.uuidString }.first!
             canonical.powerLevel = newest.powerLevel
             canonical.allTimePeakPL = states.map(\.allTimePeakPL).max() ?? newest.allTimePeakPL
+            if states.count > 1 {
+                let stored = states.compactMap(\.milestoneRealmKeysRaw)
+                if !stored.isEmpty {
+                    canonical.milestoneRealmKeysRaw = Set(stored.flatMap { $0.split(separator: ",") })
+                        .sorted().joined(separator: ",")
+                }
+            }
             canonical.characterKeyRaw = newest.characterKeyRaw
             canonical.transformationTierRaw = newest.transformationTierRaw
             canonical.characterXPJSON = newest.characterXPJSON

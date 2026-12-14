@@ -374,7 +374,7 @@ FREE_REALMS = [
 ]
 
 JOURNEY_REALMS = [
-    ("Verdant Ruin", ASSETS / "Realm_verdant.imageset" / "art.png", "7-day streak", "wk 1-2"),
+    ("Verdant Ruin", ASSETS / "Realm_verdant.imageset" / "art.png", "Meet your weekly streak target", "wk 1-2"),
     ("Frostforge", ASSETS / "Realm_frostforge.imageset" / "art.png", "PL 2,000", "wk 1-2"),
     ("Dust Barrens", ASSETS / "Realm_barrens.imageset" / "art.png", "10 workouts", "wk 3"),
     ("The Abyss", ASSETS / "Realm_abyss.imageset" / "art.png", "PL 5,000", "wk 2-mo 2"),
@@ -383,7 +383,7 @@ JOURNEY_REALMS = [
 ]
 
 SPECIAL_REALMS = [
-    ("Shattered Chamber", ASSETS / "Realm_shattered_chamber.imageset" / "art.png", "Storm Unbound - reclaim a 7% drawdown", "~mo 13"),
+    ("Shattered Chamber", ASSETS / "Realm_shattered_chamber.imageset" / "art.png", "Storm Unbound - 176 Forward Sessions", "~mo 13"),
     ("Crimson Court", ASSETS / "Realm_crimson_court.imageset" / "art.png", "Vexeth cycle 2", "mo 8-12"),
     ("High Orbit", ASSETS / "Realm_high_orbit.imageset" / "art.png", "ZENITH - PL 15,000", "mo 6-12"),
     ("Year One", ASSETS / "Realm_year_one.imageset" / "art.png", "365 days after first scan", "day 365"),
@@ -568,8 +568,7 @@ def realm_asset(key: str, state: str) -> Path:
 
 
 def scanner_asset(key: str) -> Path:
-    # Current app fallback: Orin reuses Torren's completed precision plate.
-    cap = "Torren" if key == "orin" else key.capitalize()
+    cap = key.capitalize()
     return find_single(ASSETS / f"ScannerChassis{cap}.imageset", "art.png")
 
 
@@ -614,8 +613,78 @@ def crop_asset(path: Path, width: int, height: int, *, position=(0.5, 0.5), dark
     return target
 
 
+def orin_scanner_asset() -> Path:
+    """Raster counterpart of the app's code-native compass-dial chassis."""
+    target = TMP / "scanner-orin-compass-dial.png"
+    if target.exists():
+        return target
+
+    width, height = 1032, 708
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+
+    def point(x: float, y: float) -> tuple[float, float]:
+        return x * width, y * height
+
+    def cubic(start, control1, control2, end, steps=40):
+        points = []
+        for index in range(steps + 1):
+            t = index / steps
+            inverse = 1 - t
+            points.append((
+                inverse ** 3 * start[0]
+                + 3 * inverse ** 2 * t * control1[0]
+                + 3 * inverse * t ** 2 * control2[0]
+                + t ** 3 * end[0],
+                inverse ** 3 * start[1]
+                + 3 * inverse ** 2 * t * control1[1]
+                + 3 * inverse * t ** 2 * control2[1]
+                + t ** 3 * end[1],
+            ))
+        return points
+
+    anchors = [
+        (point(0.015, 0.50), point(0.03, 0.24), point(0.09, 0.09), point(0.20, 0.08)),
+        (point(0.20, 0.08), point(0.36, 0.015), point(0.64, 0.015), point(0.80, 0.08)),
+        (point(0.80, 0.08), point(0.91, 0.09), point(0.97, 0.24), point(0.985, 0.50)),
+        (point(0.985, 0.50), point(0.97, 0.76), point(0.91, 0.91), point(0.80, 0.92)),
+        (point(0.80, 0.92), point(0.64, 0.985), point(0.36, 0.985), point(0.20, 0.92)),
+        (point(0.20, 0.92), point(0.09, 0.91), point(0.03, 0.76), point(0.015, 0.50)),
+    ]
+    outline = []
+    for segment in anchors:
+        points = cubic(*segment)
+        outline.extend(points if not outline else points[1:])
+
+    bright = (232, 238, 244, 255)
+    detail = (184, 200, 214, 255)
+    draw.line(outline, fill=bright, width=16, joint="curve")
+    draw.ellipse((width * 0.055, height * 0.10,
+                  width * 0.945, height * 0.90),
+                 outline=detail, width=8)
+
+    details = [
+        ((0.50, 0.025), (0.50, 0.14)), ((0.50, 0.86), (0.50, 0.975)),
+        ((0.015, 0.50), (0.13, 0.50)), ((0.87, 0.50), (0.985, 0.50)),
+        ((0.18, 0.18), (0.28, 0.28)), ((0.82, 0.18), (0.72, 0.28)),
+        ((0.18, 0.82), (0.28, 0.72)), ((0.82, 0.82), (0.72, 0.72)),
+    ]
+    for start, end in details:
+        draw.line((point(*start), point(*end)), fill=detail, width=9)
+
+    # Four cardinal fasteners preserve the industrial feel of the other chassis.
+    for x, y in [(0.50, 0.08), (0.92, 0.50), (0.50, 0.92), (0.08, 0.50)]:
+        cx, cy = point(x, y)
+        radius = 12
+        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius),
+                     fill=(28, 36, 46, 255), outline=bright, width=5)
+
+    image.save(target, optimize=True)
+    return target
+
+
 def scanner_variant(key: str, tier: str) -> Path:
-    source_path = scanner_asset(key)
+    source_path = orin_scanner_asset() if key == "orin" else scanner_asset(key)
     target = TMP / f"scanner-{key}-{tier}-{digest(source_path, file_version(source_path))}.png"
     if target.exists():
         return target
@@ -1077,7 +1146,7 @@ def draw_default_page(c: canvas.Canvas) -> None:
     c.drawString(38, 174, "YOUR FIRST UNLOCKS COME FROM THREE PLACES")
     starts = [
         ("POWER", "2,000 PL", "Kindled form + Frostforge"),
-        ("TRAINING", "7 DAYS / 10 WORKOUTS", "Verdant Ruin + Dust Barrens"),
+        ("TRAINING", "1 WEEK / 10 WORKOUTS", "Verdant Ruin + Dust Barrens"),
         ("PATRONS", "FIRST BADGE", "A form slot, then scouter, then realm"),
     ]
     for idx, (title, gate, payoff) in enumerate(starts):
@@ -1949,7 +2018,10 @@ def build() -> Path:
             character_asset(patron["key"], stage)
         for state in ["threshold", "stirred", "sovereign", "ascended"]:
             realm_asset(patron["key"], state)
-        scanner_asset(patron["key"])
+        if patron["key"] == "orin":
+            orin_scanner_asset()
+        else:
+            scanner_asset(patron["key"])
     for key in ("base", "kindled", "ascendant", "radiant", "zenith"):
         player_form_asset(key)
 

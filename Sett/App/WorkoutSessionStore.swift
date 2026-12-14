@@ -191,6 +191,7 @@ public final class WorkoutSessionStore {
         // Arm the rested surge: this session's volume counts extra in the scanner
         // window (stamped once so recomputes stay reproducible).
         workout.restedSurge = shouldArmRestedSurge()
+        workout.domainRaw = progression.sessionRealm(preferred: nil, fallback: settings.chamberBackground)
         context.insert(workout)
         persist()
         activeWorkout = workout
@@ -218,7 +219,6 @@ public final class WorkoutSessionStore {
         workout.routineID = routine.id
         workout.routineNameSnapshot = routine.name
         workout.patron = resolvedPatron(for: routine)
-        workout.domainRaw = routine.domainRaw   // the routine's realm (nil ⇒ app default)
         workout.gymID = routine.defaultGymID    // the routine's home gym (nil ⇒ unset)
         // Gym renames no longer rewrite every historical workout/routine on the UI
         // actor. Resolve the current name when the planned session actually starts;
@@ -230,6 +230,8 @@ public final class WorkoutSessionStore {
         // Arm the rested surge: this session's volume counts extra in the scanner
         // window (stamped once so recomputes stay reproducible).
         workout.restedSurge = shouldArmRestedSurge()
+        workout.domainRaw = progression.sessionRealm(preferred: routine.domainRaw,
+                                                       fallback: settings.chamberBackground)
         context.insert(workout)
 
         for (index, routineExercise) in routine.orderedExercises.enumerated() {

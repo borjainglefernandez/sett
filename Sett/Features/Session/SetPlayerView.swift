@@ -302,7 +302,11 @@ struct SetPlayerView: View {
             acquiring, acquireFrame in
             ZStack {
                 ScouterLens(tier: isCommitted ? .base : liveTier,
-                            skin: ScouterSkin.skin(for: activeCharacter), burstToken: burstToken,
+                            skin: ScouterSkin.skin(for: services.progression
+                                .patronScouterCharacter(for: activeCharacter)),
+                            material: services.progression
+                                .patronScouterMaterial(for: activeCharacter),
+                            burstToken: burstToken,
                             telemetry: scannerTelemetry,
                             atCeiling: overCeiling,
                             acquiring: acquiring,

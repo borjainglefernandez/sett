@@ -5,7 +5,8 @@ import SettCore
 /// New/Edit Goal sheet (Flow 4): preset cards — "Workouts per week" (hero, pre-filled 3),
 /// "Volume target" with a stepper, "PR target" with exercise picker + weight
 /// stepper — then one cyan commit button. When `editing` is set the kind is locked
-/// and Save mutates the goal in place (createdAt/startDate untouched).
+/// and Save versions any changed PR call into a fresh declaration. Ordinary goals
+/// still edit in place; a called target cannot rewrite badge evidence retroactively.
 struct GoalEditorSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -243,7 +244,11 @@ struct GoalEditorSheet: View {
     private func commit() {
         guard canCreate else { return }
         if let editing {
-            save(into: editing)
+            if shouldVersionPRCall(editing) {
+                versionPRCall(editing)
+            } else {
+                save(into: editing)
+            }
         } else {
             insertNew()
         }
@@ -256,6 +261,27 @@ struct GoalEditorSheet: View {
         }
         Haptics.success()
         dismiss()
+    }
+
+    /// Torren's call badges freeze the best, target, exercise, and declaration date.
+    /// Changing either named value closes the old receipt and starts a new Goal; the
+    /// old call stays in history so earned progress remains auditable.
+    private func shouldVersionPRCall(_ goal: Goal) -> Bool {
+        goal.kind == .prTarget
+            && (goal.targetValue != prTargetGrams || goal.exerciseID != selectedExerciseID)
+    }
+
+    private func versionPRCall(_ oldGoal: Goal) {
+        guard let exercise = exercises.first(where: { $0.id == selectedExerciseID }) else { return }
+        let now = Date.now
+        oldGoal.isActive = false
+        oldGoal.endDate = now
+        oldGoal.updatedAt = now
+        oldGoal.needsPush = true
+        modelContext.insert(Goal(kind: .prTarget, targetValue: prTargetGrams,
+                                 exerciseID: exercise.id,
+                                 exerciseNameSnapshot: exercise.name,
+                                 startDate: now, now: now))
     }
 
     private func insertNew() {
@@ -274,8 +300,8 @@ struct GoalEditorSheet: View {
         modelContext.insert(goal)
     }
 
-    /// Edit mode only touches the targets — createdAt/startDate stay, so streak
-    /// windows and evaluator history don't reset.
+    /// Non-call edits keep their original timeline. Changed PR calls are routed
+    /// through `versionPRCall` above and never reach this path.
     private func save(into goal: Goal) {
         switch kind {
         case .frequency:

@@ -94,6 +94,9 @@ public struct ProgressionSnapshot: Sendable {
     public let openingRamp: Double
     public let streakWeeks: Int
     public let badges: [BadgeGrant]        // ALL currently-earned badges (derived, idempotent)
+    /// Selectable backgrounds. The reconciler also includes permanent badge
+    /// awards that can no longer be reconstructed from the current history.
+    public internal(set) var unlockedRealmKeys: Set<String>
     public let rivalPL: Int                // Vexeth's scripted PL as of now
     public let rivalForm: Int              // 1...3
     /// True when a qualifying workout started now would earn the rested bonus
@@ -135,7 +138,8 @@ public struct ProgressionSnapshot: Sendable {
                 badgeProgress: [String: BadgeProgress] = [:],
                 setSamples: [SetSample] = [],
                 workoutSamples: [WorkoutSample] = [],
-                workoutNets: [UUID: NetSummary] = [:]) {
+                workoutNets: [UUID: NetSummary] = [:],
+                realmMilestones: Set<String> = []) {
         self.powerLevel = powerLevel
         self.allTimePeakPL = allTimePeakPL
         self.strengthScore = strengthScore
@@ -144,6 +148,8 @@ public struct ProgressionSnapshot: Sendable {
         self.openingRamp = openingRamp
         self.streakWeeks = streakWeeks
         self.badges = badges
+        self.unlockedRealmKeys = RealmUnlocks.free.union(realmMilestones)
+            .union(RealmUnlocks.badgeRewards(for: badges.lazy.map(\.key)))
         self.rivalPL = rivalPL
         self.rivalForm = rivalForm
         self.restedBonusActive = restedBonusActive
@@ -397,7 +403,9 @@ public enum ProgressionEngine {
             badgeProgress: badgeProgress,
             setSamples: input.sets,
             workoutSamples: input.workouts,
-            workoutNets: workoutNets
+            workoutNets: workoutNets,
+            realmMilestones: RealmUnlocks.milestones(input: input, peakPL: peak,
+                                                     calendar: calendar, asOf: asOf)
         )
     }
 
@@ -1264,8 +1272,14 @@ private struct BadgeEvaluator {
         switch def.key {
         case "new_ceiling", "limit_break", "walking_legend":
             return prCountGrant(def)
+        case "clean_break":
+            return cleanBreakState(def).grant
+        case "ember_vigil":
+            return emberVigilState(def).grant
         case "triple_threat":
             return tripleThreat(def)
+        case "forge_ladder":
+            return forgeLadderState(def).grant
         case "scanner_breaker":
             return scannerBreaker(def)
         case "power_to_weight":
@@ -1289,15 +1303,25 @@ private struct BadgeEvaluator {
         case "pilot_light", "long_vigil", "unbroken_cadence", "unbroken_year":
             return nyraReliabilityState(def).grant
         case "goal_getter":
-            return nthCompletedGoal(def, threshold: def.params["threshold"] ?? 1) { _ in true }
+            return goalGetterState(def).grant
+        case "take_aim":
+            return takeAimState(def).grant
+        case "standing_orders":
+            return standingOrdersState(def).grant
         case "marksman":
-            return nthCompletedGoal(def, threshold: def.params["threshold"] ?? 1) { $0.kind == .prTarget }
+            return marksmanState(def).grant
         case "bullseye":
             return bullseye(def)
+        case "under_the_call":
+            return underTheCallState(def).grant
+        case "spread_shot":
+            return spreadShotState(def).grant
         case "serial_achiever":
-            return nthCompletedGoal(def, threshold: def.params["threshold"] ?? 10) { _ in true }
+            return serialAchieverState(def).grant
         case "called_shot":
-            return calledShot(def)
+            return calledShotState(def).grant
+        case "deadeye":
+            return deadeyeState(def).grant
         case "by_the_book":
             return nthQualifyingWorkout(def, threshold: def.params["threshold"] ?? 12) {
                 $0.workout.routineID != nil
@@ -1348,6 +1372,10 @@ private struct BadgeEvaluator {
             return rivalSlayer(def)
         case "singularity_witness":
             return singularityWitness(def)
+        case "six_crowns":
+            return everyCrownState(def).grant
+        case "ember_dynasty":
+            return emberDynastyState(def).grant
         default:
             return nil
         }
@@ -1362,21 +1390,35 @@ private struct BadgeEvaluator {
         }
         switch def.key {
         case "new_ceiling":
-            return ratio(Double(analysis.prEvents.count), 1)
+            return BadgeProgress(fraction: min(1, Double(analysis.prEvents.count)),
+                                 earnedLabel: "\(analysis.prEvents.count) of 1 verified PR")
+        case "clean_break":
+            let state = cleanBreakState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "ember_vigil":
+            let state = emberVigilState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "limit_break":
-            return ratio(Double(analysis.prEvents.count), Double(def.params["threshold"] ?? 10))
+            let target = def.params["threshold"] ?? 80
+            let exercises = def.params["minExercises"] ?? 8
+            let distinct = Set(analysis.prEvents.map(\.exerciseID)).count
+            return BadgeProgress(
+                fraction: min(Double(analysis.prEvents.count) / Double(target),
+                              Double(distinct) / Double(exercises)),
+                earnedLabel: "\(analysis.prEvents.count)/\(target) PRs · \(distinct)/\(exercises) lifts")
         case "triple_threat":
-            let best = Dictionary(grouping: analysis.prEvents) {
-                ProgressionEngine.weekOrdinal($0.date, calendar: calendar)
-            }.values.map { Set($0.map(\.muscle)).count }.max() ?? 0
-            return ratio(Double(best), Double(def.params["threshold"] ?? 3))
+            let state = tripleThreatState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "forge_ladder":
+            let state = forgeLadderState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "scanner_breaker":
-            // The grant is strictly greater than 9,000; keep the sealed ring shy of
-            // complete at exactly 9,000 rather than visually claiming it is earned.
-            let threshold = def.params["threshold"] ?? 9_000
-            let power = Double(plEvals.map(\.pl).max() ?? 0) / Double(threshold + 1)
+            let threshold = def.params["threshold"] ?? 11_500
+            let peak = plEvals.map(\.pl).max() ?? 0
+            let power = Double(peak) / Double(threshold)
             let history = Double(loggedWeekCount(upTo: asOf)) / Double(def.params["historyWeeks"] ?? 8)
-            return BadgeProgress(fraction: min(power, history))
+            return BadgeProgress(fraction: min(power, history),
+                                 earnedLabel: "PL \(peak.formatted()) / \(threshold.formatted())")
         case "power_to_weight":
             return BadgeProgress(fraction: tipTheScalesState(def).progress)
         case "rival_slayer":
@@ -1388,6 +1430,12 @@ private struct BadgeEvaluator {
         case "singularity_witness":
             let target = Double(def.params["cycles"] ?? 2)
             return BadgeProgress(fraction: Double(input.rivalCyclesCompleted) / target)
+        case "six_crowns":
+            let state = everyCrownState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "ember_dynasty":
+            let state = emberDynastyState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "heavy_day":
             return BadgeProgress(fraction: heavyDayState(def).progress)
         case "twice_struck", "new_seam", "in_the_zone", "keystone":
@@ -1412,18 +1460,34 @@ private struct BadgeEvaluator {
             let state = nyraReliabilityState(def)
             return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "goal_getter":
-            return ratio(Double(completedGoals.count), 1)
+            let state = goalGetterState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "take_aim":
+            let state = takeAimState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "standing_orders":
+            let state = standingOrdersState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "marksman":
-            return ratio(Double(completedGoals.filter { $0.kind == .prTarget }.count), 1)
+            let state = marksmanState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "bullseye":
             return BadgeProgress(fraction: bullseyeState(def).progress)
+        case "under_the_call":
+            let state = underTheCallState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "spread_shot":
+            let state = spreadShotState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "serial_achiever":
-            return ratio(Double(completedGoals.count), Double(def.params["threshold"] ?? 10))
+            let state = serialAchieverState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "called_shot":
-            let state = calledShotState(upTo: asOf)
-            let count = Double(state.goals) / Double(def.params["threshold"] ?? 5)
-            let buckets = Double(state.buckets) / Double(def.params["buckets"] ?? 3)
-            return BadgeProgress(fraction: min(count, buckets))
+            let state = calledShotState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
+        case "deadeye":
+            let state = deadeyeState(def)
+            return BadgeProgress(fraction: state.progress, earnedLabel: state.label)
         case "surge_rider", "even_trace", "verified_hypothesis", "rested_edge":
             let state = lumaRestedWorkoutState(def)
             return BadgeProgress(fraction: state.progress,
@@ -1531,31 +1595,272 @@ private struct BadgeEvaluator {
 
     // MARK: Kael/Vego — PRs & power
 
-    private func prCountGrant(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let threshold = def.params["threshold"] ?? 1
-        guard threshold >= 1, analysis.prEvents.count >= threshold else { return nil }
-        let event = analysis.prEvents[threshold - 1]
-        return BadgeGrant(key: def.key, earnedAt: event.date, valueSnapshot: threshold,
-                          workoutID: event.workoutID, exerciseID: event.exerciseID)
+    /// The frozen history behind one verified PR. Badge contracts use this instead
+    /// of today's mutable best so an old-record age, prior-day count, or percentage
+    /// margin can never move after the trophy is earned.
+    private struct ImprovementEvidence {
+        let event: ProgressionEngine.PREvent
+        let priorBest: Int
+        let priorDays: Int
+        let priorRecordDate: Date?
+
+        var gainFraction: Double {
+            guard priorBest > 0 else { return 0 }
+            return Double(event.e1RMGrams) / Double(priorBest) - 1
+        }
     }
 
-    private func tripleThreat(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let needed = def.params["threshold"] ?? 3
-        var musclesPerWeek: [Int: Set<Muscle>] = [:]
+    private func improvementEvidence(for event: ProgressionEngine.PREvent)
+        -> ImprovementEvidence {
+        let eventDay = calendar.dateKey(for: event.date)
+        let prior = analysis.effectiveSets.filter {
+            guard $0.sample.exerciseID == event.exerciseID,
+                  let verifiedAt = $0.verifiedAt else { return false }
+            let activation = max($0.sample.completedAt, verifiedAt)
+            return activation < event.date
+                && calendar.dateKey(for: $0.sample.completedAt) != eventDay
+        }
+        let priorBest = prior.map(\.e1RMGrams).max() ?? 0
+        let record = prior.filter { $0.e1RMGrams == priorBest }.max {
+            max($0.sample.completedAt, $0.verifiedAt ?? .distantPast)
+                < max($1.sample.completedAt, $1.verifiedAt ?? .distantPast)
+        }
+        return ImprovementEvidence(
+            event: event,
+            priorBest: priorBest,
+            priorDays: Set(prior.map { calendar.dateKey(for: $0.sample.completedAt) }).count,
+            priorRecordDate: record.map { max($0.sample.completedAt,
+                                               $0.verifiedAt ?? $0.sample.completedAt) })
+    }
+
+    private var improvementEvidence: [ImprovementEvidence] {
+        analysis.prEvents.map(improvementEvidence(for:))
+    }
+
+    private func maxPriorDaysForAnyExercise() -> Int {
+        Dictionary(grouping: analysis.effectiveSets.filter { ($0.verifiedAt ?? .distantFuture) <= asOf },
+                   by: { $0.sample.exerciseID })
+            .values
+            .map { Set($0.map { calendar.dateKey(for: $0.sample.completedAt) }).count }
+            .max() ?? 0
+    }
+
+    private func prCountGrant(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
+        let threshold = def.params["threshold"] ?? 1
+        let minExercises = max(1, def.params["minExercises"] ?? 1)
+        guard threshold >= 1 else { return nil }
+        var count = 0
+        var exercises: Set<UUID> = []
         for event in analysis.prEvents {
-            let ordinal = ProgressionEngine.weekOrdinal(event.date, calendar: calendar)
-            musclesPerWeek[ordinal, default: []].insert(event.muscle)
-            if musclesPerWeek[ordinal, default: []].count >= needed {
-                return BadgeGrant(key: def.key, earnedAt: event.date, valueSnapshot: needed,
+            count += 1
+            exercises.insert(event.exerciseID)
+            if count >= threshold, exercises.count >= minExercises {
+                return BadgeGrant(key: def.key, earnedAt: event.date, valueSnapshot: count,
                                   workoutID: event.workoutID, exerciseID: event.exerciseID)
             }
         }
         return nil
     }
 
+    private func tripleThreat(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
+        tripleThreatState(def).grant
+    }
+
+    private func tripleThreatState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let needed = def.params["threshold"] ?? 3
+        let minAgeWeeks = max(0, def.params["minRecordAgeWeeks"] ?? 4)
+        var bucketsPerWeek: [Int: Set<Int>] = [:]
+        var best = 0
+        for evidence in improvementEvidence {
+            guard let priorDate = evidence.priorRecordDate,
+                  ProgressionEngine.daysBetween(priorDate, evidence.event.date,
+                                                calendar: calendar) >= minAgeWeeks * 7,
+                  let bucket = ProgressionEngine.strengthBucketIndex(
+                    for: evidence.event.muscle) else { continue }
+            let ordinal = ProgressionEngine.weekOrdinal(evidence.event.date, calendar: calendar)
+            bucketsPerWeek[ordinal, default: []].insert(bucket)
+            let covered = bucketsPerWeek[ordinal, default: []].count
+            best = max(best, covered)
+            if covered >= needed {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: evidence.event.date,
+                                      valueSnapshot: covered,
+                                      workoutID: evidence.event.workoutID,
+                                      exerciseID: evidence.event.exerciseID),
+                    progress: 1,
+                    label: "\(covered) of \(needed) regions this week")
+            }
+        }
+        return ContractState(grant: nil, progress: Double(best) / Double(max(1, needed)),
+                             label: "\(best) of \(needed) regions this week")
+    }
+
+    private func cleanBreakState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let minDays = max(1, def.params["minPriorDays"] ?? 4)
+        let margin = Double(max(1, def.params["marginPercent"] ?? 3)) / 100
+        var best = 0.0
+        var bestDays = min(minDays, maxPriorDaysForAnyExercise())
+        for evidence in improvementEvidence {
+            bestDays = max(bestDays, min(minDays, evidence.priorDays))
+            let preparation = Double(min(minDays, evidence.priorDays)) / Double(minDays)
+            let gain = min(1, evidence.gainFraction / margin)
+            best = max(best, 0.5 * preparation + 0.5 * gain)
+            if evidence.priorDays >= minDays, evidence.gainFraction >= margin {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: evidence.event.date,
+                                      valueSnapshot: Int((evidence.gainFraction * 100).rounded()),
+                                      workoutID: evidence.event.workoutID,
+                                      exerciseID: evidence.event.exerciseID),
+                    progress: 1,
+                    label: "3%+ PR after \(evidence.priorDays) prior days")
+            }
+        }
+        best = max(best, 0.5 * Double(bestDays) / Double(minDays))
+        return ContractState(grant: nil, progress: min(0.99, best),
+                             label: "\(bestDays) of \(minDays) prior days · then +3%")
+    }
+
+    private func emberVigilState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["prWeeks"] ?? 3)
+        let shields = max(0, def.params["untrainedWeekShields"] ?? 1)
+        guard let first = analysis.prEvents.first?.date else {
+            return ContractState(grant: nil, progress: 0,
+                                 label: "0 of \(target) PR weeks")
+        }
+        var run = 0
+        var usedShields = 0
+        var best = 0
+        for start in ProgressionEngine.weekStarts(from: first,
+                                                   upToWeekContaining: asOf,
+                                                   calendar: calendar,
+                                                   includeFinal: true) {
+            guard let end = calendar.date(byAdding: .weekOfYear, value: 1, to: start) else { continue }
+            let events = analysis.prEvents.filter { $0.date >= start && $0.date < end }
+            let trained = completedWorkouts.contains {
+                $0.startedAt >= start && $0.startedAt < end
+            }
+            if let finalEvent = events.last {
+                run += 1
+                best = max(best, run)
+                if run >= target {
+                    return ContractState(
+                        grant: BadgeGrant(key: def.key, earnedAt: finalEvent.date,
+                                          valueSnapshot: run,
+                                          workoutID: finalEvent.workoutID,
+                                          exerciseID: finalEvent.exerciseID),
+                        progress: 1,
+                        label: "\(target) of \(target) PR weeks")
+                }
+            } else if !trained, run > 0, usedShields < shields {
+                usedShields += 1
+            } else {
+                run = 0
+                usedShields = 0
+            }
+        }
+        return ContractState(grant: nil, progress: Double(best) / Double(target),
+                             label: "\(best) of \(target) PR weeks")
+    }
+
+    private func forgeLadderState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["threshold"] ?? 6)
+        let windowWeeks = max(1, def.params["windowWeeks"] ?? 20)
+        var best = 0
+        for events in Dictionary(grouping: analysis.prEvents, by: \.exerciseID).values {
+            let sorted = events.sorted { $0.date < $1.date }
+            var start = 0
+            for end in sorted.indices {
+                while start < end,
+                      ProgressionEngine.daysBetween(sorted[start].date, sorted[end].date,
+                                                    calendar: calendar) > windowWeeks * 7 {
+                    start += 1
+                }
+                let count = end - start + 1
+                best = max(best, count)
+                if count >= target {
+                    let event = sorted[end]
+                    return ContractState(
+                        grant: BadgeGrant(key: def.key, earnedAt: event.date,
+                                          valueSnapshot: count,
+                                          workoutID: event.workoutID,
+                                          exerciseID: event.exerciseID),
+                        progress: 1,
+                        label: "\(target) of \(target) PR days on one lift")
+                }
+            }
+        }
+        return ContractState(grant: nil, progress: Double(best) / Double(target),
+                             label: "\(best) of \(target) PR days on one lift")
+    }
+
+    private func everyCrownState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let windowWeeks = max(1, def.params["windowWeeks"] ?? 12)
+        let minAgeWeeks = max(1, def.params["minRecordAgeWeeks"] ?? 12)
+        let minPriorDays = max(1, def.params["minPriorDays"] ?? 12)
+        let candidates = improvementEvidence.filter {
+            guard $0.priorDays >= minPriorDays, let old = $0.priorRecordDate else { return false }
+            return ProgressionEngine.daysBetween(old, $0.event.date, calendar: calendar)
+                >= minAgeWeeks * 7
+        }
+        var bestCovered = 0
+        var bestRequired = max(1, requiredStrengthBuckets(in: lifetimeInterval(endingAt: asOf)).count)
+        for evidence in candidates {
+            let start = calendar.date(byAdding: .weekOfYear, value: -windowWeeks,
+                                      to: evidence.event.date) ?? evidence.event.date
+            let interval = DateInterval(start: start,
+                                        end: evidence.event.date.addingTimeInterval(0.001))
+            let required = requiredStrengthBuckets(in: interval)
+            guard !required.isEmpty else { continue }
+            let covered = Set(candidates.lazy.filter {
+                $0.event.date >= interval.start && $0.event.date < interval.end
+            }.compactMap {
+                ProgressionEngine.strengthBucketIndex(for: $0.event.muscle)
+            })
+            let count = covered.intersection(required).count
+            if Double(count) / Double(required.count) > Double(bestCovered) / Double(bestRequired) {
+                bestCovered = count
+                bestRequired = required.count
+            }
+            if covered.isSuperset(of: required) {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: evidence.event.date,
+                                      valueSnapshot: count,
+                                      workoutID: evidence.event.workoutID,
+                                      exerciseID: evidence.event.exerciseID),
+                    progress: 1,
+                    label: "\(count) of \(required.count) enabled crowns")
+            }
+        }
+        return ContractState(grant: nil,
+                             progress: Double(bestCovered) / Double(max(1, bestRequired)),
+                             label: "\(bestCovered) of \(bestRequired) enabled crowns")
+    }
+
+    private func emberDynastyState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["months"] ?? 12)
+        let minPriorDays = max(1, def.params["minPriorDays"] ?? 4)
+        var months: Set<Int> = []
+        for evidence in improvementEvidence where evidence.priorDays >= minPriorDays {
+            let parts = calendar.dateComponents([.year, .month], from: evidence.event.date)
+            let key = (parts.year ?? 0) * 100 + (parts.month ?? 0)
+            guard months.insert(key).inserted else { continue }
+            if months.count >= target {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: evidence.event.date,
+                                      valueSnapshot: months.count,
+                                      workoutID: evidence.event.workoutID,
+                                      exerciseID: evidence.event.exerciseID),
+                    progress: 1,
+                    label: "\(target) of \(target) Crowned Months")
+            }
+        }
+        return ContractState(grant: nil, progress: Double(months.count) / Double(target),
+                             label: "\(months.count) of \(target) Crowned Months")
+    }
+
     private func scannerBreaker(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let threshold = def.params["threshold"] ?? 9000
-        for eval in plEvals where eval.pl > threshold && meetsHistoryGate(def, at: eval.date) {
+        let threshold = def.params["threshold"] ?? 11_500
+        for eval in plEvals where eval.pl >= threshold && meetsHistoryGate(def, at: eval.date) {
             return BadgeGrant(key: def.key, earnedAt: eval.date, valueSnapshot: eval.pl,
                               workoutID: nil, exerciseID: nil)
         }
@@ -1830,6 +2135,13 @@ private struct BadgeEvaluator {
     private struct ContractState {
         let grant: BadgeGrant?
         let progress: Double
+        let label: String?
+
+        init(grant: BadgeGrant?, progress: Double, label: String? = nil) {
+            self.grant = grant
+            self.progress = progress
+            self.label = label
+        }
     }
 
     private func completedWeekVolumes() -> [WeekVolume] {
@@ -3033,41 +3345,500 @@ private struct BadgeEvaluator {
         return nil
     }
 
-    private func qualifyingCalledShot(_ goal: GoalSample) -> (bucket: Int, completedAt: Date)? {
+    // MARK: Torren — immutable called-target receipts
+
+    private struct CallReceipt {
+        let goal: GoalSample
+        let crossing: ProgressionEngine.EffectiveSetRecord
+        let earnedAt: Date
+        let bucket: Int
+        let priorBest: Int
+        let priorDays: Int
+        let heldDays: Int
+        let chaseDays: Int
+        let nearMaxSessions: Int
+        let landingFraction: Double
+    }
+
+    private struct CallReceiptState {
+        let receipt: CallReceipt?
+        let progress: Double
+        let label: String
+    }
+
+    /// One frozen call receipt. `createdAt/startDate` is the declaration boundary;
+    /// GoalEditor starts a new Goal when a PR call is changed, so all evidence before
+    /// this point is immutable and every later set is unambiguously a chase attempt.
+    private func callReceiptState(
+        _ goal: GoalSample,
+        marginPercent: Int,
+        minPriorDays: Int,
+        minOpenDays: Int,
+        minChaseDays: Int,
+        nearMaxSessions: Int = 0,
+        nearMaxPercent: Int = 90,
+        landingPercent: Int? = nil
+    ) -> CallReceiptState {
         guard goal.kind == .prTarget, let exerciseID = goal.exerciseID,
-              let completedAt = goal.completedAt, completedAt <= asOf else { return nil }
-        let prior = analysis.effectiveSets.filter {
-            $0.sample.exerciseID == exerciseID && $0.sample.completedAt < goal.createdAt
-                && ($0.verifiedAt ?? .distantFuture) <= goal.createdAt
+              goal.targetValue > 0 else {
+            return CallReceiptState(receipt: nil, progress: 0, label: "Set a PR target")
         }
-        guard let best = prior.map(\.e1RMGrams).max(), best > 0,
-              goal.targetValue > best,
-              let muscle = prior.last?.sample.muscle,
-              let bucket = ProgressionEngine.strengthBucketIndex(for: muscle) else { return nil }
-        return (bucket, completedAt)
+        let declaration = max(goal.createdAt, goal.startDate)
+        let prior = analysis.effectiveSets.filter {
+            $0.sample.exerciseID == exerciseID
+                && $0.sample.completedAt < declaration
+                && ($0.verifiedAt ?? .distantFuture) <= declaration
+        }
+        let priorBest = prior.map(\.e1RMGrams).max() ?? 0
+        let priorDays = Set(prior.map { calendar.dateKey(for: $0.sample.completedAt) }).count
+        let bestRecord = prior.filter { $0.e1RMGrams == priorBest }.last ?? prior.last
+        guard let muscle = bestRecord?.sample.muscle,
+              let bucket = ProgressionEngine.strengthBucketIndex(for: muscle) else {
+            let priorFraction = Double(priorDays) / Double(max(1, minPriorDays))
+            return CallReceiptState(
+                receipt: nil, progress: min(0.24, priorFraction * 0.24),
+                label: "\(priorDays) of \(max(1, minPriorDays)) prior training days")
+        }
+
+        let margin = Double(max(0, marginPercent)) / 100
+        let targetRatio = priorBest > 0
+            ? Double(goal.targetValue) / (Double(priorBest) * (1 + margin)) : 0
+        let scheduledClose = goal.endDate ?? asOf
+        let completedClose = goal.completedAt ?? asOf
+        let openClose = min(asOf, min(scheduledClose, completedClose))
+        let searchClose = min(asOf, scheduledClose)
+        let crossing = analysis.effectiveSets
+            .filter {
+                guard $0.sample.exerciseID == exerciseID,
+                      $0.sample.completedAt >= declaration,
+                      let verifiedAt = $0.verifiedAt else { return false }
+                let activation = max($0.sample.completedAt, verifiedAt)
+                return activation <= searchClose && $0.e1RMGrams >= goal.targetValue
+            }
+            .min {
+                let lhs = max($0.sample.completedAt, $0.verifiedAt ?? .distantFuture)
+                let rhs = max($1.sample.completedAt, $1.verifiedAt ?? .distantFuture)
+                if lhs != rhs { return lhs < rhs }
+                return $0.sample.workoutID.uuidString < $1.sample.workoutID.uuidString
+            }
+        let evidenceEnd = crossing.map {
+            max($0.sample.completedAt, $0.verifiedAt ?? $0.sample.completedAt)
+        } ?? openClose
+        let heldDays = max(0, ProgressionEngine.daysBetween(declaration, evidenceEnd,
+                                                             calendar: calendar))
+        let chaseRecords = analysis.effectiveSets.filter {
+            $0.sample.exerciseID == exerciseID
+                && $0.sample.completedAt >= declaration
+                && $0.sample.completedAt <= evidenceEnd
+                && ($0.verifiedAt ?? .distantFuture) <= evidenceEnd
+        }
+        let chaseDays = Set(chaseRecords.map {
+            calendar.dateKey(for: $0.sample.completedAt)
+        }).count
+        let nearFloor = Double(priorBest) * Double(max(0, nearMaxPercent)) / 100
+        let nearSessions = Set(chaseRecords.lazy.filter {
+            Double($0.e1RMGrams) >= nearFloor
+        }.map { $0.sample.workoutID }).count
+        let bestAfterCall = chaseRecords.map(\.e1RMGrams).max() ?? 0
+        let crossingProgress = goal.targetValue > 0
+            ? Double(bestAfterCall) / Double(goal.targetValue) : 0
+        let landingLimit = landingPercent.map { 1 + Double(max(0, $0)) / 100 }
+        let precisionProgress: Double = {
+            guard let crossing, let landingLimit else { return crossing == nil ? 0 : 1 }
+            let landing = Double(crossing.e1RMGrams) / Double(goal.targetValue)
+            return min(1, landingLimit / max(landingLimit, landing))
+        }()
+
+        var components = [
+            Double(priorDays) / Double(max(1, minPriorDays)),
+            targetRatio,
+            minOpenDays > 0 ? Double(heldDays) / Double(minOpenDays) : 1,
+            minChaseDays > 0 ? Double(chaseDays) / Double(minChaseDays) : 1,
+            min(1, crossingProgress),
+        ]
+        if nearMaxSessions > 0 {
+            components.append(Double(nearSessions) / Double(nearMaxSessions))
+        }
+        if landingPercent != nil { components.append(precisionProgress) }
+        let progress = min(1, components.min() ?? 0)
+        let label = "\(chaseDays)/\(max(0, minChaseDays)) chase days · \(heldDays)/\(max(0, minOpenDays)) held"
+
+        guard priorBest > 0,
+              priorDays >= minPriorDays,
+              Double(goal.targetValue) >= Double(priorBest) * (1 + margin),
+              heldDays >= minOpenDays,
+              chaseDays >= minChaseDays,
+              nearSessions >= nearMaxSessions,
+              let crossing else {
+            return CallReceiptState(receipt: nil, progress: min(0.999, progress),
+                                    label: label)
+        }
+        let landing = Double(crossing.e1RMGrams) / Double(goal.targetValue)
+        if let landingLimit, landing > landingLimit {
+            return CallReceiptState(receipt: nil, progress: min(0.999, progress),
+                                    label: "Landed above the +\(landingPercent ?? 0)% window")
+        }
+        let earnedAt = max(crossing.sample.completedAt,
+                           crossing.verifiedAt ?? crossing.sample.completedAt)
+        return CallReceiptState(
+            receipt: CallReceipt(goal: goal, crossing: crossing, earnedAt: earnedAt,
+                                 bucket: bucket, priorBest: priorBest, priorDays: priorDays,
+                                 heldDays: heldDays, chaseDays: chaseDays,
+                                 nearMaxSessions: nearSessions, landingFraction: landing),
+            progress: 1,
+            label: "Call landed · \(chaseDays) chase days · \(heldDays) held")
     }
 
-    private func calledShotState(upTo date: Date) -> (goals: Int, buckets: Int) {
-        let qualifyingGoals = completedGoals.compactMap(qualifyingCalledShot)
-            .filter { $0.completedAt <= date }
-        return (qualifyingGoals.count, Set(qualifyingGoals.map(\.bucket)).count)
+    private func callReceiptStates(for def: ProgressionConfig.BadgeDef,
+                                   landingPercent: Int? = nil,
+                                   nearMaxSessions: Int = 0) -> [CallReceiptState] {
+        input.goals.filter { $0.kind == .prTarget && $0.exerciseID != nil }
+            .sorted {
+                if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            .map {
+                callReceiptState(
+                    $0,
+                    marginPercent: def.params["marginPercent"] ?? 3,
+                    minPriorDays: max(1, def.params["minPriorDays"] ?? 3),
+                    minOpenDays: max(0, def.params["minOpenDays"] ?? 14),
+                    minChaseDays: max(0, def.params["minChaseDays"] ?? 3),
+                    nearMaxSessions: max(0, nearMaxSessions),
+                    nearMaxPercent: def.params["nearMaxPercent"] ?? 90,
+                    landingPercent: landingPercent)
+            }
     }
 
-    private func calledShot(_ def: ProgressionConfig.BadgeDef) -> BadgeGrant? {
-        let needed = def.params["threshold"] ?? 5
-        let bucketCount = def.params["buckets"] ?? 3
-        var goals = 0
-        var buckets: Set<Int> = []
-        for goal in completedGoals {
-            guard let shot = qualifyingCalledShot(goal) else { continue }
-            goals += 1
-            buckets.insert(shot.bucket)
-            if goals >= needed, buckets.count >= bucketCount {
-                return BadgeGrant(key: def.key, earnedAt: shot.completedAt,
-                                  valueSnapshot: goals, exerciseID: goal.exerciseID)
+    private func goalGetterState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let days = max(1, def.params["minOpenDays"] ?? 3)
+        var best = 0.0
+        var bestHeld = 0
+        for goal in input.goals.sorted(by: { $0.createdAt < $1.createdAt }) {
+            let end = min(asOf, goal.completedAt ?? asOf)
+            let held = max(0, ProgressionEngine.daysBetween(goal.createdAt, end,
+                                                             calendar: calendar))
+            bestHeld = max(bestHeld, min(days, held))
+            let holdProgress = min(1, Double(held) / Double(days))
+            best = max(best, 0.5 * holdProgress + (goal.completedAt == nil ? 0 : 0.5))
+            if held >= days, let completedAt = goal.completedAt, completedAt <= asOf {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: completedAt,
+                                      valueSnapshot: held, exerciseID: goal.exerciseID),
+                    progress: 1,
+                    label: "Goal held \(held) days and completed")
             }
         }
-        return nil
+        return ContractState(grant: nil, progress: min(0.99, best),
+                             label: "\(bestHeld) of \(days) days held · then complete")
+    }
+
+    private func takeAimState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let minPrior = max(1, def.params["minPriorDays"] ?? 3)
+        let neededDays = max(1, def.params["minChaseDays"] ?? 2)
+        let windowDays = max(1, def.params["windowDays"] ?? 14)
+        let margin = Double(max(0, def.params["marginPercent"] ?? 3)) / 100
+        var best = 0.0
+        var bestLabel = "Call +3%, then train twice within 14 days"
+        for goal in input.goals where goal.kind == .prTarget {
+            guard let exerciseID = goal.exerciseID else { continue }
+            let declaration = max(goal.createdAt, goal.startDate)
+            let prior = analysis.effectiveSets.filter {
+                $0.sample.exerciseID == exerciseID
+                    && $0.sample.completedAt < declaration
+                    && ($0.verifiedAt ?? .distantFuture) <= declaration
+            }
+            let priorBest = prior.map(\.e1RMGrams).max() ?? 0
+            let priorDays = Set(prior.map { calendar.dateKey(for: $0.sample.completedAt) }).count
+            let deadline = calendar.date(byAdding: .day, value: windowDays,
+                                         to: declaration) ?? declaration
+            // Editing a PR target ends the original call, even inside its 14-day window.
+            let chaseEnd = min(asOf, deadline, goal.endDate ?? asOf)
+            let chase = analysis.effectiveSets.filter {
+                $0.sample.exerciseID == exerciseID
+                    && $0.sample.completedAt >= declaration
+                    && $0.sample.completedAt <= chaseEnd
+                    && ($0.verifiedAt ?? .distantFuture) <= chaseEnd
+            }
+            let days = Dictionary(grouping: chase, by: {
+                calendar.dateKey(for: $0.sample.completedAt)
+            }).values.compactMap { records in records.min { $0.sample.completedAt < $1.sample.completedAt } }
+                .sorted { $0.sample.completedAt < $1.sample.completedAt }
+            let priorPart = Double(priorDays) / Double(minPrior)
+            let marginPart = priorBest > 0
+                ? Double(goal.targetValue) / (Double(priorBest) * (1 + margin)) : 0
+            let chasePart = Double(days.count) / Double(neededDays)
+            let progress = min(1, min(priorPart, min(marginPart, chasePart)))
+            if progress > best {
+                best = progress
+                bestLabel = "\(days.count) of \(neededDays) chase days · \(priorDays)/\(minPrior) prior days"
+            }
+            if priorDays >= minPrior,
+               Double(goal.targetValue) >= Double(priorBest) * (1 + margin),
+               days.count >= neededDays {
+                let evidence = days[neededDays - 1]
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: evidence.sample.completedAt,
+                                      valueSnapshot: days.count,
+                                      workoutID: evidence.sample.workoutID,
+                                      exerciseID: exerciseID),
+                    progress: 1,
+                    label: "\(neededDays) of \(neededDays) chase days inside \(windowDays) days")
+            }
+        }
+        return ContractState(grant: nil, progress: min(0.99, best), label: bestLabel)
+    }
+
+    private struct StandingWeekEvidence {
+        let week: Int
+        let earnedAt: Date
+        let workoutID: UUID
+        let exerciseID: UUID
+    }
+
+    private func standingOrdersState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["weeks"] ?? 2)
+        let standingDays = max(1, def.params["minStandingDays"] ?? 4)
+        var evidenceByWeek: [Int: StandingWeekEvidence] = [:]
+        for goal in input.goals where goal.kind == .prTarget {
+            guard let exerciseID = goal.exerciseID else { continue }
+            let declaration = max(goal.createdAt, goal.startDate)
+            let close = min(asOf, min(goal.completedAt ?? asOf, goal.endDate ?? asOf))
+            guard close >= declaration else { continue }
+            for weekStart in ProgressionEngine.weekStarts(
+                from: declaration, upToWeekContaining: close,
+                calendar: calendar, includeFinal: true) {
+                guard let weekEnd = calendar.date(byAdding: .weekOfYear, value: 1,
+                                                  to: weekStart) else { continue }
+                let overlapStart = max(declaration, weekStart)
+                let overlapEnd = min(close, weekEnd.addingTimeInterval(-0.001))
+                guard overlapEnd >= overlapStart else { continue }
+                let dayCount = ProgressionEngine.daysBetween(overlapStart, overlapEnd,
+                                                              calendar: calendar) + 1
+                guard dayCount >= standingDays else { continue }
+                let trained = analysis.effectiveSets.filter {
+                    $0.sample.exerciseID == exerciseID
+                        && $0.sample.completedAt >= overlapStart
+                        && $0.sample.completedAt <= overlapEnd
+                }.min { $0.sample.completedAt < $1.sample.completedAt }
+                guard let trained else { continue }
+                let fourthDay = calendar.date(byAdding: .day, value: standingDays - 1,
+                                              to: calendar.startOfDay(for: overlapStart))
+                    ?? overlapStart
+                let earnedAt = max(trained.sample.completedAt, fourthDay)
+                guard earnedAt <= close else { continue }
+                let ordinal = ProgressionEngine.weekOrdinal(weekStart, calendar: calendar)
+                let item = StandingWeekEvidence(week: ordinal, earnedAt: earnedAt,
+                                                workoutID: trained.sample.workoutID,
+                                                exerciseID: exerciseID)
+                if evidenceByWeek[ordinal].map({ $0.earnedAt > earnedAt }) ?? true {
+                    evidenceByWeek[ordinal] = item
+                }
+            }
+        }
+        let banked = evidenceByWeek.values.sorted { $0.earnedAt < $1.earnedAt }
+        if banked.count >= target {
+            let item = banked[target - 1]
+            return ContractState(
+                grant: BadgeGrant(key: def.key, earnedAt: item.earnedAt,
+                                  valueSnapshot: target, workoutID: item.workoutID,
+                                  exerciseID: item.exerciseID),
+                progress: 1,
+                label: "\(target) of \(target) standing-call weeks")
+        }
+        return ContractState(grant: nil, progress: Double(banked.count) / Double(target),
+                             label: "\(banked.count) of \(target) standing-call weeks")
+    }
+
+    private func marksmanState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let states = callReceiptStates(for: def)
+        if let receipt = states.compactMap(\.receipt).min(by: { $0.earnedAt < $1.earnedAt }) {
+            return ContractState(
+                grant: BadgeGrant(key: def.key, earnedAt: receipt.earnedAt,
+                                  valueSnapshot: Int((receipt.landingFraction * 100).rounded()),
+                                  workoutID: receipt.crossing.sample.workoutID,
+                                  exerciseID: receipt.goal.exerciseID),
+                progress: 1,
+                label: "Called shot landed")
+        }
+        let best = states.max { $0.progress < $1.progress }
+        return ContractState(grant: nil, progress: best?.progress ?? 0,
+                             label: best?.label ?? "Declare a +3% call")
+    }
+
+    private struct NearMaxDay {
+        let dayKey: Int
+        let date: Date
+        let workoutID: UUID
+        let exerciseID: UUID
+    }
+
+    private func underTheCallState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["nearMaxDays"] ?? 16)
+        let windowWeeks = max(1, def.params["windowWeeks"] ?? 18)
+        let nearFraction = Double(def.params["nearMaxPercent"] ?? 90) / 100
+        var byDay: [Int: NearMaxDay] = [:]
+        for goal in input.goals where goal.kind == .prTarget {
+            guard let exerciseID = goal.exerciseID else { continue }
+            let declaration = max(goal.createdAt, goal.startDate)
+            let prior = analysis.effectiveSets.filter {
+                $0.sample.exerciseID == exerciseID
+                    && $0.sample.completedAt < declaration
+                    && ($0.verifiedAt ?? .distantFuture) <= declaration
+            }
+            guard let priorBest = prior.map(\.e1RMGrams).max(), priorBest > 0 else { continue }
+            let close = min(asOf, min(goal.completedAt ?? asOf, goal.endDate ?? asOf))
+            for record in analysis.effectiveSets {
+                guard record.sample.exerciseID == exerciseID,
+                      record.sample.completedAt >= declaration,
+                      record.sample.completedAt <= close,
+                      let verified = record.verifiedAt, verified <= close,
+                      Double(record.e1RMGrams) >= Double(priorBest) * nearFraction else { continue }
+                let key = calendar.dateKey(for: record.sample.completedAt)
+                let activation = max(record.sample.completedAt, verified)
+                let item = NearMaxDay(dayKey: key, date: activation,
+                                      workoutID: record.sample.workoutID,
+                                      exerciseID: exerciseID)
+                if byDay[key].map({ $0.date > activation }) ?? true { byDay[key] = item }
+            }
+        }
+        let days = byDay.values.sorted { $0.date < $1.date }
+        var start = 0
+        var best = 0
+        for end in days.indices {
+            while start < end,
+                  ProgressionEngine.daysBetween(days[start].date, days[end].date,
+                                                calendar: calendar) > windowWeeks * 7 {
+                start += 1
+            }
+            let count = end - start + 1
+            best = max(best, count)
+            if count >= target {
+                let day = days[end]
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: day.date,
+                                      valueSnapshot: count, workoutID: day.workoutID,
+                                      exerciseID: day.exerciseID),
+                    progress: 1,
+                    label: "\(target) of \(target) near-max call days")
+            }
+        }
+        return ContractState(grant: nil, progress: Double(best) / Double(target),
+                             label: "\(best) of \(target) near-max call days")
+    }
+
+    private func enabledCallBucketTarget(_ configured: Int, at date: Date) -> Int {
+        let start = calendar.date(byAdding: .day, value: -28, to: date) ?? date
+        let required = requiredStrengthBuckets(in: DateInterval(
+            start: start, end: date.addingTimeInterval(0.001)))
+        return required.isEmpty ? 0 : min(max(1, configured), required.count)
+    }
+
+    private func spreadShotState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let receipts = callReceiptStates(for: def).compactMap(\.receipt)
+            .sorted { $0.earnedAt < $1.earnedAt }
+        let monthTarget = max(1, def.params["calendarMonths"] ?? 3)
+        let configuredBuckets = max(1, def.params["buckets"] ?? 4)
+        var months: Set<Int> = []
+        var buckets: Set<Int> = []
+        var best = 0.0
+        var bestLabel = "0 regions · 0 months"
+        for receipt in receipts {
+            let parts = calendar.dateComponents([.year, .month], from: receipt.earnedAt)
+            months.insert((parts.year ?? 0) * 100 + (parts.month ?? 0))
+            buckets.insert(receipt.bucket)
+            let bucketTarget = enabledCallBucketTarget(configuredBuckets, at: receipt.earnedAt)
+            guard bucketTarget > 0 else { continue }
+            let progress = min(Double(buckets.count) / Double(bucketTarget),
+                               Double(months.count) / Double(monthTarget))
+            if progress > best {
+                best = progress
+                bestLabel = "\(buckets.count)/\(bucketTarget) regions · \(months.count)/\(monthTarget) months"
+            }
+            if buckets.count >= bucketTarget, months.count >= monthTarget {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: receipt.earnedAt,
+                                      valueSnapshot: buckets.count,
+                                      workoutID: receipt.crossing.sample.workoutID,
+                                      exerciseID: receipt.goal.exerciseID),
+                    progress: 1,
+                    label: bestLabel)
+            }
+        }
+        return ContractState(grant: nil, progress: min(0.99, best), label: bestLabel)
+    }
+
+    private func serialAchieverState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["threshold"] ?? 10)
+        let exerciseTarget = max(1, def.params["exercises"] ?? 4)
+        let receipts = callReceiptStates(for: def).compactMap(\.receipt)
+            .sorted { $0.earnedAt < $1.earnedAt }
+        var exercises: Set<UUID> = []
+        for (index, receipt) in receipts.enumerated() {
+            if let id = receipt.goal.exerciseID { exercises.insert(id) }
+            let count = index + 1
+            if count >= target, exercises.count >= exerciseTarget {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: receipt.earnedAt,
+                                      valueSnapshot: count,
+                                      workoutID: receipt.crossing.sample.workoutID,
+                                      exerciseID: receipt.goal.exerciseID),
+                    progress: 1,
+                    label: "\(count)/\(target) calls · \(exercises.count)/\(exerciseTarget) lifts")
+            }
+        }
+        let progress = min(Double(receipts.count) / Double(target),
+                           Double(exercises.count) / Double(exerciseTarget))
+        return ContractState(grant: nil, progress: progress,
+                             label: "\(receipts.count)/\(target) calls · \(exercises.count)/\(exerciseTarget) lifts")
+    }
+
+    private func calledShotState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let target = max(1, def.params["threshold"] ?? 6)
+        let configuredBuckets = max(1, def.params["buckets"] ?? 5)
+        let receipts = callReceiptStates(for: def).compactMap(\.receipt)
+            .sorted { $0.earnedAt < $1.earnedAt }
+        var buckets: Set<Int> = []
+        var lastTarget = enabledCallBucketTarget(configuredBuckets, at: asOf)
+        for (index, receipt) in receipts.enumerated() {
+            buckets.insert(receipt.bucket)
+            lastTarget = enabledCallBucketTarget(configuredBuckets, at: receipt.earnedAt)
+            let count = index + 1
+            if lastTarget > 0, count >= target, buckets.count >= lastTarget {
+                return ContractState(
+                    grant: BadgeGrant(key: def.key, earnedAt: receipt.earnedAt,
+                                      valueSnapshot: count,
+                                      workoutID: receipt.crossing.sample.workoutID,
+                                      exerciseID: receipt.goal.exerciseID),
+                    progress: 1,
+                    label: "\(count)/\(target) calls · \(buckets.count)/\(lastTarget) regions")
+            }
+        }
+        let bucketProgress = lastTarget > 0 ? Double(buckets.count) / Double(lastTarget) : 0
+        return ContractState(
+            grant: nil,
+            progress: min(Double(receipts.count) / Double(target), bucketProgress),
+            label: "\(receipts.count)/\(target) calls · \(buckets.count)/\(max(0, lastTarget)) regions")
+    }
+
+    private func deadeyeState(_ def: ProgressionConfig.BadgeDef) -> ContractState {
+        let nearTarget = max(1, def.params["nearMaxSessions"] ?? 8)
+        let states = callReceiptStates(
+            for: def,
+            landingPercent: def.params["landingPercent"] ?? 3,
+            nearMaxSessions: nearTarget)
+        if let receipt = states.compactMap(\.receipt).min(by: { $0.earnedAt < $1.earnedAt }) {
+            return ContractState(
+                grant: BadgeGrant(key: def.key, earnedAt: receipt.earnedAt,
+                                  valueSnapshot: receipt.nearMaxSessions,
+                                  workoutID: receipt.crossing.sample.workoutID,
+                                  exerciseID: receipt.goal.exerciseID),
+                progress: 1,
+                label: "Deadeye call landed within 3%")
+        }
+        let best = states.max { $0.progress < $1.progress }
+        return ContractState(grant: nil, progress: best?.progress ?? 0,
+                             label: best?.label ?? "Declare an 8% long-trained call")
     }
 
     private struct BullseyeDelivery {

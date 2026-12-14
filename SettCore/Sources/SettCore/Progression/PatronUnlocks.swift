@@ -9,15 +9,23 @@ import Foundation
 /// makes them idempotent and fully retroactive for existing users.
 public enum PatronUnlocks {
 
+    /// The three visual rewards inside every patron/rarity band. Keeping this
+    /// assignment beside the patron partition gives Forms, Scouters, realms, the
+    /// trophy case, and the roadmap one canonical badge-to-reward answer.
+    public enum RewardTrack: String, CaseIterable, Sendable {
+        case form, scouter, realm
+    }
+
     /// The canonical badge→patron partition, exhaustive over the live badge
     /// catalog. Every badge key appears in exactly one domain; this table is
     /// the single source of truth, and the tests hold it against the config so
     /// a badge rename breaks a test, not the feature. Keys retired from the live
     /// catalog move to `retiredDomains` — they are never simply deleted.
     static let domains: [CharacterKey: Set<String>] = [
-        .vego:   ["new_ceiling", "limit_break", "triple_threat", "scanner_breaker",
-                  "power_to_weight",
-                  "rival_slayer", "singularity_witness"],
+        .vego:   ["new_ceiling", "clean_break", "ember_vigil",
+                  "triple_threat", "forge_ladder", "limit_break",
+                  "scanner_breaker", "rival_slayer", "power_to_weight",
+                  "singularity_witness", "six_crowns", "ember_dynasty"],
         .barok:  ["heavy_day", "twice_struck", "standing_stone",
                   "peak_week", "new_seam", "bedrock",
                   "high_bench", "in_the_zone", "the_ascent",
@@ -26,8 +34,10 @@ public enum PatronUnlocks {
                   "steady_flame", "clockwork", "long_vigil",
                   "chamber_resident", "undimmed", "unbroken_cadence",
                   "kept_year", "clockspire_engine", "unbroken_year"],
-        .torren: ["goal_getter", "marksman", "bullseye", "serial_achiever", "called_shot",
-                  "raised_bar", "range_warden"],
+        .torren: ["goal_getter", "take_aim", "standing_orders",
+                  "marksman", "bullseye", "under_the_call",
+                  "spread_shot", "raised_bar", "serial_achiever",
+                  "called_shot", "deadeye", "range_warden"],
         .luma:   ["surge_rider", "lossless", "duty_cycle",
                   "even_trace", "deload_discipline", "steady_state",
                   "verified_hypothesis", "controlled_descent", "recovery_protocol",
@@ -85,27 +95,93 @@ public enum PatronUnlocks {
         return map
     }()
 
-    /// Patron form rungs are earned inside the patron's own domain. The user's
-    /// power level still controls the shared frame material, but portrait art
-    /// advances only when that patron's badge work has earned the rung.
-    private static let formRungs: [CharacterKey: [[String]]] = [
-        .vego:   [["limit_break", "triple_threat"],
-                  ["scanner_breaker", "power_to_weight", "rival_slayer"],
-                  ["singularity_witness"]],
-        .barok:  [["peak_week"], ["high_bench"], ["atlas_month"]],
-        .nyra:   [["steady_flame"], ["chamber_resident"], ["kept_year"]],
-        .torren: [["marksman"], ["serial_achiever"], ["called_shot"]],
-        .luma:   [["even_trace"], ["verified_hypothesis"], ["rested_edge"]],
-        .gosi:   [["many_angles"], ["full_arsenal"], ["bottomless"]],
-        .zyn:    [["bounce_back"], ["second_wind"], ["phoenix"]],
-        .orin:   [["trim_the_sails"], ["cross_bearing"], ["master_of_seasons"]],
+    /// Exact 4x3 reward grid. The first badge in each rarity band pays the Form,
+    /// the second pays the Scouter material, and the third advances the realm.
+    /// Vego's bronze Form and iron Scouter are issued on day zero; their two bronze
+    /// badges certify those slots instead of granting duplicate art.
+    private static let rewardBadges: [CharacterKey: [BadgeRarity: [RewardTrack: String]]] = [
+        .vego: [
+            .bronze: [.form: "new_ceiling", .scouter: "clean_break", .realm: "ember_vigil"],
+            .silver: [.form: "triple_threat", .scouter: "forge_ladder", .realm: "limit_break"],
+            .gold: [.form: "scanner_breaker", .scouter: "rival_slayer", .realm: "power_to_weight"],
+            .legendary: [.form: "singularity_witness", .scouter: "six_crowns", .realm: "ember_dynasty"],
+        ],
+        .barok: [
+            .bronze: [.form: "heavy_day", .scouter: "twice_struck", .realm: "standing_stone"],
+            .silver: [.form: "peak_week", .scouter: "new_seam", .realm: "bedrock"],
+            .gold: [.form: "high_bench", .scouter: "in_the_zone", .realm: "the_ascent"],
+            .legendary: [.form: "atlas_month", .scouter: "keystone", .realm: "atlas_age"],
+        ],
+        .nyra: [
+            .bronze: [.form: "ignition", .scouter: "even_burn", .realm: "pilot_light"],
+            .silver: [.form: "steady_flame", .scouter: "clockwork", .realm: "long_vigil"],
+            .gold: [.form: "chamber_resident", .scouter: "undimmed", .realm: "unbroken_cadence"],
+            .legendary: [.form: "kept_year", .scouter: "clockspire_engine", .realm: "unbroken_year"],
+        ],
+        .torren: [
+            .bronze: [.form: "goal_getter", .scouter: "take_aim", .realm: "standing_orders"],
+            .silver: [.form: "marksman", .scouter: "bullseye", .realm: "under_the_call"],
+            .gold: [.form: "spread_shot", .scouter: "raised_bar", .realm: "serial_achiever"],
+            .legendary: [.form: "called_shot", .scouter: "deadeye", .realm: "range_warden"],
+        ],
+        .luma: [
+            .bronze: [.form: "surge_rider", .scouter: "lossless", .realm: "duty_cycle"],
+            .silver: [.form: "even_trace", .scouter: "deload_discipline", .realm: "steady_state"],
+            .gold: [.form: "verified_hypothesis", .scouter: "controlled_descent", .realm: "recovery_protocol"],
+            .legendary: [.form: "rested_edge", .scouter: "unified_theory", .realm: "perpetual_motion"],
+        ],
+        .gosi: [
+            .bronze: [.form: "explorer", .scouter: "full_circle", .realm: "well_tended"],
+            .silver: [.form: "many_angles", .scouter: "no_weak_link", .realm: "perfect_form"],
+            .gold: [.form: "full_arsenal", .scouter: "full_spectrum", .realm: "no_cold_corners"],
+            .legendary: [.form: "bottomless", .scouter: "master_of_arms", .realm: "wellspring_eternal"],
+        ],
+        .zyn: [
+            .bronze: [.form: "momentum", .scouter: "quiet_answer", .realm: "live_current"],
+            .silver: [.form: "bounce_back", .scouter: "chain_reaction", .realm: "undercurrent"],
+            .gold: [.form: "second_wind", .scouter: "hidden_reserve", .realm: "unbowed"],
+            .legendary: [.form: "phoenix", .scouter: "still_thunder", .realm: "greencrown"],
+        ],
+        .orin: [
+            .bronze: [.form: "baseline", .scouter: "first_bearing", .realm: "first_watch"],
+            .silver: [.form: "trim_the_sails", .scouter: "steady_hand", .realm: "set_the_course"],
+            .gold: [.form: "cross_bearing", .scouter: "true_north", .realm: "held_course"],
+            .legendary: [.form: "master_of_seasons", .scouter: "polaris", .realm: "great_circle"],
+        ],
     ]
+
+    private static let rewardByBadgeKey: [String: (track: RewardTrack, rarity: BadgeRarity)] = {
+        var result: [String: (RewardTrack, BadgeRarity)] = [:]
+        for bands in rewardBadges.values {
+            for (rarity, tracks) in bands {
+                for (track, key) in tracks { result[key] = (track, rarity) }
+            }
+        }
+        return result
+    }()
 
     /// The patron whose domain contains `key`, or nil for unknown keys.
     /// Unknown keys are ignored rather than trapped — a config/app version skew
     /// must never take patron unlocks down with it.
     public static func patron(forBadgeKey key: String) -> CharacterKey? {
         patronByBadgeKey[key]
+    }
+
+    public static func rewardTrack(forBadgeKey key: String) -> RewardTrack? {
+        rewardByBadgeKey[key]?.track
+    }
+
+    public static func rewardRarity(forBadgeKey key: String) -> BadgeRarity? {
+        rewardByBadgeKey[key]?.rarity
+    }
+
+    public static func badgeKey(for patron: CharacterKey, rarity: BadgeRarity,
+                                track: RewardTrack) -> String? {
+        rewardBadges[patron]?[rarity]?[track]
+    }
+
+    public static func badgeKeys(for patron: CharacterKey, track: RewardTrack) -> [String] {
+        BadgeRarity.allCases.compactMap { badgeKey(for: patron, rarity: $0, track: track) }
     }
 
     /// Every patron awake given the earned badge keys. Always includes .vego
@@ -120,22 +196,45 @@ public enum PatronUnlocks {
         return unlocked
     }
 
-    /// Returns the highest portrait rung paid for by any earned badge in the
-    /// patron's domain. A rung is intentionally OR-based: each listed badge is
-    /// an equivalent proof of that transformation, while later rungs dominate.
+    /// Returns the highest portrait rung paid for by the exact Form badge in each
+    /// band. Bronze is Form I/base, silver Form II, gold Form III, legendary Final.
     public static func formTier(for patron: CharacterKey,
                                 badgeKeys: some Sequence<String>) -> TransformationTier {
         let earned = Set(badgeKeys)
-        let rungs = formRungs[patron] ?? []
         var tier: TransformationTier = .base
-        for (index, rung) in rungs.enumerated() where rung.contains(where: earned.contains) {
-            tier = switch index {
-            case 0: .ascendant
-            case 1: .radiant
-            default: .zenith
-            }
+        if let key = badgeKey(for: patron, rarity: .silver, track: .form), earned.contains(key) {
+            tier = .ascendant
+        }
+        if let key = badgeKey(for: patron, rarity: .gold, track: .form), earned.contains(key) {
+            tier = .radiant
+        }
+        if let key = badgeKey(for: patron, rarity: .legendary, track: .form), earned.contains(key) {
+            tier = .zenith
         }
         return tier
+    }
+
+    /// Highest material band earned for this patron's instrument. Vego's iron
+    /// instrument is issued at install; every other patron reveals their unique
+    /// chassis with their bronze Scouter badge.
+    public static func scouterRarity(for patron: CharacterKey,
+                                     badgeKeys: some Sequence<String>) -> BadgeRarity? {
+        let earned = Set(badgeKeys)
+        var rarity: BadgeRarity? = patron == .vego ? .bronze : nil
+        for candidate in BadgeRarity.allCases {
+            if let key = badgeKey(for: patron, rarity: candidate, track: .scouter),
+               earned.contains(key) {
+                rarity = candidate
+            }
+        }
+        return rarity
+    }
+
+    /// Before a patron's own chassis is earned, their readings remain on Vego's
+    /// issued instrument instead of leaking a locked Scouter silhouette.
+    public static func scouterCharacter(for patron: CharacterKey,
+                                        badgeKeys: some Sequence<String>) -> CharacterKey {
+        scouterRarity(for: patron, badgeKeys: badgeKeys) == nil ? .vego : patron
     }
 
     /// One-line story-voice hint for a locked patron card. Vego is never shown

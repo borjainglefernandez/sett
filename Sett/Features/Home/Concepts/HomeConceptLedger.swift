@@ -475,6 +475,7 @@ struct HomeConceptLedgerView: View {
         case .verdant: Color(dynamicLight: 0x3B9B69, dark: 0x3B9B69)
         case .barrens: Color(dynamicLight: 0xAD6F32, dark: 0xAD6F32)
         case .obsidian: Color(dynamicLight: 0x65539B, dark: 0x65539B)
+        default: SettColor.heroCyan
         }
     }
 }

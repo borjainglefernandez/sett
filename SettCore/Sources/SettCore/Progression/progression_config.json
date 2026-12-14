@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "effectiveSet": {
     "minReps": 1,
     "maxReps": 100,
@@ -19,7 +19,8 @@
   },
   "prVerification": {
     "provisionalAboveFraction": 0.15,
-    "verifyWithinFraction": 0.1
+    "verifyWithinFraction": 0.1,
+    "minPriorDistinctDaySessions": 1
   },
   "powerLevel": {
     "strengthWindowDays": 90,
@@ -53,23 +54,46 @@
       "character": "vego",
       "threshold": 1
     },
+    "clean_break": {
+      "name": "Clean Break",
+      "rarity": "bronze",
+      "character": "vego",
+      "marginPercent": 3,
+      "minPriorDays": 4
+    },
+    "ember_vigil": {
+      "name": "Ember Vigil",
+      "rarity": "bronze",
+      "character": "vego",
+      "prWeeks": 3,
+      "untrainedWeekShields": 1
+    },
     "limit_break": {
       "name": "Limit Break",
       "rarity": "silver",
       "character": "vego",
-      "threshold": 10
+      "threshold": 80,
+      "minExercises": 8
     },
     "triple_threat": {
       "name": "Triple Threat",
       "rarity": "silver",
       "character": "vego",
-      "threshold": 3
+      "threshold": 3,
+      "minRecordAgeWeeks": 4
+    },
+    "forge_ladder": {
+      "name": "Forge Ladder",
+      "rarity": "silver",
+      "character": "vego",
+      "threshold": 6,
+      "windowWeeks": 20
     },
     "scanner_breaker": {
       "name": "Scanner-Breaker",
       "rarity": "gold",
       "character": "vego",
-      "threshold": 9000,
+      "threshold": 11500,
       "historyWeeks": 8
     },
     "power_to_weight": {
@@ -92,6 +116,21 @@
       "rarity": "legendary",
       "character": "vego",
       "cycles": 2
+    },
+    "six_crowns": {
+      "name": "Every Crown",
+      "rarity": "legendary",
+      "character": "vego",
+      "windowWeeks": 12,
+      "minRecordAgeWeeks": 12,
+      "minPriorDays": 12
+    },
+    "ember_dynasty": {
+      "name": "Ember Dynasty",
+      "rarity": "legendary",
+      "character": "vego",
+      "months": 12,
+      "minPriorDays": 4
     },
     "heavy_day": {
       "name": "Heavy Day",
@@ -305,13 +344,34 @@
       "name": "Goal Getter",
       "rarity": "bronze",
       "character": "torren",
-      "threshold": 1
+      "threshold": 1,
+      "minOpenDays": 3
+    },
+    "take_aim": {
+      "name": "Take Aim",
+      "rarity": "bronze",
+      "character": "torren",
+      "marginPercent": 3,
+      "minPriorDays": 3,
+      "minChaseDays": 2,
+      "windowDays": 14
+    },
+    "standing_orders": {
+      "name": "Standing Orders",
+      "rarity": "bronze",
+      "character": "torren",
+      "weeks": 2,
+      "minStandingDays": 4
     },
     "marksman": {
       "name": "Marksman",
       "rarity": "silver",
       "character": "torren",
-      "threshold": 1
+      "threshold": 1,
+      "marginPercent": 3,
+      "minPriorDays": 3,
+      "minOpenDays": 14,
+      "minChaseDays": 3
     },
     "bullseye": {
       "name": "Bullseye",
@@ -328,14 +388,53 @@
       "name": "Serial Achiever",
       "rarity": "gold",
       "character": "torren",
-      "threshold": 10
+      "threshold": 10,
+      "exercises": 4,
+      "marginPercent": 3,
+      "minPriorDays": 3,
+      "minOpenDays": 14,
+      "minChaseDays": 3
     },
     "called_shot": {
       "name": "Called Shot",
       "rarity": "legendary",
       "character": "torren",
-      "threshold": 5,
-      "buckets": 3
+      "threshold": 6,
+      "buckets": 5,
+      "marginPercent": 5,
+      "minPriorDays": 3,
+      "minOpenDays": 21,
+      "minChaseDays": 6
+    },
+    "under_the_call": {
+      "name": "Under the Call",
+      "rarity": "silver",
+      "character": "torren",
+      "nearMaxDays": 16,
+      "nearMaxPercent": 90,
+      "windowWeeks": 18
+    },
+    "spread_shot": {
+      "name": "Spread Shot",
+      "rarity": "gold",
+      "character": "torren",
+      "buckets": 4,
+      "calendarMonths": 3,
+      "marginPercent": 3,
+      "minPriorDays": 3,
+      "minOpenDays": 14,
+      "minChaseDays": 3
+    },
+    "deadeye": {
+      "name": "Deadeye",
+      "rarity": "legendary",
+      "character": "torren",
+      "marginPercent": 8,
+      "minPriorDays": 24,
+      "minOpenDays": 28,
+      "nearMaxSessions": 8,
+      "nearMaxPercent": 90,
+      "landingPercent": 3
     },
     "surge_rider": {
       "name": "Surge Rider",
@@ -763,36 +862,7 @@
       "returnWindowWeeks": 2
     }
   },
-  "badgeAttention": {
-    "marksman": {
-      "name": "Marksman",
-      "status": "NEXT — CALL RECEIPTS",
-      "eta": "wk 8-14",
-      "problem": "Live code grants on any completed PR target, but the catalog promises a real +3% call held for 14 days and chased on multiple days.",
-      "proposedFix": "Reuse the Bullseye evidence ledger for the first call: freeze best-at-declaration, require +3%, 14 open days, 3 chase days, and a verified first crossing."
-    },
-    "scanner_breaker": {
-      "name": "Scanner-Breaker",
-      "status": "NEXT — THRESHOLD DRIFT",
-      "eta": "wk 20-28",
-      "problem": "The live threshold is 9,000 after 8 weeks, while the current catalog and progression forecast place this milestone at 11,500.",
-      "proposedFix": "Move the live threshold to 11,500, keep the history floor visible as a separate chip, and recompute ETA from the user's actual PL pace."
-    },
-    "serial_achiever": {
-      "name": "Serial Achiever",
-      "status": "NEXT — GOAL FARM",
-      "eta": "mo 6-10",
-      "problem": "Live code counts any 10 completed goals, including quickly repeated frequency goals, instead of sustained called-shot craft.",
-      "proposedFix": "Count 10 qualifying called shots across at least 4 exercises. Every valid call counts; use the larger threshold instead of a monthly cap."
-    },
-    "called_shot": {
-      "name": "Called Shot",
-      "status": "NEXT — INCOMPLETE CALL",
-      "eta": "mo 11-14",
-      "problem": "Live code counts above-best completed goals without the promised margin, hold duration, chase days, enabled-scope coverage, or edit-reset receipts.",
-      "proposedFix": "Require 6 calls at +5%, held 21 days and chased on 6 days, covering min(5, enabled strength regions), with immutable declarations."
-    }
-  },
+  "badgeAttention": {},
   "rival": {
     "key": "vexeth",
     "name": "Emperor Vexeth, the Crimson Star",

@@ -14,11 +14,18 @@ struct HomeScannerVoiceTests {
         ]
 
         for patron in CharacterKey.allCases {
+            let push = MotivationQuotes.line(for: .push, patron: patron, seed: 41)
+            #expect(MotivationQuotes.pushByPatron[patron]?.contains(push) == true)
+            var reactions = Set<String>()
             for context in contexts {
                 let line = MotivationQuotes.homeLine(for: context, patron: patron, seed: 41)
                 #expect(!line.isEmpty)
                 #expect(line != "READING STABLE.")
+                #expect(!MotivationQuotes.push.contains(line))
+                #expect(MotivationQuotes.pushByPatron[patron]?.contains(line) == false)
+                reactions.insert(line)
             }
+            #expect(reactions.count == contexts.count, "\(patron) reused a fallback Home line")
         }
     }
 
@@ -41,7 +48,7 @@ struct ScannerGeometryTests {
         let readout = ScannerLayoutMode.full.readoutRect(in: canvas)
 
         #expect(readout == ScannerLayoutMode.workoutReadout)
-        #expect(CharacterKey.allCases.count == 7)
+        #expect(CharacterKey.allCases.count == 8)
 
         for character in CharacterKey.allCases {
             let skin = ScouterSkin.skin(for: character)
@@ -80,17 +87,28 @@ struct ScannerGeometryTests {
         #expect(skins.allSatisfy { (8...12).contains($0.compactSegmentCount) })
     }
 
-    @Test("every character ships a unique high-resolution production chassis")
+    @Test("Orin has a native compass with a visible dial and cardinal marks")
+    func nativeCompassChassis() {
+        let skin = ScouterSkin.skin(for: .orin)
+        let canvas = CGRect(origin: .zero, size: ScannerLayoutMode.workoutCanvas)
+        #expect(skin.chassisAssetName == nil)
+        #expect(skin.chassis == .compassDial)
+        #expect(skin.rail == .cardinalTicks)
+        #expect(!ScouterLensShape(skin: skin).path(in: canvas).isEmpty)
+        #expect(!ScannerChassisDetailShape(skin: skin).path(in: canvas).isEmpty)
+    }
+
+    @Test("each raster chassis ships distinct high-resolution artwork")
     func productionChassisAssetsShip() throws {
-        let skins = CharacterKey.allCases.map(ScouterSkin.skin(for:))
+        let skins = CharacterKey.allCases.filter { $0 != .orin }.map(ScouterSkin.skin(for:))
         let canvas = CGRect(origin: .zero, size: ScannerLayoutMode.workoutCanvas)
         let keepOut = ScannerLayoutMode.full.keepOutRect(in: canvas)
         var fingerprints = Set<UInt64>()
-        #expect(Set(skins.map(\.chassisAssetName)).count == CharacterKey.allCases.count)
+        #expect(Set(skins.compactMap(\.chassisAssetName)).count == skins.count)
 
         for skin in skins {
-            let image = try #require(UIImage(named: skin.chassisAssetName),
-                                     "Missing \(skin.chassisAssetName)")
+            let assetName = try #require(skin.chassisAssetName)
+            let image = try #require(UIImage(named: assetName), "Missing \(assetName)")
             let cgImage = try #require(image.cgImage)
             #expect(cgImage.width == 1_032, "\(skin.character.rawValue) chassis width drifted")
             #expect(cgImage.height == 708, "\(skin.character.rawValue) chassis height drifted")
@@ -115,7 +133,7 @@ struct ScannerGeometryTests {
             fingerprints.insert(pixels.fingerprint)
         }
 
-        #expect(fingerprints.count == CharacterKey.allCases.count,
+        #expect(fingerprints.count == skins.count,
                 "Production chassis artwork must be unique per character")
     }
 

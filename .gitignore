@@ -14,3 +14,8 @@ backend/__pycache__/
 backend/*.db
 # Personal-build skin packs (unlicensed fan art — never commit, never ship)
 Skins/
+# Local art reviews, roadmap renders and Xcode scratch builds
+/art-run-*.png
+/tmp/
+/output/
+/outputs/

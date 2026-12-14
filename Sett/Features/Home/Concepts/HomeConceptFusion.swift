@@ -1268,6 +1268,12 @@ private struct FusionPowerScannerTile: View {
         let nextForm = UserForm.form(forPL: form.nextPL)
         let previousPL = readingDelta == 0 ? nil : pl - readingDelta
         let telemetry = ScannerTelemetry.home(currentPL: pl, previousPL: previousPL)
+        let scouterCharacter = services.progression
+            .patronScouterCharacter(for: activeCharacter)
+        let scouterMaterial = services.progression
+            .patronScouterMaterial(for: activeCharacter)
+        let scouterRarity = services.progression
+            .patronScouterRarity(for: activeCharacter) ?? .bronze
         let percent = Int((form.progress(pl) * 100).rounded())
         let previousScanDescription = previousPL.map { "Previous scan \($0)." }
             ?? "No previous scan marker is available."
@@ -1278,20 +1284,21 @@ private struct FusionPowerScannerTile: View {
         }
 
         Button(action: onOpenExplanation) {
-            FusionTile(label: "SCOUTER · \(activeCharacter.rawValue.uppercased())",
+            FusionTile(label: "SCOUTER · \(scouterCharacter.rawValue.uppercased()) · \(scouterRarity.rawValue.uppercased())",
                        labelTint: SettColor.heroCyan.opacity(0.85),
                        index: 0, booted: booted, animated: animated) {
                 VStack(alignment: .leading, spacing: 6) {
                     GeometryReader { geometry in
                         ZStack {
                             HomeScouterLens(
-                                skin: ScouterSkin.skin(for: activeCharacter),
+                                skin: ScouterSkin.skin(for: scouterCharacter),
+                                material: scouterMaterial,
                                 telemetry: telemetry,
                                 acquiring: acquiring,
                                 scanComplete: scanComplete
                             )
                             .frame(width: geometry.size.width, height: geometry.size.height)
-                            .id(activeCharacter)
+                            .id("\(scouterCharacter.rawValue)-\(scouterRarity.rawValue)")
 
                             HStack(alignment: .center, spacing: 8) {
                                 VStack(alignment: .leading, spacing: 1) {

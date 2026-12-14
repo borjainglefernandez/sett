@@ -1070,6 +1070,14 @@ struct BadgeGateAndProgressTests {
     @Test("Approved contracts are live, progress-reporting, and out of Badge Lab")
     func approvedContractsAreLive() throws {
         let approved = Set([
+            "new_ceiling", "clean_break", "ember_vigil",
+            "triple_threat", "forge_ladder", "limit_break",
+            "scanner_breaker", "rival_slayer", "power_to_weight",
+            "singularity_witness", "six_crowns", "ember_dynasty",
+            "goal_getter", "take_aim", "standing_orders",
+            "marksman", "bullseye", "under_the_call",
+            "spread_shot", "raised_bar", "serial_achiever",
+            "called_shot", "deadeye", "range_warden",
             "raised_bar", "full_spectrum", "true_north", "unbowed", "held_course",
             "clockspire_engine", "polaris", "range_warden", "unified_theory",
             "master_of_arms",
@@ -1113,8 +1121,8 @@ struct BadgeGateAndProgressTests {
         }
     }
 
-    @Test("Approved character repairs leave the remaining audit queue visible")
-    func nextAttentionQueueIsVisible() throws {
+    @Test("All audited character contracts are live and Badge Lab is clear")
+    func auditedCatalogIsFullyLive() throws {
         let config = try ProgressionConfig.load()
         let attention = Dictionary(uniqueKeysWithValues: config.badgeAttention.map { ($0.key, $0) })
         for key in ["heavy_day", "twice_struck", "standing_stone",
@@ -1159,11 +1167,19 @@ struct BadgeGateAndProgressTests {
             #expect(config.badges.contains { $0.key == key })
             #expect(attention[key] == nil)
         }
-        for key in ["marksman", "scanner_breaker", "serial_achiever",
-                    "called_shot"] {
-            #expect(attention[key]?.status.hasPrefix("NEXT") == true,
-                    "\(key) should be flagged as a next-review contract")
+        for key in ["new_ceiling", "clean_break", "ember_vigil",
+                    "triple_threat", "forge_ladder", "limit_break",
+                    "scanner_breaker", "rival_slayer", "power_to_weight",
+                    "singularity_witness", "six_crowns", "ember_dynasty",
+                    "goal_getter", "take_aim", "standing_orders",
+                    "marksman", "bullseye", "under_the_call",
+                    "spread_shot", "raised_bar", "serial_achiever",
+                    "called_shot", "deadeye", "range_warden"] {
+            #expect(config.badges.contains { $0.key == key })
+            #expect(attention[key] == nil)
         }
+        #expect(config.badges.count == 96)
+        #expect(attention.isEmpty)
     }
 
     @Test("Raise the Bar freezes history and rewards eight delivered higher-volume weeks")

@@ -539,6 +539,9 @@ public final class SaiyanState {
     /// The local zone in which progression day/week buckets were first established.
     /// Persisting it prevents travel or a device-zone change from regrouping history.
     public var progressionTimeZoneIdentifier: String? = nil
+    /// Per-store high-water mark for milestone backgrounds. Nil means the
+    /// original, unrestricted picker selections still need to be imported.
+    public var milestoneRealmKeysRaw: String? = nil
     public var updatedAt: Date
     public var needsPush: Bool
 

@@ -157,9 +157,15 @@ enum MotivationQuotes {
             "The kid's got another gear. Find it.",
             "Quiet power, loud results. Go.",
         ],
+        .orin: [   // the Compass — patient navigator
+            "Find your footing. Then take the next step.",
+            "One clean rep. Keep that bearing.",
+            "Long passage ahead. Choose a pace you can hold.",
+            "Steady hands. Eyes on the next mark.",
+        ],
     ]
 
-    /// Home reactions keep the same seven voices as the workout, but respond to a
+    /// Home reactions keep the same eight voices as the workout, but respond to a
     /// measured state instead of rotating decorative copy.  There are two lines per
     /// state so repeated readings do not become a single canned catchphrase; selection
     /// is still deterministic through `seed`.
@@ -261,6 +267,20 @@ enum MotivationQuotes {
                                 "Back already? Good. The rebound starts here."],
             .steady: ["Still there. Still stronger than they think.",
                       "The reading holds. Momentum is waiting underneath."],
+        ],
+        .orin: [
+            .climbed: ["Higher ground. Look back at the distance you covered.",
+                       "The reading rose. Mark this spot on the chart."],
+            .slipped: ["A little drift. Take your bearings again tomorrow.",
+                       "Headwinds today. Give yourself time to adjust."],
+            .streakAtRisk: ["The week is closing. Where can you fit your next session?",
+                            "Check the chart. There's still time to train this week."],
+            .restDay: ["Drop anchor. Today is for rest.",
+                       "A quiet harbor. Stay a while."],
+            .firstSessionBack: ["Welcome back. I kept your place on the chart.",
+                                "There you are. Shall we pick up the passage?"],
+            .steady: ["Right on course. Hold this pace.",
+                      "The compass is quiet. Keep this heading."],
         ],
     ]
 

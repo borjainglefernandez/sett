@@ -17,7 +17,8 @@ public enum ProgressionReconciler {
                                  muscleUntrackedSince: [Muscle: Date] = [:],
                                  declaredVacationWeekKeys: Set<String> = [],
                                  declaredDeloadWeekKeys: Set<String> = [],
-                                 plannedDaysPerWeek: Int = 3) throws -> ProgressionSnapshot {
+                                 plannedDaysPerWeek: Int = 3,
+                                 defaultRealmKey: String? = nil) throws -> ProgressionSnapshot {
         let now = Date.now
         let state = context.saiyanState()
         if state.progressionTimeZoneIdentifier == nil {
@@ -35,9 +36,8 @@ public enum ProgressionReconciler {
         let sets = history.sets
         let workouts = history.workouts
         let sleep = SampleExtractor.sleepSamples(context: context)
-        let activeRoutineIDs = Set(((try? context.fetch(FetchDescriptor<Routine>())) ?? [])
-            .filter { $0.deletedAt == nil && !$0.isArchived }
-            .map(\.id))
+        let routines = try context.fetch(FetchDescriptor<Routine>()).filter { $0.deletedAt == nil }
+        let activeRoutineIDs = Set(routines.filter { !$0.isArchived }.map(\.id))
         let initialInput = ProgressionInput(
             sets: sets, workouts: workouts, sleep: sleep,
             goals: SampleExtractor.goalSamples(context: context),
@@ -74,11 +74,28 @@ public enum ProgressionReconciler {
             declaredDeloadWeekKeys: declaredDeloadWeekKeys,
             plannedDaysPerWeek: plannedDaysPerWeek
         )
-        let snapshot = ProgressionEngine.compute(input: input, config: config,
+        var snapshot = ProgressionEngine.compute(input: input, config: config,
                                                  calendar: calendar, asOf: now,
                                                  analysis: analysis)
 
-        try reconcileBadgeAwards(context: context, snapshot: snapshot, now: now)
+        let liveKeys = try reconcileBadgeAwards(context: context, snapshot: snapshot, now: now)
+        snapshot.unlockedRealmKeys.formUnion(RealmUnlocks.badgeRewards(for: liveKeys))
+
+        // Only the six formerly free journey realms can be grandfathered.
+        // Include archived routines, but never let a subsequent edit or a
+        // stale synced selection grant a locked background.
+        if let stored = state.milestoneRealmKeysRaw {
+            snapshot.unlockedRealmKeys.formUnion(stored.split(separator: ",").map(String.init))
+        } else {
+            var equipped = Set(routines.compactMap(\.domainRaw))
+            if let defaultRealmKey { equipped.insert(defaultRealmKey) }
+            snapshot.unlockedRealmKeys.formUnion(equipped.intersection(RealmUnlocks.journey))
+        }
+        // Later plan changes must not revoke a milestone. Patron rewards and
+        // Storm Unbound are already permanent in the badge ledger.
+        let milestones = RealmUnlocks.journey.union(["high_orbit", "year_one", "crimson_court"])
+        state.milestoneRealmKeysRaw = snapshot.unlockedRealmKeys.intersection(milestones)
+            .sorted().joined(separator: ",")
 
         // SaiyanState display cache.
         state.powerLevel = snapshot.powerLevel
@@ -142,7 +159,7 @@ public enum ProgressionReconciler {
     // MARK: - Badge ledger reconciliation
 
     private static func reconcileBadgeAwards(context: ModelContext,
-                                             snapshot: ProgressionSnapshot, now: Date) throws {
+                                             snapshot: ProgressionSnapshot, now: Date) throws -> Set<String> {
         let awards = try context.fetch(FetchDescriptor<BadgeAward>())
         // Semantic uniqueness is badge-key based. Old sync races could create two
         // UUID-distinct rows for one trophy; keep the earliest immutable evidence and
@@ -192,5 +209,6 @@ public enum ProgressionReconciler {
         // Badges are PERMANENT: once earned, the original date and evidence snapshot
         // are immutable even if later history/settings would derive a different first
         // satisfying moment. A disappeared grant likewise leaves its row untouched.
+        return Set(liveByKey.keys)
     }
 }

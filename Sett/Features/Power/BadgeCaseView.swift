@@ -9,6 +9,7 @@ import SettCore
 enum PowerBadgeSizing {
     static let caseMedallion: CGFloat = 64
     static let caseSigil: CGFloat = 56
+    static let caseCellHeight: CGFloat = 150
     static let previewCardWidth: CGFloat = 72
     static let previewCardHeight: CGFloat = 108
     static let previewMedallion: CGFloat = 52
@@ -33,6 +34,7 @@ struct BadgeSigilView: View {
     /// every SwiftUI body evaluation. Unknown imported keys still get a safe medal.
     private static let commissionedArtKeys: Set<String> = [
         "atlas_age", "atlas_month", "baseline", "bottomless", "bounce_back", "bullseye", "called_shot",
+        "clean_break", "deadeye", "ember_dynasty", "ember_vigil", "forge_ladder",
         "chain_reaction", "chamber_resident", "clockspire_engine", "clockwork", "dawn_patrol",
         "deload_discipline", "duty_cycle", "even_trace", "explorer", "full_circle",
         "bedrock", "cross_bearing", "first_bearing", "first_watch", "full_arsenal", "full_spectrum", "goal_getter", "great_circle", "heavy_day", "held_course",
@@ -44,7 +46,7 @@ struct BadgeSigilView: View {
         "lossless", "perpetual_motion", "power_to_weight", "recovery_protocol", "reforged", "rested_edge",
         "raised_bar", "range_warden", "rival_slayer", "scanner_breaker", "second_wind", "serial_achiever",
         "quiet_answer", "singularity_witness", "steady_flame", "still_thunder", "surge_rider", "ten_million",
-        "set_the_course", "standing_stone", "steady_hand", "steady_state", "the_ascent", "trim_the_sails", "triple_threat", "true_north", "twenty_ton_day",
+        "set_the_course", "six_crowns", "spread_shot", "standing_orders", "standing_stone", "steady_hand", "steady_state", "take_aim", "the_ascent", "trim_the_sails", "triple_threat", "true_north", "twenty_ton_day", "under_the_call",
         "twice_struck", "unbowed", "unbroken_cadence", "unbroken_year",
         "undercurrent", "undimmed", "unified_theory", "verified_hypothesis", "controlled_descent",
         "well_tended", "wellspring_eternal",
@@ -157,12 +159,273 @@ extension BadgeRarity {
     }
 }
 
+extension BadgeProgress {
+    /// A near miss (for example a called shot at 0.999) must never read as
+    /// complete, including in VoiceOver. The bar still draws the exact fraction.
+    var displayPercent: Int {
+        fraction >= 1 ? 100 : min(99, Int((fraction * 100).rounded()))
+    }
+}
+
+/// One production progress treatment shared by the reward ladder, trophy cells,
+/// and locked-badge detail. It always exposes the exact fraction; a cached evidence
+/// label can sit beneath it without asking a view to rescan workout history.
+struct BadgeProgressBar: View {
+    let progress: BadgeProgress
+    var height: CGFloat = 8
+    var showsPercent = true
+    var showsEvidence = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if showsEvidence, let label = progress.earnedLabel, !label.isEmpty {
+                    Text(label.uppercased())
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .kerning(0.5)
+                        .foregroundStyle(SettColor.ash)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if showsPercent {
+                    Text("\(progress.displayPercent)%")
+                        .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                        .monospacedDigit()
+                        .fixedSize()
+                        .foregroundStyle(progress.fraction >= 1
+                            ? SettColor.saiyanGold : SettColor.heroCyan)
+                }
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(SettColor.cardBorder.opacity(0.85))
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: progress.fraction >= 1
+                                ? [SettColor.saiyanGold, SettColor.etch]
+                                : [SettColor.heroCyan.opacity(0.70), SettColor.heroCyan],
+                            startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geometry.size.width * progress.fraction)
+                        .shadow(color: (progress.fraction >= 1
+                                        ? SettColor.saiyanGold : SettColor.heroCyan)
+                            .opacity(0.28), radius: 4)
+                }
+            }
+            .frame(height: height)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(progress.displayPercent) percent complete"
+                            + (progress.earnedLabel.map { ". \($0)" } ?? ""))
+    }
+}
+
+/// The exact visual reward behind a badge lane. Forms use their commissioned
+/// portrait rung, Scouters use the patron chassis in the material that badge pays,
+/// and realms use the corresponding domain-state artwork. This intentionally
+/// reveals the next reward: the ladder is a destination preview, not a sealed case.
+struct PatronRewardPreview: View {
+    let character: CharacterKey
+    let track: PatronUnlocks.RewardTrack
+    let rarity: BadgeRarity
+    var completed = false
+    var width: CGFloat = 78
+    var height: CGFloat = 56
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(SettColor.cardNested)
+
+            rewardArtwork
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(rarity.badgeRingStyle, lineWidth: completed ? 2 : 1.2)
+        }
+        .overlay(alignment: .topTrailing) {
+            if completed {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(SettColor.saiyanGold)
+                    .padding(4)
+                    .background(TimeChamber.void.opacity(0.82), in: Circle())
+                    .padding(3)
+            }
+        }
+        .shadow(color: rarity == .legendary
+                ? SettColor.heroCyan.opacity(0.16) : Color.clear, radius: 5)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var rewardArtwork: some View {
+        switch track {
+        case .form:
+            CharacterAvatarView(character: character,
+                                tier: formTier,
+                                formTier: formTier,
+                                size: min(width, height) - 6)
+        case .scouter:
+            let skin = ScouterSkin.skin(for: character)
+            ZStack {
+                ScouterLensShape(skin: skin)
+                    .fill(RadialGradient(colors: [TimeChamber.void,
+                                                   SettColor.heroCyan.opacity(0.08)],
+                                         center: .center,
+                                         startRadius: 2,
+                                         endRadius: 50))
+                ScannerChassisArtwork(skin: skin,
+                                      accentColor: SettColor.heroCyan,
+                                      material: rarity.badgeFrameMaterial)
+            }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 5)
+        case .realm:
+            Image(realmAssetName)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .overlay {
+                    LinearGradient(colors: [.clear, TimeChamber.void.opacity(0.20)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+        }
+    }
+
+    private var formTier: TransformationTier {
+        switch rarity {
+        case .bronze: .base
+        case .silver: .ascendant
+        case .gold: .radiant
+        case .legendary: .zenith
+        }
+    }
+
+    private var realmAssetName: String {
+        "Realm_\(RealmUnlocks.domainKey(for: character, rarity: rarity))"
+    }
+}
+
+#if DEBUG
+/// Deterministic screenshot surface for the production reward bars. The values are
+/// representative intermediate-lifter states; the component itself is the same one
+/// used by Power and the Trophy Case.
+struct BadgeProgressBarsLab: View {
+    private struct Sample: Identifiable {
+        let id: String
+        let track: PatronUnlocks.RewardTrack
+        let rarity: BadgeRarity
+        let title: String
+        let badge: String
+        let reward: String
+        let criteria: String
+        let progress: BadgeProgress
+    }
+
+    private let samples: [Sample] = [
+        Sample(id: "form", track: .form, rarity: .gold,
+               title: "FORM", badge: "Chamber Resident",
+               reward: "FORM III · PANELS OPEN",
+               criteria: "Bank 24 Active Weeks",
+               progress: BadgeProgress(fraction: 18.0 / 24.0,
+                                       earnedLabel: "18 of 24 Active Weeks")),
+        Sample(id: "scouter", track: .scouter, rarity: .gold,
+               title: "SCOUTER", badge: "Undimmed",
+               reward: "SCOUTER · GOLD FRAME",
+               criteria: "Bank 7 Rhythm Blocks",
+               progress: BadgeProgress(fraction: 3.0 / 7.0,
+                                       earnedLabel: "3 of 7 Rhythm Blocks")),
+        Sample(id: "realm", track: .realm, rarity: .gold,
+               title: "REALM", badge: "Unbroken Cadence",
+               reward: "CLOCKSPIRE · SOVEREIGN",
+               criteria: "Complete 28 Active Weeks inside 32",
+               progress: BadgeProgress(fraction: 18.0 / 28.0,
+                                       earnedLabel: "18 of 28 Active Weeks")),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        CharacterAvatarView(character: .nyra, tier: .radiant,
+                                            formTier: .radiant, size: 92)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Eyebrow("NYRA VOSS · REWARD SIGNAL")
+                            Text("Three roads. One climb.")
+                                .font(.title3.bold())
+                                .foregroundStyle(SettColor.bone)
+                            Text("Each bar names the next badge, its visual reward, and the evidence already banked.")
+                                .font(.caption)
+                                .foregroundStyle(SettColor.ash)
+                        }
+                    }
+                    .settCard()
+
+                    ForEach(samples) { sample in
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack(spacing: 10) {
+                                PatronRewardPreview(character: .nyra,
+                                                    track: sample.track,
+                                                    rarity: sample.rarity,
+                                                    width: 74, height: 54)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Eyebrow(sample.title)
+                                    Text(sample.badge)
+                                        .font(.headline)
+                                        .foregroundStyle(SettColor.bone)
+                                }
+                                Spacer()
+                                Text(sample.reward)
+                                    .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(SettColor.heroCyan)
+                                    .multilineTextAlignment(.trailing)
+                                    .lineLimit(2)
+                            }
+                            Text(sample.criteria)
+                                .font(.caption)
+                                .foregroundStyle(SettColor.ash)
+                            BadgeProgressBar(progress: sample.progress, height: 9)
+                        }
+                        .settCard()
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Eyebrow("SCOUTER MATERIAL LADDER")
+                        HStack(spacing: 8) {
+                            materialChip("IRON", color: SettColor.iron)
+                            materialChip("STEEL", color: Color(white: 0.72))
+                            materialChip("GOLD", color: SettColor.saiyanGold)
+                            materialChip("PRISM", color: SettColor.heroCyan)
+                        }
+                    }
+                    .settCard()
+                }
+                .padding(16)
+            }
+            .dungeonBackground()
+            .navigationTitle("Progress Preview")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func materialChip(_ label: String, color: Color) -> some View {
+        Text(label)
+            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+            .foregroundStyle(color)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(SettColor.cardNested, in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.55), lineWidth: 1))
+    }
+}
+#endif
+
 /// The trophy case: badges arranged on rarity shelves (legendary at the top,
 /// bronze at the foot), each shelf a labelled row with its own claimed count.
-/// Earned trophies stand lit in their rarity frame; the rest are SEALED — the
-/// sigil crushed to a veiled silhouette behind a lock, its true name and exact
-/// criteria hidden, offering only a cryptic line of how it might be won. Earning
-/// it is what reveals the truth (name + real criteria) in the detail sheet.
+/// Locked badges hide their artwork but show their name, progress and criteria.
 struct BadgeCaseView: View {
     @Environment(AppServices.self) private var services
 
@@ -222,7 +485,7 @@ struct BadgeCaseView: View {
             BadgeDetailSheet(award: award)
         }
         .sheet(item: $lockedPeek) { peek in
-            LockedBadgeSheet(definition: peek.definition)
+            LockedBadgeSheet(definition: peek.definition, progress: peek.progress)
         }
         .sheet(isPresented: $showsBadgeLab) {
             BadgeAttentionSheet(
@@ -380,7 +643,7 @@ struct BadgeCaseView: View {
             selectedAward = award
             Haptics.light()
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 ZStack {
                     Circle()
                         .fill(SettColor.card)
@@ -403,17 +666,17 @@ struct BadgeCaseView: View {
                 }
                 .frame(width: PowerBadgeSizing.caseMedallion,
                        height: PowerBadgeSizing.caseMedallion)
-                Text(earnedBadgeTitle(name: definition.name, key: definition.key,
-                                      valueSnapshot: award.valueSnapshot,
-                                      catalogVersion: award.catalogVersion))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(SettColor.bone)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .frame(height: 34, alignment: .top)
+                cellTitle(earnedBadgeTitle(name: definition.name, key: definition.key,
+                                           valueSnapshot: award.valueSnapshot,
+                                           catalogVersion: award.catalogVersion))
+                Label("EARNED", systemImage: "checkmark")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(SettColor.saiyanGold)
+                    .frame(height: 21)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 132, maxHeight: 132, alignment: .top)
+            .frame(maxWidth: .infinity)
+            .frame(height: PowerBadgeSizing.caseCellHeight, alignment: .top)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SettColor.cardNested))
             .frameMaterial(definition.rarity.badgeFrameMaterial)
         }
@@ -427,16 +690,25 @@ struct BadgeCaseView: View {
         }())
     }
 
-    /// Sealed slot: the sigil crushed to a veiled silhouette behind a lock, no name,
-    /// only a cryptic line. Tapping opens the peek sheet with the full riddle. The
-    /// rarity frame still reads, so you can see a legendary is waiting — just not what.
+    private func cellTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .foregroundStyle(SettColor.bone)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+            .frame(height: 26, alignment: .top)
+    }
+
+    /// Locked slot: art remains veiled, while the name and honest progress stay
+    /// visible. The achievement should be mysterious in flavor, never in mechanics.
     private func sealedCell(_ definition: ProgressionConfig.BadgeDef) -> some View {
         let progress = progression.snapshot?.progress(for: definition)
         return Button {
-            lockedPeek = LockedBadgePeek(definition: definition)
+            lockedPeek = LockedBadgePeek(definition: definition, progress: progress)
             Haptics.light()
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 ZStack {
                     Circle()
                         .fill(SettColor.card)
@@ -449,51 +721,35 @@ struct BadgeCaseView: View {
                     Circle()
                         .strokeBorder(definition.rarity.badgeRingStyle, lineWidth: 2)
                         .opacity(0.4)
-                    if let progress {
-                        Circle()
-                            .trim(from: 0, to: progress.fraction)
-                            .stroke(SettColor.heroCyan,
-                                    style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
                     Image(systemName: "lock.fill")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(SettColor.iron)
                 }
                 .frame(width: PowerBadgeSizing.caseMedallion,
                        height: PowerBadgeSizing.caseMedallion)
-                VStack(spacing: 1) {
-                    Text(crypticHint(for: definition.key))
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .italic()
-                        .foregroundStyle(SettColor.iron)
-                        .multilineTextAlignment(.center)
-                        .lineLimit((progress?.fraction ?? 0) > 0.5 ? 2 : 3)
-                        .minimumScaleFactor(0.8)
-                    if (progress?.fraction ?? 0) > 0.5 {
-                        Text("CLOSE")
-                            .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                            .kerning(1.2)
-                            .foregroundStyle(SettColor.heroCyan)
-                    }
-                }
-                .frame(height: 34, alignment: .top)
+                cellTitle(definition.name)
+                BadgeProgressBar(
+                    progress: progress ?? BadgeProgress(
+                        fraction: 0, earnedLabel: "No qualifying evidence yet"),
+                    height: 4, showsPercent: true, showsEvidence: false)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 132, maxHeight: 132, alignment: .top)
+            .frame(maxWidth: .infinity)
+            .frame(height: PowerBadgeSizing.caseCellHeight, alignment: .top)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SettColor.cardNested))
             .frameMaterial(definition.rarity.badgeFrameMaterial)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sealed \(definition.rarity.rawValue) trophy. \(crypticHint(for: definition.key))"
-                            + ((progress?.fraction ?? 0) > 0.5 ? " Close to earning." : ""))
+        .accessibilityLabel("Locked \(definition.name), \(definition.rarity.rawValue). "
+                            + "\(progress?.displayPercent ?? 0) percent complete")
     }
 }
 
 /// Sheet-identity wrapper for a sealed badge peek (BadgeDef isn't Identifiable).
-private struct LockedBadgePeek: Identifiable {
+struct LockedBadgePeek: Identifiable {
     let definition: ProgressionConfig.BadgeDef
+    let progress: BadgeProgress?
     var id: String { definition.key }
 }
 
@@ -533,12 +789,16 @@ private struct BadgeDetailSheet: View {
             }
             .frame(height: 140)
             .padding(.top, 24)
+            .accessibilityHidden(true)
             Text(earnedBadgeTitle(name: definition?.name ?? award.badgeKey,
                                   key: award.badgeKey,
                                   valueSnapshot: award.valueSnapshot,
                                   catalogVersion: award.catalogVersion))
                 .font(.title2.bold())
             rarityCapsule
+            if let definition {
+                BadgeRewardRow(definition: definition, earned: true)
+            }
             Text(criteriaText(for: award.badgeKey))
                 .font(.subheadline)
                 .foregroundStyle(SettColor.ash)
@@ -686,13 +946,18 @@ private struct BadgeAttentionSheet: View {
 /// Short human-readable earn criteria, shown on locked badges and detail sheets.
 func criteriaText(for key: String) -> String {
     switch key {
-    case "new_ceiling": "Set your first verified PR"
-    case "limit_break": "Reach 10 verified PRs"
-    case "triple_threat": "Verified PRs in 3 muscle categories in one week"
-    case "scanner_breaker": "After 8 logged weeks, push Power Level past 9,000"
+    case "new_ceiling": "Repeat an exercise and set your first verified personal record"
+    case "clean_break": "Beat your best by 3%+ on a lift trained on at least 4 prior days"
+    case "ember_vigil": "Set at least 1 verified PR in 3 successive weeks; one completely untrained week is forgiven"
+    case "limit_break": "Set 80 verified PRs across at least 8 different exercises"
+    case "triple_threat": "Within one week, set PRs in 3 strength regions, each beating a record at least 4 weeks old"
+    case "forge_ladder": "Set 6 verified PRs on one exercise, on 6 different days, inside any 20-week stretch"
+    case "scanner_breaker": "After 8 logged weeks, reach Power Level 11,500"
     case "power_to_weight": "After 8 logged weeks and 2 recent training days in every enabled strength region, freeze your global Strength Score baseline and raise it 10%"
     case "rival_slayer": "Out-power Vexeth in Form III and close your first rival cycle"
     case "singularity_witness": "Beat Vexeth's Form III twice, completing two full cycles"
+    case "six_crowns": "Within 12 weeks, set a PR in every enabled strength region on lifts trained 12+ days, each beating a 12-week-old record"
+    case "ember_dynasty": "Bank 12 Crowned Months; a month counts when an exercise trained on 4+ prior days sets a verified PR"
     case "heavy_day": "After 10 qualifying workouts, beat your best workout productivity on exercises established in those workouts"
     case "twice_struck": "Complete 1 Balanced Cycle: after calibration, give every enabled group 2+ working sets on 2 days within the same 14 days"
     case "standing_stone": "Bank 2 Solid Weeks: train on 2+ days and reach 80% of your usual working-set count; missed weeks never reset progress"
@@ -716,11 +981,16 @@ func criteriaText(for key: String) -> String {
     case "unbroken_cadence": "Complete 28 Active Weeks inside any 32-week window"
     case "kept_year": "Bank 52 Active Weeks"
     case "unbroken_year": "Complete 72 Active Weeks inside any 84-week window"
-    case "goal_getter": "Complete your first goal"
-    case "marksman": "Complete a PR-target goal"
+    case "goal_getter": "Set any goal, leave it unchanged for at least 3 days, then complete it"
+    case "take_aim": "After 3 prior training days on a lift, call 3% above best and train it on 2 days within the next 14"
+    case "standing_orders": "In any 2 calendar weeks, keep a called target open for at least 4 days and train that lift"
+    case "marksman": "Land a call 3%+ above best after holding it 14 days and chasing it on 3 separate days"
     case "bullseye": "After completing one call and waiting 8 weeks, land a second 14-day, 4-chase call within 5% of its target"
-    case "serial_achiever": "Complete 10 goals"
-    case "called_shot": "Complete 5 above-your-best PR goals spanning 3 strength areas"
+    case "under_the_call": "Log 16 days at 90%+ of the called lift's declaration best inside any 18-week stretch while calls are open"
+    case "spread_shot": "Land qualifying calls in 4 enabled strength regions—or all enabled if fewer—across 3 calendar months"
+    case "serial_achiever": "Land 10 qualifying 14-day called shots across at least 4 different exercises"
+    case "called_shot": "Land 6 calls at least 5% above best across 5 enabled strength regions—or all if fewer—each held 21 days and chased on 6 days"
+    case "deadeye": "On a lift trained 24+ days, call 8% above best, hold 28 days with 8 near-max sessions, then land within 3%"
     case "surge_rider": "Complete 5 Rested Workouts: the first 25-minute, 8-set qualifying workout of a local day, 2–15 calendar days after the previous qualifying workout"
     case "lossless": "Close 1 Recovery Cycle: after 4 Recovery Weeks, mark a deload week in Settings; train at 60% or less of baseline or take the full week off, then make an 80%+ Recovery Week within 2 weeks"
     case "duty_cycle": "Bank 7 Recovery Weeks: qualifying workouts on 2 days, including 1 Rested Workout"
@@ -783,12 +1053,17 @@ func criteriaText(for key: String) -> String {
 func crypticHint(for key: String) -> String {
     switch key {
     case "new_ceiling": "Break a limit that's never bent."
-    case "limit_break": "Shatter ten ceilings."
+    case "clean_break": "Leave an established best clearly behind."
+    case "ember_vigil": "Let three weeks carry one unbroken flame."
+    case "limit_break": "Shatter eighty ceilings across the forge."
     case "triple_threat": "Records across the body in one week."
+    case "forge_ladder": "Carve six rungs into one lift."
     case "scanner_breaker": "Climb past what the scouter can hold."
     case "power_to_weight": "Tip an honest baseline with strength earned across your enabled frame."
     case "rival_slayer": "Force the Crimson to change."
     case "singularity_witness": "Make the final star begin again."
+    case "six_crowns": "Take every enabled crown in one season."
+    case "ember_dynasty": "Let crowned months become a dynasty."
     case "heavy_day": "Move more than any day before it."
     case "twice_struck": "Strike every enabled stone twice before the cycle closes."
     case "standing_stone": "Return, do the work, and let the weeks accumulate."
@@ -812,10 +1087,15 @@ func crypticHint(for key: String) -> String {
     case "kept_year": "Bank a full year of weeks that truly counted."
     case "unbroken_year": "Carry the flame through the longest calendar."
     case "goal_getter": "Name a target. Reach it."
+    case "take_aim": "Name the mark, then pursue it twice."
+    case "standing_orders": "Let the call stand while you work beneath it."
     case "marksman": "Call your shot on a lift — then land it."
     case "bullseye": "Make the second call, then leave no daylight around it."
+    case "under_the_call": "Make near-max work familiar beneath a live target."
+    case "spread_shot": "Carry called precision across the enabled frame."
     case "serial_achiever": "Ten promises kept."
     case "called_shot": "Call the impossible across the whole body."
+    case "deadeye": "Hold a distant call until the landing is exact."
     case "surge_rider": "Let rest crest into work, again and again."
     case "lossless": "Choose the descent—or complete stillness—then close the cycle clean."
     case "duty_cycle": "Let work and rest share the circuit."
@@ -872,16 +1152,76 @@ func crypticHint(for key: String) -> String {
     }
 }
 
-// MARK: - Sealed badge peek sheet (the cryptic reveal, no spoilers)
+// MARK: - Locked badge detail
 
-/// Tapping a sealed trophy opens this: the veiled silhouette, its rarity, and the
-/// cryptic line — never the real name or exact numbers. Earning it is what lifts
-/// the veil (in `BadgeDetailSheet`).
-private struct LockedBadgeSheet: View {
+func rewardText(for definition: ProgressionConfig.BadgeDef) -> String {
+    guard let track = PatronUnlocks.rewardTrack(forBadgeKey: definition.key) else {
+        return "BADGE REWARD"
+    }
+    switch track {
+    case .form:
+        let rung = switch definition.rarity {
+        case .bronze: "FORM I"
+        case .silver: "FORM II"
+        case .gold: "FORM III"
+        case .legendary: "FORM FINAL"
+        }
+        let issued = definition.character == .vego && definition.rarity == .bronze
+            ? " · CERTIFIES DEFAULT" : ""
+        if definition.key == "phoenix" { return "\(rung) + SHATTERED CHAMBER" }
+        return rung + issued
+    case .scouter:
+        let material = switch definition.rarity {
+        case .bronze: "IRON"
+        case .silver: "STEEL"
+        case .gold: "GOLD"
+        case .legendary: "PRISMATIC"
+        }
+        let issued = definition.character == .vego && definition.rarity == .bronze
+            ? " · CERTIFIES DEFAULT" : ""
+        return "SCOUTER · \(material)" + issued
+    case .realm:
+        let key = RealmUnlocks.domainKey(for: definition.character, rarity: definition.rarity)
+        guard let realm = ChamberBackground(rawValue: key) else { return "REALM" }
+        return "REALM · \(realm.title.uppercased())"
+    }
+}
+
+/// Use the same reward art as the Power tab, even after the badge has been earned.
+private struct BadgeRewardRow: View {
     let definition: ProgressionConfig.BadgeDef
+    let earned: Bool
 
     var body: some View {
-        VStack(spacing: 18) {
+        if let track = PatronUnlocks.rewardTrack(forBadgeKey: definition.key) {
+            HStack(spacing: 12) {
+                PatronRewardPreview(character: definition.character, track: track,
+                                    rarity: definition.rarity, completed: earned)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(definition.character.displayName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SettColor.bone)
+                    Text(rewardText(for: definition))
+                        .font(.system(.caption, design: .monospaced).weight(.bold))
+                        .foregroundStyle(SettColor.heroCyan)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Locked trophies disclose the complete contract, reward, and cached progress.
+/// Their illustration stays veiled until earned, preserving the reveal without
+/// forcing the user to reverse-engineer what the app expects.
+struct LockedBadgeSheet: View {
+    let definition: ProgressionConfig.BadgeDef
+    let progress: BadgeProgress?
+
+    var body: some View {
+        ScrollView {
+        VStack(spacing: 16) {
             ZStack {
                 Circle()
                     .fill(SettColor.card)
@@ -901,22 +1241,32 @@ private struct LockedBadgeSheet: View {
                     .foregroundStyle(SettColor.iron)
             }
             .padding(.top, 28)
-            Eyebrow("SEALED · \(definition.rarity.rawValue.uppercased())")
-            Text(crypticHint(for: definition.key))
-                .font(.title3.italic())
+            .accessibilityHidden(true)
+            Eyebrow("LOCKED · \(definition.rarity.rawValue.uppercased())")
+            Text(definition.name)
+                .font(.title2.bold())
                 .foregroundStyle(SettColor.bone)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            Text("Earn it to reveal what it is.")
+            BadgeRewardRow(definition: definition, earned: false)
+            Text(criteriaText(for: definition.key))
+                .font(.subheadline)
+                .foregroundStyle(SettColor.bone)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+            BadgeProgressBar(
+                progress: progress ?? BadgeProgress(
+                    fraction: 0, earnedLabel: "No qualifying evidence yet"),
+                height: 9)
+                .padding(.top, 4)
+            Text("Earn this badge to reveal its artwork.")
                 .font(.footnote)
                 .foregroundStyle(SettColor.ash)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
         .padding(16)
-        .presentationDetents([.medium])
+        }
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sealed \(definition.rarity.rawValue) trophy. \(crypticHint(for: definition.key)) Earn it to reveal what it is.")
     }
 }

@@ -177,6 +177,37 @@ struct WorkoutSessionStoreTests {
         #expect(routine.plannedPatron == .gosi)
     }
 
+    @Test("routine snapshots the earned realm or falls back without changing the plan",
+          arguments: [false, true])
+    func routineRealmGate(earned: Bool) throws {
+        let container = try ModelContainer.settTest()
+        let ctx = container.mainContext
+        ctx.rivalState().migratedLegacyDefaults = true
+        let routine = Routine(name: "Passage")
+        let realm = RealmUnlocks.domainKey(for: .orin, rarity: .bronze)
+        routine.domainRaw = realm
+        ctx.insert(routine)
+        if earned {
+            ctx.insert(BadgeAward(badgeKey: "first_watch", earnedAt: .now))
+        }
+        try ctx.save()
+
+        let settings = UserSettingsStore()
+        let progression = ProgressionStore()
+        let store = WorkoutSessionStore(container: container, settings: settings,
+                                        progression: progression)
+        // Exercise the cold-start path before an asynchronous refresh runs.
+        store.start(routine: routine)
+        let session = try #require(store.activeWorkout)
+        let fallback = RealmUnlocks.free.contains(settings.chamberBackground)
+            ? settings.chamberBackground : "nebula"
+        #expect(progression.unlockedRealmKeys.contains(realm) == earned)
+        #expect(session.domainRaw == (earned ? realm : fallback))
+        #expect(routine.domainRaw == realm)
+        routine.domainRaw = nil
+        #expect(session.domainRaw == (earned ? realm : fallback))
+    }
+
     @Test("legacy routine inherits the current global patron at workout start")
     func legacyRoutinePatronFallback() throws {
         let container = try ModelContainer.settTest()
@@ -534,11 +565,15 @@ struct WorkoutSessionStoreTests {
                 == "Keep at least one lower-body group.")
     }
 
-    @Test("a goal completed by this workout awards Goal Getter in the same ceremony")
-    func goalGetterIsInSameCeremony() throws {
+    @Test("Goal Getter joins the finish ceremony only after a three-day hold",
+          arguments: [0, 3])
+    func goalGetterIsInSameCeremony(daysHeld: Int) throws {
         let (store, ctx) = try makeStore()
+        let calendar = Calendar.current
+        let opened = try #require(calendar.date(byAdding: .day, value: -daysHeld,
+                                                 to: calendar.startOfDay(for: .now)))
         let goal = Goal(kind: .frequency, targetValue: 1,
-                        startDate: Calendar.current.startOfDay(for: .now))
+                        startDate: opened, now: opened)
         ctx.insert(goal)
         try ctx.save()
 
@@ -547,8 +582,9 @@ struct WorkoutSessionStoreTests {
 
         let awards = try ctx.fetch(FetchDescriptor<BadgeAward>())
             .filter { $0.deletedAt == nil }
+        let summary = try #require(store.completedSummary)
         #expect(goal.completedAt != nil)
-        #expect(awards.contains { $0.badgeKey == "goal_getter" })
-        #expect(store.completedSummary?.newBadgeKeys.contains("goal_getter") == true)
+        #expect(awards.contains { $0.badgeKey == "goal_getter" } == (daysHeld >= 3))
+        #expect(summary.newBadgeKeys.contains("goal_getter") == (daysHeld >= 3))
     }
 }

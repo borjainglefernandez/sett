@@ -33,6 +33,14 @@ public final class ProgressionStore {
     private var cachedRivalPace = 0
 
     public var snapshotPowerLevel: Int { snapshot?.powerLevel ?? 0 }
+    var unlockedRealmKeys: Set<String> { snapshot?.unlockedRealmKeys ?? RealmUnlocks.free }
+
+    /// Take a single reading at workout start. An imported preset cannot
+    /// equip a locked realm, and changing settings later cannot move a session.
+    func sessionRealm(preferred: String?, fallback: String) -> String {
+        if let preferred, unlockedRealmKeys.contains(preferred) { return preferred }
+        return unlockedRealmKeys.contains(fallback) ? fallback : "nebula"
+    }
 
     /// The power-level trajectory (one point per training day, oldest → now).
     /// Derived fresh every recompute — no persisted time series, so it stays a
@@ -187,7 +195,8 @@ public final class ProgressionStore {
             muscleUntrackedSince: settings?.muscleUntrackedSince ?? [:],
             declaredVacationWeekKeys: settings?.declaredVacationWeekKeys ?? [],
             declaredDeloadWeekKeys: settings?.declaredDeloadWeekKeys ?? [],
-            plannedDaysPerWeek: plannedDaysPerWeek)
+            plannedDaysPerWeek: plannedDaysPerWeek,
+            defaultRealmKey: settings?.chamberBackground)
     }
 
     private func configureProgressionCalendar(context: ModelContext) {
@@ -842,6 +851,25 @@ public final class ProgressionStore {
     /// The portrait ladder for one patron, paid by badges in that patron's domain.
     public func patronFormTier(for patron: CharacterKey) -> TransformationTier {
         PatronUnlocks.formTier(for: patron, badgeKeys: earnedBadgeKeys)
+    }
+
+    /// The patron chassis currently available to the scanner. Vego's issued frame
+    /// is the safe fallback until another patron's bronze Scouter badge is earned.
+    public func patronScouterCharacter(for patron: CharacterKey) -> CharacterKey {
+        PatronUnlocks.scouterCharacter(for: patron, badgeKeys: earnedBadgeKeys)
+    }
+
+    public func patronScouterRarity(for patron: CharacterKey) -> BadgeRarity? {
+        PatronUnlocks.scouterRarity(for: patron, badgeKeys: earnedBadgeKeys)
+    }
+
+    public func patronScouterMaterial(for patron: CharacterKey) -> FrameMaterial {
+        switch patronScouterRarity(for: patron) ?? .bronze {
+        case .bronze: .iron
+        case .silver: .steel
+        case .gold: .gold
+        case .legendary: .prismatic
+        }
     }
 
     /// The awakening to celebrate, if any: the first patron in cast order that is
